@@ -1,6 +1,6 @@
 # RFC 0020: M19 — Release rehearsal for desktop and web
 
-**Status:** Proposed.
+**Status:** Closed early for the pre-alpha. The rehearsal fixed the defects it found on macOS and the web, and staged Beacon `0.0.1-m19.1`. The remaining checks and the go or no-go list are deferred to the first stable release; see [Deferred](#deferred).
 
 ## Problem and goal
 
@@ -80,8 +80,19 @@ The dry run also found that the macOS bundle's code signature was invalid: the l
 
 ### Deferred
 
-Windows x64 and Linux on physical hardware, with the first-run prompts for each, are deferred to the first stable version. They stay verified only on hosted runners, and the go or no-go list must say so. The staged release, the Gatekeeper check, and a maintainer's own run of the runbook have no entries yet.
+The project is pre-alpha and has no players yet, so the rest of the rehearsal would cost more than it would show. These checks move to the first stable release, and the evidence recorded above stays valid for them:
+
+- Windows x64 and Linux on physical hardware, with the first-run prompts for each. Until then they are verified only on hosted runners.
+- The play checklist on the staged build for timeout, restart, audio, and exit status, and a hand-played check of the staged web ZIPs.
+- Safari, Firefox, a touch device, and an installed-app window for the web build.
+- A maintainer other than the author following the [release runbook](../runbook/release.md), and the go or no-go list for a production channel.
+
+The staging channel stays at `0.0.1-m19.1`. A published tag and immutable release cannot be retracted, and a pre-alpha channel that nobody uses does no harm.
 
 ## Out of scope
 
 Native Android and iOS distributions, Authenticode, macOS notarization, installers, automatic installation of a verified update, key rotation, a production channel, new gameplay, and new engine features. Signing can enter a later milestone if the recorded first-run behavior shows that players cannot reasonably get past it.
+
+## Next milestone
+
+M20 gives the engine its first directly controlled action game. See [RFC 0021](0021-m20-action-hero.md).
