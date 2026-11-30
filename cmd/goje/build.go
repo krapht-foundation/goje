@@ -380,9 +380,10 @@ self.addEventListener("fetch", event => {
 });
 `
 
-// minMacOS is the oldest macOS release the desktop build supports. It is the deployment
-// target of the executable and the LSMinimumSystemVersion of its bundle.
-const minMacOS = "12.0"
+// minMacOS is the oldest macOS release the desktop build supports, which is the oldest that Go 1.27
+// supports. It is the deployment target of the executable and the LSMinimumSystemVersion of its
+// bundle.
+const minMacOS = "13.0"
 
 // infoPlist describes the bundle. Name, version, and ID are validated, so they need no escaping.
 // Apple bundle versions take only the numeric core of the version.

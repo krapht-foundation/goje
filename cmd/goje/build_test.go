@@ -181,7 +181,7 @@ func TestInfoPlist(t *testing.T) {
 		"CFBundlePackageType":           "APPL",
 		"NSHighResolutionCapable":       "true",
 		"LSApplicationCategoryType":     "public.app-category.games",
-		"LSMinimumSystemVersion":        "12.0",
+		"LSMinimumSystemVersion":        "13.0",
 	}
 	if len(values) != len(want) {
 		t.Errorf("plist has %d keys, want %d: %v", len(values), len(want), values)
