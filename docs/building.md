@@ -4,7 +4,7 @@
 
 ## Build
 
-Run the command from your game's module, which requires Goje, so that the tool and the engine come from the same version:
+Run the command from your game's module, which requires Goje, so that the tool and the engine come from the same version. Until Goje has a published release, [require it with a local `replace`](playground.md#use-the-playground-in-your-game). To get a `goje` executable once, run `go build -o goje github.com/krapht-foundation/goje/cmd/goje` from that module; every `go run github.com/krapht-foundation/goje/cmd/goje` command below can then be shortened to `goje`.
 
 ```sh
 go run github.com/krapht-foundation/goje/cmd/goje build -name my-game -version 1.0.0
@@ -58,7 +58,7 @@ Checksums show that a download is intact, not who made it. To let players and yo
 go run github.com/krapht-foundation/goje/cmd/goje keygen -o my-game
 ```
 
-This writes `my-game.key`, the private key, which only you may read, and `my-game.pub`, the public key. Keep the private key out of the repository and back it up: anyone who has it can sign releases as you, and if you lose it, existing builds cannot trust your new key. The command never overwrites a key.
+This writes `my-game.key`, the private key, which only you may read, and `my-game.pub`, the public key, in the current directory. Run it outside your repository or add `*.key` to `.gitignore`, and back the key up: anyone who has it can sign releases as you, and if you lose it, existing builds cannot trust your new key. The command never overwrites a key.
 
 Then package with the key:
 
@@ -113,6 +113,22 @@ func checkForUpdate(ctx context.Context, current string) (*update.Manifest, erro
 `update.Verify` accepts only a manifest that your key signed, byte for byte, and `update.Newer` refuses the same or an older version, so a replayed old manifest is not an update. To fetch an archive, call `update.Download` with its entry from the manifest; it stops at the signed size and fails if the digest differs, and you discard whatever it wrote if it fails. The [update specification](../specs/update-m17.md) states every rule. Goje does not install the download: show the player where it is, or open your release page.
 
 For a hosted channel, [`goje manifest` and `goje update`](../specs/update-m18.md) combine archives from multiple build hosts, sign the final manifest, and check or download one newer build over HTTPS. The check uses a key you obtained independently of the server. The Beacon staging workflow is opt-in; configure and authorize it before using its published URLs.
+
+Name every archive of one release on the command line. `-platforms` is a comma-separated list of the desktop platforms besides the web build, which is always included, and it defaults to none:
+
+```sh
+goje manifest -name my-game -version 1.1.0 -sign my-game.key -pub my-game.pub \
+  -platforms darwin-arm64,linux-amd64 \
+  my-game-1.1.0-web.zip my-game-1.1.0-darwin-arm64.tar.gz my-game-1.1.0-linux-amd64.tar.gz
+```
+
+It writes `update.json`, and it refuses to overwrite one. Check a channel with `goje update`:
+
+```sh
+goje update -manifest https://example.com/my-game/update.json -key my-game.pub -name my-game -current 1.0.0
+```
+
+The command prints the verified version and its files, and exits with status 1 and a message when the signed version is not newer than `-current` or anything fails to verify. To download a file, add `-file my-game-1.1.0-web.zip -o DIR` and `-artifacts https://example.com/my-game/{version}/{file}`, where `{version}` and `{file}` each appear once and `DIR` already exists. The manifest URL must use HTTPS, even on your own machine. To try it before you deploy, serve a directory over HTTPS with a certificate for `localhost` and set `SSL_CERT_FILE` to that certificate for the command.
 
 ## Limits
 

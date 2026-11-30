@@ -206,9 +206,22 @@ func (g *game) buildDesktop(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	return writeFiles(filepath.Join(contents, "Resources"), map[string][]byte{
+	if err := writeFiles(filepath.Join(contents, "Resources"), map[string][]byte{
 		g.name + ".icns": icns(g.png),
-	})
+	}); err != nil {
+		return err
+	}
+	// The linker signed only the bare executable. Wrapping it in a bundle leaves that signature
+	// invalid, which macOS reports as "damaged" with no Open Anyway choice. An ad-hoc signature
+	// over the whole bundle is deterministic and needs no certificate.
+	bundle := filepath.Join(dir, g.name+".app")
+	// #nosec G204 G702 -- Fixed arguments and a path inside the chosen output directory.
+	cmd := exec.CommandContext(ctx, "codesign", "--force", "--sign", "-", bundle)
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("sign %s: %w", bundle, err)
+	}
+	return nil
 }
 
 // goBuild compiles the package for goos so that the same sources give the same bytes.

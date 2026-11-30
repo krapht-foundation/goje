@@ -62,6 +62,8 @@ The page has one canvas with the ID `goje` and `tabindex="0"`, which fills the p
 
 `NAME.icns` is the bytes `icns`, the file length as a big-endian 32-bit integer, then one `ic09` chunk: the bytes `ic09`, the chunk length including its 8-byte header as a big-endian 32-bit integer, and the 512 × 512 PNG.
 
+The bundle carries an ad-hoc code signature that `codesign --force --sign -` writes over the whole bundle after the files above exist, so `codesign --verify --strict` passes. The linker's signature covers only the bare executable and is invalid once the executable sits in a bundle with `Info.plist` and resources, which macOS reports as a damaged app. The signature has no certificate or timestamp, so it does not make the app trusted: Gatekeeper still asks the player to choose **Open Anyway**. A failing `codesign` fails the build.
+
 `NAME.desktop` is a freedesktop.org desktop entry:
 
 ```ini

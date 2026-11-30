@@ -71,7 +71,15 @@ The web build ran on a real HTTPS origin: GitHub Pages at `https://krapht-founda
 
 This agrees with the local smoke, and the host's cache headers did not change the behavior. The check covered Chromium on macOS only. Safari, Firefox, a touch device, and an installed-app window were not checked. Pages was disabled and the temporary branch deleted afterwards; the site returns 404.
 
-Windows x64, Linux, the staged release, the first-run prompts, and the independent trial have no entries yet. Those platforms remain verified only on hosted runners.
+### Independent trial and runbook dry run
+
+A reader who used only the public documentation built, packaged, signed, and verified an update for a new game on macOS arm64 and web. Every step completed, but three gaps would have stopped an outsider: how to require an unpublished Goje, the `goje manifest` and `goje update` flags, and how to try `goje update` locally, since it accepts only HTTPS. A maintainer who had not written the runbook followed it, and found missing prerequisites, an unverifiable "required checks" precondition, and no Gatekeeper procedure. The [building guide](../docs/building.md) and the [release runbook](../runbook/release.md) now answer each.
+
+The dry run also found that the macOS bundle's code signature was invalid: the linker signed the bare executable and the packager wrapped it afterwards. `codesign --verify --strict`, `spctl`, and `syspolicy_check` reported a fatal error. `goje build` now signs the whole bundle ad hoc, and the Beacon build smoke passes with identical packages from two runs. A launch from Finder of a quarantined download has not been observed, so whether players now see **Open Anyway** rather than "damaged" remains to be confirmed on the staged build.
+
+### Deferred
+
+Windows x64 and Linux on physical hardware, with the first-run prompts for each, are deferred to the first stable version. They stay verified only on hosted runners, and the go or no-go list must say so. The staged release, the Gatekeeper check, and a maintainer's own run of the runbook have no entries yet.
 
 ## Out of scope
 

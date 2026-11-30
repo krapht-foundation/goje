@@ -27,13 +27,17 @@ ARTIFACTS="https://github.com/$REPO/releases/download/beacon-staging-v{version}/
 
 ### 1. Build the candidate
 
-1. Start from the commit you intend to ship, on `main`, with every required check green.
+1. Start from the commit you intend to ship, on `main`, with its `Check` run green. `main` has no required status checks, and a quick follow-up push cancels the run of the previous commit, so confirm it yourself and re-run a cancelled one:
+
+   ```sh
+   gh run list --workflow check.yml --repo "$REPO" --commit COMMIT
+   ```
 2. Run the build and nothing else. With no inputs the workflow builds on all three desktop systems and does not sign, tag, or publish.
 
    ```sh
-   gh workflow run release.yml --repo "$REPO" --ref main
-   gh run list --workflow release.yml --repo "$REPO" --limit 1   # note the run ID
-   gh run watch RUN_ID --repo "$REPO"
+   gh workflow run release.yml --repo "$REPO" --ref main   # in a terminal, press Enter to leave both inputs empty
+   gh run list --workflow release.yml --repo "$REPO" --limit 1   # note the run ID of the run you just started
+   gh run watch RUN_ID --repo "$REPO" --exit-status
    ```
 
 3. Download the artifacts. Each one holds that system's archives for the playground and Beacon, named `goje-beacon-0.0.0-dev-PLATFORM.tar.gz` (`.zip` on Windows). The web ZIP comes from the Ubuntu artifact; the Windows job does not upload one. GitHub keeps artifacts for 90 days by default.
@@ -43,13 +47,13 @@ ARTIFACTS="https://github.com/$REPO/releases/download/beacon-staging-v{version}/
    ls candidate/*/goje-beacon-*
    ```
 
-   Record the commit and run ID. A development build is not signed, so its version is not a version of the channel.
+   Record the commit and run ID, and the SHA-256 digest of each archive straight after the download: candidates upload no `SHA256SUMS`, so nothing else can check a digest later. A development build is not signed, so its version is not a version of the channel. An artifact downloaded from the run's web page is a ZIP that wraps the archive.
 
 ### 2. Verify the candidate on each native system
 
 Repeat on each machine. The platform names are `darwin-arm64`, `linux-amd64`, and `windows-amd64`; copy the Beacon archive for that system to the machine, or run the download there.
 
-1. Extract the archive and start the game. Record whether it opens, and any operating system prompt. A copy that `gh` downloaded has no download mark, so this shows launch behavior, not the first-run prompts. To see those early, download the same artifact from the run's web page in a browser and extract it with the system's default extractor.
+1. Extract the archive and start the game. Record whether it opens, and any operating system prompt. A copy that `gh` downloaded has no download mark, so this shows launch behavior, not the first-run prompts. To see those early, download the same artifact from the run's web page in a browser and extract it with the system's default extractor. On macOS, record which browser you used, because some extract archives themselves, and make a fresh download for every attempt, because **Open Anyway** and `xattr -d` clear the mark for good. Before you launch, check that the mark is present with `xattr -p com.apple.quarantine` on the archive and on the extracted `.app`; without it the test shows nothing. Then run `codesign --verify --strict -vv` and `spctl --assess -vv` on the app and record their output (`spctl` is expected to say `rejected`, because the app is not notarized, and `codesign` must say `valid on disk`). Double-click the app in Finder and record the exact dialog text. The choice is in **System Settings → Privacy & Security → Open Anyway**, and it appears only for a short time after the blocked attempt. Since macOS 15, Control-click → Open no longer bypasses the prompt.
 2. Play Beacon by hand with the [play checklist](#play-checklist).
 3. Record the machine, operating system and version, graphics hardware and driver, the archive's SHA-256 digest, and the outcome.
 
@@ -95,17 +99,20 @@ Stage only if the candidate launched and completed the play checklist on all thr
 2. Tag the commit you verified and start the run. Pushing the tag does not start anything by itself.
 
    ```sh
-   VERSION=0.1.0; PREVIOUS=0.0.1-m18.2
+   VERSION=0.1.0   # no leading v; the version must be higher than the channel's
+   PREVIOUS=0.0.1-m18.2   # the version that `goje update` printed in step 5.1
    git tag "beacon-staging-v$VERSION" COMMIT
    git push origin "beacon-staging-v$VERSION"
    gh workflow run release.yml --repo "$REPO" --ref "beacon-staging-v$VERSION" \
      -f stage_version="$VERSION" -f previous_version="$PREVIOUS"
    ```
 
-3. The `package` jobs build again on all three desktop systems. The `stage` job then waits for a `beacon-staging` reviewer. The reviewer should confirm that the run was started on the expected tag and approve it in the Actions UI. Only this job can use the signing key.
-4. Wait for `package`, `stage`, and `verify-stage` to pass. `verify-stage` is the [staging smoke](../specs/update-m18.md#verification) over real HTTPS. It checks the new version, `PREVIOUS`, rollback refusal, a wrong key, and a substituted archive.
+3. The `package` jobs build again on all three desktop systems. The `stage` job then waits for a `beacon-staging` reviewer. The reviewer confirms that the run was started on the expected tag, that `git rev-parse "beacon-staging-v$VERSION^{commit}"` is the commit verified in step 1, and that `previous_version` is the version the channel serves now, and then approves it in the Actions UI. If anything is wrong, choose **Reject** there or run `gh run cancel RUN_ID --repo "$REPO"`. Only this job can use the signing key, the `BEACON_STAGING_KEY` secret of the `beacon-staging` environment, which accepts only tags that match `beacon-staging-v*`. The environment also needs the `BEACON_STAGING_PUB` variable, and the repository needs GitHub's immutable releases setting.
 
-If the run fails before the prerelease exists, read the failure, and delete the tag with `git push origin :"refs/tags/beacon-staging-v$VERSION"` only if `gh release view "beacon-staging-v$VERSION" --repo "$REPO"` reports that no release exists. If a release exists, never reuse the version; go to [Recovery](#recovery-and-escalation).
+   Approval moves the channel to the new version before step 6 has run on any machine. If a first-run check then fails, the only repair is a newer version; see [Recovery](#recovery-and-escalation).
+4. Wait for `package`, `stage`, and `verify-stage` to pass. `verify-stage` is the [staging smoke](../specs/update-m18.md#verification) over real HTTPS. It checks the new version, `PREVIOUS`, rollback refusal, a wrong key, and the web ZIP served in place of the native archive. It runs for `linux-amd64` only, so macOS and Windows are covered by step 6.
+
+If the run fails before the prerelease exists, read the failure, and delete the tag with `git push origin :"refs/tags/beacon-staging-v$VERSION"` and `git tag -d "beacon-staging-v$VERSION"` only if `gh release view "beacon-staging-v$VERSION" --repo "$REPO"` reports that no release exists. A draft left by a failed run counts as a release. If a release exists, never reuse the version; go to [Recovery](#recovery-and-escalation).
 
 ### 6. Verify the staged release
 
@@ -123,11 +130,11 @@ Repeat on each machine, using the platform names above. Windows archives are `.z
    ```
 
    Use `sha256sum` where `shasum` is missing and `Get-FileHash` in PowerShell. The two digests must be identical.
-3. Extract the browser-downloaded archive with the system's default extractor, so that the download mark carries over, and start the game as a player would, from Finder, Explorer, or the file manager. Record what the system did on the first launch. On macOS, a `.app` that is not signed or notarized stops at Gatekeeper until the player chooses **Open Anyway**. On Windows, SmartScreen may warn about an unsigned executable. Record each prompt and the exact steps that got past it, or that it could not be passed.
+3. Extract the browser-downloaded archive with the system's default extractor, so that the download mark carries over, and start the game as a player would, from Finder, Explorer, or the file manager. Record what the system did on the first launch. On macOS, a `.app` that is ad-hoc signed but not notarized stops at Gatekeeper until the player chooses **Open Anyway**; if the dialog says the app is damaged instead, treat it as a defect. On Windows, SmartScreen may warn about an unsigned executable. Record each prompt and the exact steps that got past it, or that it could not be passed.
 4. Run the [play checklist](#play-checklist) again on the staged build.
 5. Record the machine, operating system and version, graphics hardware and driver, the archive digest, each first-run prompt, and the outcome.
 
-For the web build, take `goje-beacon-$VERSION-web.zip` from the verified download, so that it is the signed file, and repeat the web checks in step 3 with it, using the previous version's ZIP as the older bundle.
+For the web build, take `goje-beacon-$VERSION-web.zip` from the verified download, so that it is the signed file (run the command in step 2 again with `-file goje-beacon-$VERSION-web.zip`), and repeat the web checks in step 3 with it, using the previous version's ZIP as the older bundle.
 
 ### 7. Decide go or no-go
 
@@ -155,7 +162,7 @@ A completed run leaves these facts, which a reviewer can check without trusting 
   ```
 
 - A channel manifest that verifies with the public key and names `$VERSION`, from the command in step 5.
-- The `verify-stage` job log for the run, ending with `update smoke: goje-beacon $VERSION verified`.
+- The `verify-stage` job log for the run, ending with a line that starts `update smoke: goje-beacon $VERSION verified on`.
 - The candidate's run ID and commit, and one evidence entry per machine and per browser, in the form below, added to the RFC that governs the milestone. Do not claim a system that has no entry.
 
 | Source | System | Hardware and driver | Archive digest | First-run prompts | Result |
