@@ -1,28 +1,28 @@
 {
   "format": "goje-update-v1",
   "name": "goje-beacon",
-  "version": "0.0.1-m18.2",
+  "version": "0.0.1-m19.1",
   "files": [
     {
-      "name": "goje-beacon-0.0.1-m18.2-darwin-arm64.tar.gz",
-      "size": 2423418,
-      "sha256": "695449d1126b67a968f1e45359f03e6157e5c2a3b58d7a1d88893de064fff087"
+      "name": "goje-beacon-0.0.1-m19.1-darwin-arm64.tar.gz",
+      "size": 2413606,
+      "sha256": "a1cadea845851d009e953772c4e9d9588ea642a226b5a727303a0223e6951b24"
     },
     {
-      "name": "goje-beacon-0.0.1-m18.2-linux-amd64.tar.gz",
-      "size": 2562145,
-      "sha256": "09b27a775d86b4a5e814421d852be3e31c2498c36604a7c5e7525e14f11f0425"
+      "name": "goje-beacon-0.0.1-m19.1-linux-amd64.tar.gz",
+      "size": 2562154,
+      "sha256": "e34122919a863ee4f049b3ac67c88c4557881e609f9a94a35b53c2d15ce92be6"
     },
     {
-      "name": "goje-beacon-0.0.1-m18.2-web.zip",
-      "size": 2356515,
-      "sha256": "c59a2ac638579316a5e79fb5f71977eaa81142f84d8cb0012188fdbe3bd072fe"
+      "name": "goje-beacon-0.0.1-m19.1-web.zip",
+      "size": 2356496,
+      "sha256": "7fb09089204bb1a6a77399cf53d40b10764c7d09d1e893208fc4d7719b642427"
     },
     {
-      "name": "goje-beacon-0.0.1-m18.2-windows-amd64.zip",
-      "size": 2584065,
-      "sha256": "28493b18e1c2f2a64a12a7bc3751b5fb6384f5a20fdbe198b8e463131abb5746"
+      "name": "goje-beacon-0.0.1-m19.1-windows-amd64.zip",
+      "size": 2584067,
+      "sha256": "bf252613492a2a5168d69b409bee9479941d7877f572df6cc3b71a0d7a1a55d9"
     }
   ],
-  "signature": "PKcug/P/Wi0724mK3zyKsKZ+P57KDfmGi5bpMALSr0OEWy9a0tbyDvN92gThHrhrbGzLbNmKX1ygmB+0YGY7Cw=="
+  "signature": "zqQhU/SV2996DJLYHFFDJ3gj5lA9GUlyHBQRcVzYsiISHZUo9qrPLTxP+/OMDoqhFrLTMv/PiNSmfgYfM6GuAA=="
 }
