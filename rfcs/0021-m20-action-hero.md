@@ -1,6 +1,6 @@
 # RFC 0021: M20 — A directly controlled action game
 
-**Status:** Proposed.
+**Status:** In progress. The simulation and its determinism check are implemented in [`examples/hero/arena`](../examples/hero/arena). Input, the scene, assets, and the smokes remain.
 
 ## Problem and goal
 
@@ -24,12 +24,12 @@ M20 builds a small action game, **Hero**, and moves only the code it proves reus
 
 ### Simulation
 
-A `hero` package owns the rules and has no dependency on a window, a clock, or a device. A tick takes the hero's command and returns nothing; the state is read through accessors, as the skirmish does. The state holds the hero and the enemies as `collide` bodies, and each has health, a facing, and a cooldown or invulnerability counter in ticks.
+The `arena` package owns the rules and has no dependency on a window, a clock, or a device. A tick takes the hero's command and returns nothing; the state is read through accessors, as the skirmish does. The state holds the hero and the enemies as `collide` bodies, and each has health, a facing, and a cooldown or invulnerability counter in ticks.
 
 - **Move.** The hero moves by the clamped move vector times a fixed speed. Walls block it through the authored level's collision. Enemies block it, and it blocks them.
 - **Attack.** An attack command starts a swing that lasts a fixed number of ticks. Only the ticks inside the hit window test the hitbox, which is a fixed arc in front of the facing, and an enemy takes damage at most once per swing.
 - **Dash.** A dash command moves the hero a fixed distance over a few ticks along its facing, ignores damage for its duration, and then waits out a cooldown. A dash that would end inside a wall stops at the wall.
-- **Enemies.** Each enemy kind has a speed, health, and contact damage. An enemy walks toward the hero by the shortest route through the level, and it takes knockback when hit. The first step checks whether the pathfinding that the skirmish uses can be reused; if it cannot, the milestone ends with a note about why and uses direct steering with wall sliding.
+- **Enemies.** Each enemy kind has a speed, health, and contact damage. An enemy walks toward the hero by the shortest route through the level, and it takes knockback when hit. Routing reuses `grid.Router`, the engine's breadth-first search that the skirmish also uses, so Hero needs no new pathfinding. An enemy asks for a new route every 16 ticks, staggered by its ID, and when it reaches a waypoint.
 - **Waves.** A wave starts when the previous one is cleared. The game is won when the last wave is cleared and lost when the hero's health reaches zero.
 
 All tie-breaks, such as which enemy a swing hits first or which body moves first, use a stable order, so the same commands always give the same state hash.
