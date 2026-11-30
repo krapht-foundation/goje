@@ -54,6 +54,7 @@ Record results in this RFC's verification section in the same form as M18: the m
 | Source | System | Hardware | Archive digest | First-run prompts | Result |
 | --- | --- | --- | --- | --- | --- |
 | CI artifact, [run 45863820117](https://github.com/krapht-foundation/goje/actions/runs/45863820117), commit `b00a86f` | macOS 15.5, arm64, MacBook | Apple M4 Pro, built-in speakers | `sha256:bd9aaa115ab2887a6f99c87e0ed2b8190fb5fae62f9b8400065257e805e7c453` | None. The archive was downloaded with `gh` and extracted with `tar`, so it carried no download mark; the Gatekeeper path is not yet checked. | Launched, played, and exited with status 0. Audio was clean. |
+| Staged release `0.0.1-m19.1`, [run 46464235139](https://github.com/krapht-foundation/goje/actions/runs/46464235139), commit `0ac7f34fb1` | macOS, arm64, MacBook | Apple M4 Pro | `sha256:a1cadea845851d009e953772c4e9d9588ea642a226b5a727303a0223e6951b24` | Not checked: the archive was downloaded with `gh`, so it carried no download mark. | `goje update` verified and downloaded it, and its digest matched a plain download. `codesign --verify --strict` passes and the minimum macOS is 13.0. The game was not played. |
 
 The rehearsal found two defects that the hosted runners could not show, and both are fixed on `main`:
 
