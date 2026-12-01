@@ -12,8 +12,105 @@ concurrency:
   group: check-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+env:
+  # A pull request checks what it changes against its base, HEAD^1 of the merge commit that
+  # actions/checkout fetches. A push to main runs every check in full; see CONTRIBUTING.md.
+  BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+  SCOPE: ${{ github.event_name == 'pull_request' && '-changed' || '' }}
+
 jobs:
-  check:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.changes.outputs.code }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Find whether anything besides documentation changed
+        id: changes
+        run: |
+          if [[ -z "$SCOPE" || -n "$(python3 scripts/changed.py code)" ]]; then
+            echo code=true >> "$GITHUB_OUTPUT"
+          else
+            echo code=false >> "$GITHUB_OUTPUT"
+          fi
+
+  go:
+    needs: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        id: go
+        with:
+          go-version-file: go.mod
+      - name: Cache the pinned Go tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/tools
+          key: tools-ubuntu-24.04-${{ runner.arch }}-go${{ steps.go.outputs.go-version }}-${{ hashFiles('tools.mk') }}
+      - name: Cache golangci-lint results
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/golangci-lint
+          key: golangci-lint-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('tools.mk', '.golangci.yml', 'go.sum') }}
+      - name: Ensure native graphics dependencies
+        if: needs.changes.outputs.code == 'true'
+        run: bash scripts/ci-linux-deps.sh
+      - name: Run Go checks
+        run: make "check$SCOPE"
+      - name: Scan dependencies and build the reference playground from a separate module
+        if: needs.changes.outputs.code == 'true'
+        run: make vuln check-example
+
+  race:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version-file: go.mod
+      - name: Ensure native graphics dependencies
+        run: bash scripts/ci-linux-deps.sh
+      - name: Run Go tests with the race detector
+        run: make "test-race$SCOPE"
+
+  wasm:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: '24'
+      - name: Run simulation tests as WebAssembly
+        run: make "test-wasm$SCOPE"
+
+  smoke:
+    needs: changes
+    # The smokes read most of the tree, so they run for any change besides documentation.
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -28,26 +125,7 @@ jobs:
           node-version: '24'
           cache: npm
       - name: Ensure native graphics dependencies
-        run: |
-          # Install only the X11 headers GLFW uses, not the xorg-dev bundle.
-          packages=(xvfb xauth libgl1-mesa-dri libgl-dev libx11-dev libxcursor-dev libxi-dev libxinerama-dev libxrandr-dev libxxf86vm-dev)
-          missing=()
-          for package in "${packages[@]}"; do
-            if [[ "$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null)" != installed ]]; then
-              missing+=("$package")
-            fi
-          done
-          if ((${#missing[@]})); then
-            # Refresh package indexes only if the runner's indexes are stale.
-            if ! sudo apt-get install -y --no-install-recommends "${missing[@]}"; then
-              sudo apt-get update
-              sudo apt-get install -y --no-install-recommends "${missing[@]}"
-            fi
-          fi
-      - name: Run Go checks
-        run: make check test-race vuln check-example
-      - name: Run simulation tests as WebAssembly
-        run: make test-wasm
+        run: bash scripts/ci-linux-deps.sh
       - name: Run desktop smoke
         run: xvfb-run -a make smoke-desktop
       - name: Cache the pinned Chromium build
@@ -112,6 +190,8 @@ jobs:
         run: xvfb-run -a make smoke-versus-editor
 
   windows:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:

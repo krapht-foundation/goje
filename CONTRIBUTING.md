@@ -6,10 +6,18 @@ Goje has a Go module and a playable desktop and browser playground. Design feedb
 
 1. Search the [issue tracker](https://github.com/krapht-foundation/goje/issues) before opening an issue. For a new subsystem, dependency, public API, or asset format, discuss the problem, alternatives, and desktop and web implications before implementing it.
 2. Keep the change focused. Explain the user-facing problem, what changed, and what you verified. For performance claims, include the workload, target, and comparable before-and-after measurements.
-3. Use the Go version in `go.mod` or a newer supported release. Run `make fmt` for formatting and `make check` for the read-only quality gate. For rendering, input, or other playground changes, run both smoke targets from the [playground guide](docs/playground.md) and name any target you could not verify.
+3. Use the Go version in `go.mod` or a newer supported release. Run `make fmt` for formatting and `make check` for the read-only quality gate. While you work, `make fmt-changed` and `make check-changed` do the same for your change only, as described in [Scoped checks](#scoped-checks). For rendering, input, or other playground changes, run both smoke targets from the [playground guide](docs/playground.md) and name any target you could not verify.
 4. Update [public documentation](docs/README.md) when behavior or usage changes. Use plain, complete sentences and distinguish existing features from plans. Use relative links within the repository and check that examples and commands match the current project.
 
-GitHub Actions checks each pull request and each push to `main`. A new commit cancels older runs for the same pull request. The Ubuntu check runs both graphical smoke targets and caches the Chromium build selected by `package-lock.json`; it installs missing system libraries when the runner image does not provide them.
+GitHub Actions checks each pull request and each push to `main`. A new commit cancels older runs for the same pull request. A pull request runs the scoped targets against its base branch, and a push to `main` runs every check in full. The Go checks, the race detector tests, the WebAssembly tests, the Ubuntu smokes, and the Windows checks run as parallel jobs. A pull request that changes only documentation runs the link check and skips the other jobs. The smoke job runs both graphical smoke targets and caches the Chromium build selected by `package-lock.json`; it installs missing system libraries when the runner image does not provide them.
+
+### Scoped checks
+
+`make fmt-changed`, `make fmt-check-changed`, `make lint-changed`, `make test-changed`, `make test-race-changed`, `make test-wasm-changed`, and `make check-changed` run the matching full target on your change only. The change is every file that differs from `BASE`, including uncommitted, untracked, deleted, and renamed files. `BASE` defaults to the merge base with `origin/main`; override it with, for example, `make check-changed BASE=HEAD~1`.
+
+Formatting covers the changed Go files. Lint and tests cover each package whose directory tree holds a changed file, which includes embedded files and test data, each package that imports one of those, directly or through its tests, and each package whose Go files name a changed path with a literal relative path such as `"../playground"`. A change to `go.mod`, `go.sum`, `Makefile`, `tools.mk`, `.golangci.yml`, `scripts/`, or `.github/` runs the full targets instead. Markdown files and the documentation directories select no Go checks; `make check-changed` runs the link check whenever any file changed. With no change, the targets do nothing.
+
+The full targets remain the gate. CI runs them on each push to `main`, and a release starts from a `main` commit whose full run passed. A test that reads another package's files through a path built at run time is checked only by the full run. Lint uses no `--new-from-rev` option, because it would hide a new finding on an unchanged line in a caller.
 
 ## Document code for maintainers
 

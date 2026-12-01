@@ -32,6 +32,7 @@ This registry tracks what the project knows it has not done and what it believes
 | G16 | Beacon, the outpost, and Hero each stacked their launch image by hand with different gaps. | [RFC 0022](rfcs/0022-m21-shared-game-plumbing.md) | Closed in `046f1f0` | Done: they use `platform.Pack`. |
 | G17 | There was no way to start a game without copying Beacon by hand. | [RFC 0023](rfcs/0023-m22-start-your-own-game.md) | Closed in `5fa3ba4` | Done: `goje new` and the first-game guide. |
 | G18 | Neither the browser nor the desktop smokes compare Hero's audio samples, and the desktop smoke does not check what reaches the device. | [RFC 0024](rfcs/0024-m23-hero-browser-checks.md) | Open | Record Hero's output and compare it with the mixer's reference, as the Beacon audio smoke does. |
+| G19 | The workflow that splits the Ubuntu checks into parallel jobs and scopes pull requests to their change has not run on the hosted runners. Only its Make targets were run, on macOS. | [`check.yml`](.github/workflows/check.yml) | Open | See a pull request with a Go change, a pull request with only Markdown, and a push to `main` pass on the hosted runners, with the scoped and full targets each running where [CONTRIBUTING.md](CONTRIBUTING.md#scoped-checks) says. |
 
 ## Uncertainties
 
@@ -50,3 +51,4 @@ This registry tracks what the project knows it has not done and what it believes
 | U11 | Whether an entity and component model would pay off over plain structs. Three games use plain structs, and no measurement compares the two. | [ROADMAP.md](ROADMAP.md) | Open | The comparison on the skirmish and Hero that M39 calls for. |
 | U12 | Whether a fixed-point physics engine built in-house can reach the scale and quality the games need at an acceptable cost. Nothing beyond sliding, knockback, and crowds has been tried. | [ROADMAP.md](ROADMAP.md) | Open | The stacking and bouncing scene and benchmark of M35. |
 | U13 | Whether the milestone order and scope of the roadmap match what game authors need. It was written from the repository, with no outside users. | [ROADMAP.md](ROADMAP.md) | Open | Feedback from people who build a game with `goje new`. |
+| U14 | Whether the scoped targets select every package a change affects. A test that reads another package's files through a path built at run time, or a file that only a non-Go tool reads, is not seen. | [CONTRIBUTING.md](CONTRIBUTING.md#scoped-checks) | Open | Compare the scoped and full runs of the same changes over several pull requests, and add each missed case to `scripts/changed.py`. |

@@ -51,9 +51,11 @@ lint: $(GOLANGCI) ## Run the Go lint policy in .golangci.yml
 test: ## Run headless Go tests
 	$(GO) test ./...
 
+WASM_PACKAGES := ./engine/fixed ./engine/collide ./internal/collidebench ./examples/skirmish ./examples/hero/arena ./examples/hero ./examples/hero/control ./internal/skirmishbench ./font ./ui ./engine/replay ./engine/save ./engine ./engine/vision ./engine/lockstep ./engine/matchlog ./netlink/... ./audio ./internal/sound ./internal/soundmaker ./level ./internal/leveleditor ./internal/fonteditor ./cmd/playground
+WASM_TEST = GOOS=js GOARCH=wasm $(GO) test -exec="$$($(GO) env GOROOT)/lib/wasm/go_js_wasm_exec"
+
 test-wasm: ## Run the simulation tests as WebAssembly under Node
-	GOOS=js GOARCH=wasm $(GO) test -exec="$$($(GO) env GOROOT)/lib/wasm/go_js_wasm_exec" \
-		./engine/fixed ./engine/collide ./internal/collidebench ./examples/skirmish ./examples/hero/arena ./examples/hero ./examples/hero/control ./internal/skirmishbench ./font ./ui ./engine/replay ./engine/save ./engine ./engine/vision ./engine/lockstep ./engine/matchlog ./netlink/... ./audio ./internal/sound ./internal/soundmaker ./level ./internal/leveleditor ./internal/fonteditor ./cmd/playground
+	$(WASM_TEST) $(WASM_PACKAGES)
 
 test-race: ## Run Go tests with the native race detector
 	$(GO) test -race ./...
@@ -65,6 +67,33 @@ docs-check: ## Check local Markdown links and heading anchors
 	$(PYTHON) scripts/check-docs.py
 
 check: fmt-check lint test docs-check ## Run the read-only quality gate
+
+# The *-changed targets check only what changed since BASE; see CONTRIBUTING.md. $(call
+# changed,SELECT,COMMAND) runs COMMAND with SELECT's output appended, or nothing if it is empty.
+CHANGED := $(PYTHON) scripts/changed.py
+changed = @selection=$$($(1)) && if [ -n "$$selection" ]; then set -x; $(2) $$selection; fi
+
+.PHONY: fmt-changed fmt-check-changed lint-changed test-changed test-race-changed test-wasm-changed check-changed
+fmt-changed: $(GOLANGCI) ## Format the Go files changed since BASE in place
+	$(call changed,$(CHANGED) go-files,"$(GOLANGCI)" fmt)
+
+fmt-check-changed: $(GOLANGCI) ## Check the formatting of the Go files changed since BASE
+	$(call changed,$(CHANGED) go-files,"$(GOLANGCI)" fmt --diff)
+
+lint-changed: $(GOLANGCI) ## Lint the packages that changes since BASE affect
+	$(call changed,$(CHANGED) packages,"$(GOLANGCI)" run)
+
+test-changed: ## Run headless Go tests of the packages that changes since BASE affect
+	$(call changed,$(CHANGED) packages,$(GO) test)
+
+test-race-changed: ## Run race-detector tests of the packages that changes since BASE affect
+	$(call changed,$(CHANGED) packages,$(GO) test -race)
+
+test-wasm-changed: ## Run the WebAssembly tests of the packages that changes since BASE affect
+	$(call changed,GOOS=js GOARCH=wasm $(CHANGED) packages $(WASM_PACKAGES),$(WASM_TEST))
+
+check-changed: fmt-check-changed lint-changed test-changed ## Run the quality gate on changes since BASE
+	@files=$$($(CHANGED) files) && if [ -n "$$files" ]; then set -x; $(PYTHON) scripts/check-docs.py; fi
 
 .PHONY: build-desktop run-desktop smoke-desktop build-web serve-web setup-web smoke-web check-example
 build-desktop: ## Build the native playground
