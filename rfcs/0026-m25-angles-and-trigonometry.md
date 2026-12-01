@@ -32,7 +32,7 @@ M25 gives the simulation angles and trigonometry in integer arithmetic. Its outc
 
 - Sine and cosine are within 1.5×10⁻¹⁰ of the exact value over 1,000,000 angles, which is under one unit of a `Fine` (2.3×10⁻¹⁰). Arctangent is within one `Angle` unit of `math.Atan2` over every sample, including vectors of a single raw unit and vectors at the ends of the range.
 - A hash over 65,000 sine and cosine results and the arctangents of several hundred vectors is pinned in a test. It passes natively and as WebAssembly with the same value, which shows that the two targets agree.
-- A call to `SinCos` takes about 100 ns and `Atan2` about 80 ns on an Apple M-series laptop, so a thousand turns a tick cost a tenth of a millisecond.
+- Speed, measured with `go test -bench` on an Apple M-series laptop: `SinCos` takes about 92 ns and `Atan2` about 76 ns, against about 4 ns for `math.Sincos` and `math.Atan2`. Ours is roughly twenty times slower. A thousand turns a tick cost about 0.09 ms, a little over half a percent of a 60 Hz frame, so it is not a problem for the current games. A prototype that reads a 1024-entry quarter-wave table and corrects it with a short series took about 18 ns, five times faster, but its error was 6.7×10⁻¹⁰, three `Fine` units, so it needs tightening before it could replace the iteration. It was not kept. A game that turns tens of thousands of units a tick should profile first.
 - No game uses angles yet. Hero's slash is drawn with `math.Sin` in `draw.go`, which is presentation, so it stays until [M27](../ROADMAP.md#phase-4-math-foundation-proposed) brings the float types.
 - Unchecked: Windows and Linux. The code uses only integer operations that are exact on every Go target, but only macOS arm64 and WebAssembly ran.
 

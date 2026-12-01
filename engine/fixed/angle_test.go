@@ -269,3 +269,23 @@ func BenchmarkAtan2(b *testing.B) {
 	}
 	_ = a
 }
+
+// The standard library's versions are the reference for speed. They are several times faster
+// but may differ between targets, which RFC 0026 explains.
+func BenchmarkStdSinCos(b *testing.B) {
+	var s, c float64
+	for i := range b.N {
+		s, c = math.Sincos(
+			float64(uint32(i)*2654435761) * 2 * math.Pi / (1 << 32),
+		) // #nosec G115 -- the wrap is the intent.
+	}
+	_, _ = s, c
+}
+
+func BenchmarkStdAtan2(b *testing.B) {
+	var a float64
+	for i := range b.N {
+		a = math.Atan2(float64(i%2001-1000), float64(i%1999-999))
+	}
+	_ = a
+}
