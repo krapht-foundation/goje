@@ -1,6 +1,6 @@
 # RFC 0021: M20 — A directly controlled action game
 
-**Status:** Implemented for the pre-alpha, with the gaps listed under [Results](#results). Hero is in [`examples/hero`](../examples/hero), and its guide is [Hero](../docs/hero.md).
+**Status:** Closed for the pre-alpha, with the gaps listed under [Results](#results). Hero is in [`examples/hero`](../examples/hero), and its guide is [Hero](../docs/hero.md).
 
 ## Problem and goal
 
@@ -61,8 +61,12 @@ Every slice has its check: the simulation, determinism, input, and scene tests r
 - The focus-loss check and real audio output are not smoked for Hero. The native smoke checks that every sound cue is requested, and the host's focus and audio behavior is covered by the Beacon smokes.
 - The art, level, and sounds come from the editors' documents, driven by a test that fails when a file drifts, not from hand sessions in the browser. The editors expressed everything Hero needed except noise, so the swing and hit cues are short tone sweeps.
 - No person has played Hero, so the difficulty was tuned with scripted players that stand in for one: 100 seeded runs each with an idle hero, a charger that never backs away, and three swinging players that back away after a swing and differ in swing range, retreat rate, and input lag. The first numbers let the best players win with 4.5 of 5 hearts left, so the last wave grew from eight to twelve enemies and spawns now come every 6 ticks. The charger and the idle hero always lose, the weakest swinging player wins 13 runs in 100, the middle one 48, and the two best 92 and 98 with about 2 and 3 hearts left. A first human playtest should check that curve.
-- Hero uses only the existing engine. The gaps were that `engine.Transition` and `engine.Tick` hide their fields, so a test cannot see a restart or the sound output without running a `Runtime`, and that the built-in font leaves thin marks after some strings in the browser, which is not understood.
+- Hero uses only the existing engine, and it exposed three gaps. Beacon, the outpost, and Hero each pack their images into a launch image by hand, with the same drawing code and different gaps. `engine.Transition` hides its fields, so a test can see a restart only by counting factory calls. And the built-in font leaves thin marks after some strings in the browser, which is not understood. [RFC 0022](0022-m21-shared-game-plumbing.md) takes the first and the last.
 
 ## Out of scope
 
 Platforming and gravity, multiplayer and online play, inventory, progression and saves, procedural levels, ranged and magic combat, a general character controller or entity framework, new editors, signing, staging, and release work. Anything Hero needs but cannot get from the engine goes into the list of gaps and is fixed only when it blocks the exit checks.
+
+## Next milestone
+
+M21 moves the plumbing that Hero and the games before it each wrote by hand into the engine, and fixes the font defect Hero found. See [RFC 0022](0022-m21-shared-game-plumbing.md).
