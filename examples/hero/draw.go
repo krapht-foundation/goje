@@ -140,6 +140,7 @@ func (s *scene) sprite(canvas engine.Canvas, x, y float32, tint color.NRGBA) {
 		dx, dy, dw, dh := frame.Destination(x, y, zoom)
 		canvas.ImageTinted(frame.Source, dx, dy, dw, dh, tint)
 	}
+	if f := s.game.Hero().Facing; f.X > f.Y { // Ground x − y is the screen's x.
 }
 
 // drawSlash draws a fan of three strokes in front of the hero. It is the swing's

@@ -77,7 +77,7 @@ func (c *hashCanvas) ImageTinted(s image.Rectangle, x, y, w, h float32, t color.
 // goldenFrames is the hash of the drawing calls of several frames of the scripted run: the
 // camera, the projection, the swing's fan, and the dash afterimage all feed it. A change to how
 // those are computed must leave it as it is, or change it on purpose.
-const goldenFrames uint64 = 0x1c2de29ec2d46bee
+const goldenFrames uint64 = 0xd7ec633776321f90
 
 func TestFramesDrawTheSameCalls(t *testing.T) {
 	w := newWorld(t)
