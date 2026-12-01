@@ -1,5 +1,7 @@
 package engine
 
+import "github.com/krapht-foundation/goje/engine/gmath"
+
 // Camera pans and uniformly scales a projected isometric view. CenterX and
 // CenterY are unzoomed projected pixels. Width and Height are logical viewport
 // pixels. Dimensions and Zoom must be positive, and all fields must be finite.
@@ -20,4 +22,25 @@ func (c Camera) ToLogical(x, y float64) (logicalX, logicalY float64) {
 // elevation. Hosts reject presses outside the viewport before using this mapping.
 func (c Camera) ToProjected(x, y float64) (projectedX, projectedY float64) {
 	return (x-0.5*c.Width)/c.Zoom + c.CenterX, (y-0.5*c.Height)/c.Zoom + c.CenterY
+}
+
+// ToLogicalPoint is ToLogical for a typed point.
+func (c Camera) ToLogicalPoint(p gmath.Point[gmath.Projected]) gmath.Point[gmath.Logical] {
+	x, y := c.ToLogical(p.X, p.Y)
+	return gmath.At[gmath.Logical](x, y)
+}
+
+// ToProjectedPoint is ToProjected for a typed point.
+func (c Camera) ToProjectedPoint(p gmath.Point[gmath.Logical]) gmath.Point[gmath.Projected] {
+	x, y := c.ToProjected(p.X, p.Y)
+	return gmath.At[gmath.Projected](x, y)
+}
+
+// Affine returns ToLogical as a transform, so that it composes with others.
+func (c Camera) Affine() gmath.Affine {
+	return gmath.Affine{
+		XX: c.Zoom, YY: c.Zoom,
+		X0: 0.5*c.Width - c.CenterX*c.Zoom,
+		Y0: 0.5*c.Height - c.CenterY*c.Zoom,
+	}
 }

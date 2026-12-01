@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/krapht-foundation/goje/engine"
+	"github.com/krapht-foundation/goje/engine/gmath"
 	"github.com/krapht-foundation/goje/examples/hero/arena"
 	"github.com/krapht-foundation/goje/examples/hero/control"
 )
@@ -48,10 +49,9 @@ func (s *scene) Draw(canvas engine.Canvas) {
 
 // screen maps a ground position and an elevation in unzoomed pixels to logical pixels.
 func (s *scene) screen(gx, gy, elevation float64) (x, y float32) {
-	px, py := projection.Project(gx, gy, elevation)
 	cam := engine.Camera{CenterX: s.camX, CenterY: s.camY, Width: width, Height: height, Zoom: zoom}
-	lx, ly := cam.ToLogical(px, py)
-	return float32(lx), float32(ly)
+	p := cam.ToLogicalPoint(projection.ProjectPoint(gmath.At[gmath.Ground](gx, gy), elevation))
+	return float32(p.X), float32(p.Y)
 }
 
 // visible reports whether something around (x, y) that reaches margin pixels in every
@@ -115,7 +115,7 @@ func (s *scene) drawHero(canvas engine.Canvas, x, y float32) {
 	canvas.Rect(x-7*zoom, y-1.5*zoom, 14*zoom, 3*zoom, shadow)
 	if h.Dashing() {
 		for i, t := range s.trail {
-			gx, gy := s.screen(t.x, t.y, 0)
+			gx, gy := s.screen(t.X, t.Y, 0)
 			s.sprite(
 				canvas,
 				gx,
@@ -146,21 +146,18 @@ func (s *scene) sprite(canvas engine.Canvas, x, y float32, tint color.NRGBA) {
 // hitbox made visible, and it fades once the hit window has passed.
 func (s *scene) drawSlash(canvas engine.Canvas, elapsed int) {
 	h := s.game.Hero()
-	dir := vec{h.Facing.X.Float64(), h.Facing.Y.Float64()}
-	n := math.Hypot(dir.x, dir.y)
-	if n == 0 {
+	dir := gmath.Vec2{X: h.Facing.X.Float64(), Y: h.Facing.Y.Float64()}.Normalize()
+	if dir == (gmath.Vec2{}) {
 		return
 	}
-	dir = vec{dir.x / n, dir.y / n}
 	tint := slashTint
 	if elapsed >= arena.SwingTo {
 		tint.A = uint8(max(0, 220-70*(elapsed-arena.SwingTo+1))) // #nosec G115 -- clamped to 0..220.
 	}
 	for _, turn := range [...]float64{-0.6, 0, 0.6} {
-		sin, cos := math.Sincos(turn)
-		d := vec{dir.x*cos - dir.y*sin, dir.x*sin + dir.y*cos}
-		x1, y1 := s.screen(s.x+d.x*0.25, s.y+d.y*0.25, 8)
-		x2, y2 := s.screen(s.x+d.x*0.95, s.y+d.y*0.95, 8)
+		d := dir.Rotate(turn)
+		x1, y1 := s.screen(s.x+d.X*0.25, s.y+d.Y*0.25, 8)
+		x2, y2 := s.screen(s.x+d.X*0.95, s.y+d.Y*0.95, 8)
 		canvas.Line(x1, y1, x2, y2, 3, tint)
 	}
 }

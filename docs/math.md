@@ -36,6 +36,10 @@ A `Num` has 1/256 of a unit of resolution. That suits a position, where a tile i
 
 `engine/rng` is a small generator whose whole state is one number. The standard library's global random functions are seeded differently each run, and I found no promise in the documentation of its seeded generators that their streams stay the same from one Go release to the next. A replay or a save from last month has to replay today, so the simulation draws from `rng` instead. Seed a `Rand` with `rng.New`, draw with `IntN`, `Range`, `Num`, `Angle`, `Chance`, `Shuffle`, and `Pick`, and keep `State` in your saves and in the hash of your state, so that a replay that loses a draw is caught on the tick where it happens. Give each system its own stream with `Split`, so that adding a draw in one place does not change the numbers in another. It is about as fast as the standard library's PCG, and it is not suitable for secrets.
 
+### Math for drawing
+
+`engine/gmath` is the other side of the line. It uses `float64` and the standard library, and it holds what drawing needs: `Vec2` and `Vec3`, `Affine` for moving, turning, and scaling in the plane, easing and curves, and color blending. `Point[S]` tags a position with the space it is in, `Ground`, `Projected`, or `Logical`, so that the compiler rejects a ground position where a screen position is wanted. `Isometric` and `Camera` convert between the spaces with `ProjectPoint`, `ToLogicalPoint`, and their inverses, and both turn into an `Affine` that composes with a rotation for a turned view. None of it belongs in the simulation, and the simulation packages do not import it.
+
 ## What it costs
 
 - **A second vocabulary.** `Angle` and `Fine` are not `float64`, and you convert at the edges. Authored data comes in through `FromFloat`, `FineFromFloat`, and `AngleFromDegrees`, and drawing goes out through `Float64` and `Radians`.

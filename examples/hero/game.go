@@ -15,11 +15,11 @@ import (
 	"image"
 	"io/fs"
 	"log"
-	"math"
 
 	"github.com/krapht-foundation/goje/audio"
 	"github.com/krapht-foundation/goje/engine"
 	"github.com/krapht-foundation/goje/engine/collide"
+	"github.com/krapht-foundation/goje/engine/gmath"
 	"github.com/krapht-foundation/goje/engine/replay"
 	"github.com/krapht-foundation/goje/examples/hero/arena"
 	"github.com/krapht-foundation/goje/examples/hero/control"
@@ -260,13 +260,11 @@ type scene struct {
 	player     sprite.Player
 	foes       []sprite.Player // One for each enemy ever spawned.
 	x, y       float64         // The hero's ground position at the last update.
-	trail      [3]vec          // Where the hero was a few ticks ago, for the dash afterimage.
+	trail      [3]gmath.Vec2   // Where the hero was a few ticks ago, for the dash afterimage.
 	flash      []int           // Ticks of hit flash left for each enemy.
 	items      []engine.WorldItem
 	moving     bool
 }
-
-type vec struct{ x, y float64 }
 
 func (w *world) newScene() engine.Scene {
 	return &scene{w: w, controls: control.New(layout)}
@@ -278,7 +276,8 @@ func (s *scene) Enter() error {
 		return err
 	}
 	s.x, s.y = ground(s.game.Hero().Body)
-	s.trail = [3]vec{{s.x, s.y}, {s.x, s.y}, {s.x, s.y}}
+	here := gmath.Vec2{X: s.x, Y: s.y}
+	s.trail = [3]gmath.Vec2{here, here, here}
 	s.camX, s.camY = projection.Project(s.x, s.y, 0)
 	s.player.Step(s.w.idle)
 	s.follow()
@@ -374,7 +373,7 @@ func (s *scene) animate() {
 		}
 		s.foes[i].Step(s.w.enemy[name])
 	}
-	s.trail = [3]vec{{s.x, s.y}, s.trail[0], s.trail[1]}
+	s.trail = [3]gmath.Vec2{{X: s.x, Y: s.y}, s.trail[0], s.trail[1]}
 	s.x, s.y = x, y
 }
 
@@ -393,7 +392,7 @@ func clampAxis(center, low, high, size float64) float64 {
 	if high-low <= size {
 		return (low + high) / 2
 	}
-	return math.Min(math.Max(center, low+size/2), high-size/2)
+	return gmath.Clamp(center, low+size/2, high-size/2)
 }
 
 // sort lists the walls, the enemies that are alive, and the hero back to front.
