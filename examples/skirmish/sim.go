@@ -434,9 +434,9 @@ func (s *Sim) walkUnit(u *Unit) error {
 	target := s.centerOf(u.heading)
 	var dx, dy fixed.Num
 	if d := target.X.Sub(c.X); d != 0 {
-		dx = clamp(d)
+		dx = d.Clamp(-Speed, Speed)
 	} else {
-		dy = clamp(target.Y.Sub(c.Y))
+		dy = target.Y.Sub(c.Y).Clamp(-Speed, Speed)
 	}
 	result, err := s.world.MoveAmong(s.bodies, u.Body, dx, dy)
 	if err != nil {
@@ -523,11 +523,6 @@ func bodyAt(c fixed.Vec2) fixed.Rect {
 		Min: fixed.Vec2{X: c.X.Sub(half), Y: c.Y.Sub(half)},
 		Max: fixed.Vec2{X: c.X.Add(half), Y: c.Y.Add(half)},
 	}
-}
-
-// clamp limits a step to the unit's speed, keeping its sign.
-func clamp(d fixed.Num) fixed.Num {
-	return max(-Speed, min(Speed, d))
 }
 
 func markCells(cells []bool, width int, r fixed.Rect) {

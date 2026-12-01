@@ -32,7 +32,7 @@ func padInput(p engine.Gamepad) (in engine.Input) {
 }
 
 // length is the Euclidean length of a move, which the tests allow to be off by rounding.
-func length(v fixed.Vec2) int64 { return isqrt(int64(v.X)*int64(v.X) + int64(v.Y)*int64(v.Y)) }
+func length(v fixed.Vec2) int64 { return int64(v.Length()) }
 
 func near(t *testing.T, what string, got, want int64) {
 	t.Helper()

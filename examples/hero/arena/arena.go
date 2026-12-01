@@ -368,9 +368,9 @@ func (a *Arena) moveHero(move fixed.Vec2) error {
 	case h.Dashing():
 		step = h.dashDir.WithLength(dashSpeed)
 	case h.Swinging():
-		step = scale(clampMove(move), heroSpeed/swingSlow)
+		step = clampMove(move).Scale(heroSpeed / swingSlow)
 	default:
-		step = scale(clampMove(move), heroSpeed)
+		step = clampMove(move).Scale(heroSpeed)
 	}
 	if step == (fixed.Vec2{}) {
 		return nil
@@ -482,7 +482,7 @@ func (a *Arena) hurtHero() {
 	}
 	for i := range a.enemies {
 		e := &a.enemies[i]
-		if !e.Alive || e.stun > 0 || !grow(e.Body.Footprint, touch).Overlaps(h.Body.Footprint) {
+		if !e.Alive || e.stun > 0 || !e.Body.Footprint.Expand(touch).Overlaps(h.Body.Footprint) {
 			continue
 		}
 		h.HP--
@@ -606,20 +606,9 @@ func bodyAt(c fixed.Vec2) fixed.Rect {
 	}
 }
 
-func grow(r fixed.Rect, n fixed.Num) fixed.Rect {
-	return fixed.Rect{
-		Min: fixed.Vec2{X: r.Min.X.Sub(n), Y: r.Min.Y.Sub(n)},
-		Max: fixed.Vec2{X: r.Max.X.Add(n), Y: r.Max.Y.Add(n)},
-	}
-}
-
-// scale multiplies a vector of intent, in [-1, 1], by a speed.
-func scale(v fixed.Vec2, n fixed.Num) fixed.Vec2 { return fixed.Vec2{X: v.X.Mul(n), Y: v.Y.Mul(n)} }
-
 // clampMove keeps a vector of intent inside the unit disc, so a diagonal is no faster.
 func clampMove(v fixed.Vec2) fixed.Vec2 {
-	x, y := int64(v.X), int64(v.Y)
-	if x*x+y*y > int64(fixed.One)*int64(fixed.One) {
+	if v.Length() > fixed.One {
 		return v.WithLength(fixed.One)
 	}
 	return v

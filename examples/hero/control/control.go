@@ -198,7 +198,8 @@ func stickAxes(p engine.Gamepad) (x, y fixed.Num) {
 // touchAxes turns a finger's travel in pixels into a deflection: zero inside the dead
 // zone, then rising to full length at StickRadius. The direction is the finger's.
 func touchAxes(dx, dy int) (x, y fixed.Num) {
-	dist := int(isqrt(int64(dx)*int64(dx) + int64(dy)*int64(dy)))
+	// #nosec G115 -- a finger's travel in pixels is far inside the range of a Num.
+	dist := int(fixed.Vec2{X: fixed.Num(dx), Y: fixed.Num(dy)}.Length())
 	if dist <= StickDead {
 		return 0, 0
 	}
@@ -213,24 +214,11 @@ func touchAxes(dx, dy int) (x, y fixed.Num) {
 // isometric view of the reference games. The result has the deflection's length, but
 // never more than one, so a diagonal key is no faster than an axis key.
 func ground(sx, sy fixed.Num) fixed.Vec2 {
-	length := min(isqrt(int64(sx)*int64(sx)+int64(sy)*int64(sy)), int64(fixed.One))
+	length := fixed.Vec2{X: sx, Y: sy}.Length().Min(fixed.One)
 	if length == 0 {
 		return fixed.Vec2{}
 	}
-	// #nosec G115 -- length was clamped to one tile above.
-	return fixed.Vec2{X: sx + 2*sy, Y: 2*sy - sx}.WithLength(fixed.Num(length))
-}
-
-// isqrt returns the integer square root of n, rounded down.
-func isqrt(n int64) int64 {
-	if n <= 0 {
-		return 0
-	}
-	x := n
-	for y := (x + 1) / 2; y < x; y = (x + n/x) / 2 {
-		x = y
-	}
-	return x
+	return fixed.Vec2{X: sx + 2*sy, Y: 2*sy - sx}.WithLength(length)
 }
 
 // Digest returns a hash of the state that later commands can depend on: the previous
