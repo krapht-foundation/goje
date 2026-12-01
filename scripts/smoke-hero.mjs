@@ -34,8 +34,9 @@ if (!directory || !autopilotDirectory || process.argv.length !== 4) {
  * Open a page of a web build and run a check on it, then release the server and browser.
  * @param {string} root - The web build's directory.
  * @param {(page: import("playwright").Page) => Promise<void>} check - The check to run.
+ * @param {boolean} [stepped] - Whether the page's clock is paused until the check advances it.
  */
-async function withPage(root, check) {
+async function withPage(root, check, stepped = false) {
   const server = await serveAssets(0, root, routes);
   try {
     const browser = await chromium.launch({ timeout: 15_000 });
@@ -52,6 +53,13 @@ async function withPage(root, check) {
           return start.apply(this, args);
         };
       });
+      if (stepped) {
+        // The game reads time only from the page's clock, so a paused clock makes every frame
+        // the check sees a function of how far the check advanced it, and not of how fast the
+        // machine screenshots. Install it before the page loads so the game never sees the real one.
+        await page.clock.install({ time: 0 });
+        await page.clock.pauseAt(1_000);
+      }
       await page.goto(`http://127.0.0.1:${server.address().port}/`, { timeout: 15_000 });
       await check(page);
     } finally {
@@ -62,14 +70,15 @@ async function withPage(root, check) {
   }
 }
 
-await withPage(directory, play);
+await withPage(directory, play, true);
 await withPage(autopilotDirectory, win);
 
 /**
  * The canvas, its presented frames, and a way to wait for one.
  * @param {import("playwright").Page} page - The Hero page.
+ * @param {boolean} [stepped] - Whether the page's clock is paused, so that waiting means advancing it.
  */
-function tools(page) {
+function tools(page, stepped = false) {
   const canvas = page.locator("#goje");
 
   /**
@@ -119,24 +128,38 @@ function tools(page) {
   }
 
   /**
-   * Poll presented frames until one matches.
+   * Wait for a presented frame that matches. On a stepped page this advances the clock by `step`
+   * milliseconds between frames, and `timeout` counts the game's time. Otherwise it polls in real time.
    * @param {string} description - Expected state for the failure message.
    * @param {(shot: Awaited<ReturnType<typeof shoot>>) => boolean} expected - Frame predicate.
-   * @param {number} [timeout] - Milliseconds to keep polling.
+   * @param {number} [timeout] - Milliseconds to keep going.
+   * @param {number} [step] - Milliseconds of game time between frames on a stepped page.
    */
-  async function frame(description, expected, timeout = 5_000) {
-    const deadline = Date.now() + timeout;
-    do if (expected(await shoot())) return; while (Date.now() < deadline);
+  async function frame(description, expected, timeout = 5_000, step = 16) {
+    if (stepped) {
+      for (let elapsed = 0; elapsed <= timeout; elapsed += step) {
+        if (expected(await shoot())) return;
+        await page.clock.runFor(step);
+      }
+    } else {
+      const deadline = Date.now() + timeout;
+      do if (expected(await shoot())) return; while (Date.now() < deadline);
+    }
     assert.fail(`Hero did not show ${description}`);
   }
-  return { canvas, shoot, frame };
+  /**
+   * Let time pass.
+   * @param {number} ms - Milliseconds of game time on a stepped page, real time otherwise.
+   */
+  const wait = ms => stepped ? page.clock.runFor(ms) : page.waitForTimeout(ms);
+  return { canvas, shoot, frame, wait };
 }
 
 /**
  * @param {import("playwright").Page} page - The Hero page.
  */
 async function play(page) {
-  const { canvas, shoot, frame } = tools(page);
+  const { canvas, shoot, frame, wait } = tools(page, true);
   const bounds = async () => {
     const box = await canvas.boundingBox();
     assert.ok(box);
@@ -159,7 +182,7 @@ async function play(page) {
    */
   async function swing(how, act) {
     await frame("a ready hero", fresh);
-    await page.waitForTimeout(400); // A swing or dash in progress ignores new commands.
+    await wait(400); // A swing or dash in progress ignores new commands.
     const base = (await shoot()).bright();
     await act();
     // The slash is on screen for about 150 ms of the 300 ms swing.
@@ -172,13 +195,13 @@ async function play(page) {
    */
   async function dash(how, act) {
     await frame("a ready hero", fresh);
-    await page.waitForTimeout(400);
+    await wait(400);
     await act();
     await frame(`the dash meter emptied after a ${how} dash`, shot => !shot.is(12, 28, ready), 1_000);
-    await frame("the dash meter ready again", shot => shot.is(12, 28, ready), 3_000);
+    await frame("the dash meter ready again", shot => shot.is(12, 28, ready), 3_000, 50);
   }
 
-  await frame("a fresh game with full health and a ready dash", fresh, 10_000);
+  await frame("a fresh game with full health and a ready dash", fresh, 10_000, 50);
   // The label at the top right sits on the plain background. Multisampling would blend the
   // edges of its glyphs with their neighbors in the font image and add more colors.
   await frame("a wave label of only text and background colors", shot => shot.colors(408, 6, 64, 16) === 2);
@@ -198,25 +221,38 @@ async function play(page) {
   };
   await restart();
   await page.keyboard.press("x");
+  // Web Audio runs in real time even while the page's clock is paused. Give the unlocked audio
+  // context its real time now, so that the game time the sound checks spend does not depend on it.
+  await page.waitForTimeout(300);
+  // A sound still needs a little real time to reach the counter, so step both until the count
+  // arrives, then step on to prove that no second sound follows.
+  const settle = async (count, message) => {
+    for (let i = 0; i < 150 && await starts() < count; i++) {
+      await wait(16);
+      await page.waitForTimeout(20);
+    }
+    await wait(300);
+    await page.waitForTimeout(50);
+    assert.equal(await starts(), count, message);
+  };
   const base = await starts();
   await page.keyboard.press("Space");
-  await page.waitForTimeout(450); // The swing ignores a dash until it ends, after 300 ms.
-  assert.equal(await starts(), base + 1, "a swing did not start exactly one sound");
+  await settle(base + 1, "a swing did not start exactly one sound");
+  await wait(450); // The swing ignores a dash until it ends, after 300 ms.
   await page.keyboard.press("Shift");
-  await page.waitForTimeout(250);
-  assert.equal(await starts(), base + 2, "a dash did not start exactly one sound");
+  await settle(base + 2, "a dash did not start exactly one sound");
 
   // Focus: a key that is still down when the page loses focus must not keep steering the hero.
   // Frames stop changing once the hero stops and the camera settles; they never do while it runs.
   /**
    * Wait for two frames in a row that match.
    * @param {boolean} still - Whether to wait for a hero that stands still, or for one that moves.
-   * @param {number} timeout - Milliseconds to keep polling.
+   * @param {number} timeout - Milliseconds of game time to keep going.
    */
   async function standing(still, timeout) {
     let last = (await shoot()).raw;
-    const deadline = Date.now() + timeout;
-    while (Date.now() < deadline) {
+    for (let elapsed = 0; elapsed < timeout; elapsed += 33) {
+      await wait(33);
       const next = (await shoot()).raw;
       if (last.equals(next) === still) return;
       last = next;
@@ -236,8 +272,8 @@ async function play(page) {
 
   // An idle hero loses; each ending restarts from its own confirm: a key, then a touch.
   const lose = async () => {
-    await frame("every heart empty after the loss", shot => shot.is(15, 15, emptyHeart), 30_000);
-    await page.waitForTimeout(restartDelay);
+    await frame("every heart empty after the loss", shot => shot.is(15, 15, emptyHeart), 30_000, 250);
+    await wait(restartDelay);
   };
   const before = await starts();
   await lose();
