@@ -263,6 +263,7 @@ type scene struct {
 	trail      [3]gmath.Vec2   // Where the hero was a few ticks ago, for the dash afterimage.
 	flash      []int           // Ticks of hit flash left for each enemy.
 	items      []engine.WorldItem
+	shown      []engine.WorldItem // The items near the screen, which Draw reuses.
 	// What the scene drew from before the last update, so that Draw can move between the two
 	// updates by the host's Alpha. An enemy that spawned this tick has no entry and is not moved.
 	prev    map[uint64]gmath.Vec2

@@ -2,7 +2,7 @@
 
 Goje is a Go game framework and toolchain in development. The project is focused on 2.5D action and real-time strategy games distributed for desktop and web. Start with the [playground guide](playground.md) to run the first playable slice, or with [Start your first game](first-game.md) to make a game of your own.
 
-The [runtime guide](runtime.md) explains how to step a scene headlessly, launch it on desktop or web, and collect a local diagnostics report. The [M1 performance baseline](runtime-baseline.md) documents how to measure the cost of diagnostics on both hosts.
+The [runtime guide](runtime.md) explains how to step a scene headlessly, launch it on desktop or web, and collect a local diagnostics report. The [M1 performance baseline](runtime-baseline.md) documents how to measure the cost of diagnostics on both hosts. [Large-map drawing](tilemap-performance.md) explains how to draw only the cells and items the camera can show, with its budget and measurements.
 
 The [level authoring guide](levels.md) shows how to edit, export, and play a Goje level with collision zones and authored sight.
 

@@ -34,8 +34,11 @@ func (s *scene) Draw(canvas engine.Canvas) {
 	alpha := canvas.Alpha()
 	s.view = s.prevCam.Lerp(gmath.Vec2{X: s.camX, Y: s.camY}, alpha)
 	s.drawGround(canvas)
-	for i := range s.items {
-		item := &s.items[i]
+	// Walls, enemies, and the hero are in one list for ordering. Only those near the screen are
+	// drawn.
+	s.shown = engine.Cull(s.shown[:0], s.items, projection, s.camera(), cullMargin)
+	for i := range s.shown {
+		item := &s.shown[i]
 		at := gmath.Vec2{X: item.GroundX, Y: item.GroundY}
 		if before, ok := s.prev[item.ID]; ok {
 			at = before.Lerp(at, alpha)
@@ -53,16 +56,24 @@ func (s *scene) Draw(canvas engine.Canvas) {
 	s.drawHUD(canvas)
 }
 
-// screen maps a ground position and an elevation in unzoomed pixels to logical pixels.
-func (s *scene) screen(gx, gy, elevation float64) (x, y float32) {
-	cam := engine.Camera{
+// camera is the view of the frame being drawn.
+func (s *scene) camera() engine.Camera {
+	return engine.Camera{
 		CenterX: s.view.X,
 		CenterY: s.view.Y,
 		Width:   width,
 		Height:  height,
 		Zoom:    zoom,
 	}
-	p := cam.ToLogicalPoint(projection.ProjectPoint(gmath.At[gmath.Ground](gx, gy), elevation))
+}
+
+// cullMargin is how far a wall, an enemy, or the hero reaches from its ground position, plus the
+// distance a dash moves it between two updates.
+const cullMargin = 64 * zoom
+
+// screen maps a ground position and an elevation in unzoomed pixels to logical pixels.
+func (s *scene) screen(gx, gy, elevation float64) (x, y float32) {
+	p := s.camera().ToLogicalPoint(projection.ProjectPoint(gmath.At[gmath.Ground](gx, gy), elevation))
 	return float32(p.X), float32(p.Y)
 }
 
@@ -74,8 +85,9 @@ func visible(x, y, margin float32) bool {
 
 func (s *scene) drawGround(canvas engine.Canvas) {
 	cols, rows := s.w.board.Size()
-	for cy := range rows {
-		for cx := range cols {
+	cells := projection.VisibleCells(s.camera(), cols, rows, 24*zoom)
+	for cy := cells.Min.Y; cy < cells.Max.Y; cy++ {
+		for cx := cells.Min.X; cx < cells.Max.X; cx++ {
 			if !s.w.board.Walkable(cx, cy) {
 				continue
 			}
