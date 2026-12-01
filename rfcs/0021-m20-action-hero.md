@@ -1,6 +1,6 @@
 # RFC 0021: M20 — A directly controlled action game
 
-**Status:** In progress. The simulation and its determinism check are implemented in [`examples/hero/arena`](../examples/hero/arena). Input, the scene, assets, and the smokes remain.
+**Status:** In progress. The simulation and its determinism check are implemented in [`examples/hero/arena`](../examples/hero/arena), and the input mapping in [`examples/hero/control`](../examples/hero/control). The scene, assets, and the smokes remain.
 
 ## Problem and goal
 
