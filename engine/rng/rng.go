@@ -107,7 +107,9 @@ func (r *Rand) Range(low, high int) int {
 		panic("rng: Range needs low below high")
 	}
 	// The difference is exact in 64 unsigned bits even when it overflows an int.
-	return int(uint64(low) + r.uintN(uint64(high)-uint64(low))) // #nosec G115 -- the sum wraps back into [low, high).
+	return int(
+		uint64(low) + r.uintN(uint64(high)-uint64(low)),
+	) // #nosec G115 -- the sum wraps back into [low, high).
 }
 
 // Num returns a uniform Num in [low, high), counting every 1/256 unit as one outcome. It
@@ -116,7 +118,9 @@ func (r *Rand) Num(low, high fixed.Num) fixed.Num {
 	if high <= low {
 		return low
 	}
-	return fixed.Num(int64(low) + int64(r.uintN(uint64(int64(high)-int64(low))))) // #nosec G115 -- the sum lies in [low, high).
+	return fixed.Num(
+		int64(low) + int64(r.uintN(uint64(int64(high)-int64(low)))),
+	) // #nosec G115 -- the sum lies in [low, high).
 }
 
 // Angle returns a uniform direction.
