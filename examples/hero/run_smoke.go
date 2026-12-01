@@ -8,12 +8,10 @@ import (
 	"fmt"
 	"image"
 	"log/slog"
-	"math"
 	"time"
 
 	"github.com/krapht-foundation/goje/engine"
 	"github.com/krapht-foundation/goje/examples/hero/arena"
-	"github.com/krapht-foundation/goje/examples/hero/control"
 	"github.com/krapht-foundation/goje/internal/platform/desktop"
 	"github.com/krapht-foundation/goje/platform"
 )
@@ -223,63 +221,4 @@ func (s *smokeScene) check() error {
 	case smokeDone:
 	}
 	return nil
-}
-
-// stickOrigin is where the autopilot's finger lands on the steering half of the screen.
-var stickOrigin = image.Pt(100, 135)
-
-// autopilotInput steers with a touch stick, whose direction is analog, and swings with Space.
-// The finger lands on the first tick and moves from then on, so it must stay down: the
-// caller passes whether it already is.
-func autopilotInput(g *arena.Arena, down bool) engine.Input {
-	cmd := g.Autopilot()
-	var in engine.Input
-	if cmd.Attack {
-		in.Pressed = engine.KeySpace
-	}
-	pos := stickOrigin
-	if down {
-		// The inverse of control's ground mapping, scaled to a full deflection.
-		gx, gy := cmd.Move.X.Float64(), cmd.Move.Y.Float64()
-		sx, sy := (gx-gy)/2, (gx+gy)/4
-		if n := math.Hypot(sx, sy); n > 0 {
-			pos = pos.Add(
-				image.Pt(
-					int(math.Round(sx/n*control.StickRadius)),
-					int(math.Round(sy/n*control.StickRadius)),
-				),
-			)
-		}
-	}
-	in.Touches[0] = engine.Touch{ID: 2, X: float64(pos.X), Y: float64(pos.Y), Active: true}
-	return in
-}
-
-// heard records the cues the scene requested and forwards them to the host's output.
-type heard struct {
-	next engine.SoundOutput
-	cues uint32
-}
-
-func (h *heard) Play(cue int, gain, pan float32) {
-	h.cues |= 1 << cue
-	if h.next != nil {
-		h.next.Play(cue, gain, pan)
-	}
-}
-
-func (h *heard) Clear() {
-	if h.next != nil {
-		h.next.Clear()
-	}
-}
-
-// missing names the first of cues that was never requested, or returns "".
-func (h *heard) missing(cues ...int) string {
-	for _, cue := range cues {
-		if h.cues&(1<<cue) == 0 {
-			return cueNames[cue]
-		}
-	}
-	return ""
 }

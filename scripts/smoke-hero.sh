@@ -32,7 +32,9 @@ fi
 for run in 1 2; do
   "$goje" package -o "$tmp/dist$run" -version 1.0.0 -sign "$tmp/signing.key" ./examples/hero
 done
-"$node" scripts/smoke-hero.mjs "$tmp/dist1/web"
+# The autopilot build is a smoke build of the web target, kept apart from the packaged one.
+"$goje" build -o "$tmp/autopilot" -name hero -tags goje_hero_smoke -target web ./examples/hero
+"$node" scripts/smoke-hero.mjs "$tmp/dist1/web" "$tmp/autopilot/web"
 
 release=$tmp/dist1/release
 files=(SHA256SUMS SHA256SUMS.sig update.json hero-1.0.0-web.zip "hero-1.0.0-$host.tar.gz")

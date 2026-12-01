@@ -25,34 +25,58 @@ const attackButton = [394, 178, 76, 76], dashButton = [322, 202, 60, 52];
 /** The game ignores restart buttons this long after an ending, in milliseconds (30 ticks). */
 const restartDelay = 600;
 
-const directory = process.argv[2];
-if (!directory || process.argv.length !== 3) throw new Error("Usage: node scripts/smoke-hero.mjs WEB_DIRECTORY");
-
-const server = await serveAssets(0, directory, routes);
-try {
-  const browser = await chromium.launch({ timeout: 15_000 });
-  try {
-    // The page is 16:9 like the game, so the canvas is not letterboxed.
-    const page = await browser.newPage({ viewport: { width: 800, height: 450 }, hasTouch: true });
-    page.setDefaultTimeout(5_000);
-    await page.goto(`http://127.0.0.1:${server.address().port}/`, { timeout: 15_000 });
-    await play(page);
-  } finally {
-    await browser.close();
-  }
-} finally {
-  await promisify(server.close.bind(server))();
+const [directory, autopilotDirectory] = process.argv.slice(2);
+if (!directory || !autopilotDirectory || process.argv.length !== 4) {
+  throw new Error("Usage: node scripts/smoke-hero.mjs WEB_DIRECTORY AUTOPILOT_WEB_DIRECTORY");
 }
 
 /**
+ * Open a page of a web build and run a check on it, then release the server and browser.
+ * @param {string} root - The web build's directory.
+ * @param {(page: import("playwright").Page) => Promise<void>} check - The check to run.
+ */
+async function withPage(root, check) {
+  const server = await serveAssets(0, root, routes);
+  try {
+    const browser = await chromium.launch({ timeout: 15_000 });
+    try {
+      // The page is 16:9 like the game, so the canvas is not letterboxed.
+      const page = await browser.newPage({ viewport: { width: 800, height: 450 }, hasTouch: true });
+      page.setDefaultTimeout(5_000);
+      // Count the Web Audio sources the page starts, which is one for each sound cue it plays.
+      await page.addInitScript(() => {
+        window.audioStarts = 0;
+        const start = AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start = function (...args) {
+          window.audioStarts++;
+          return start.apply(this, args);
+        };
+      });
+      await page.goto(`http://127.0.0.1:${server.address().port}/`, { timeout: 15_000 });
+      await check(page);
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    await promisify(server.close.bind(server))();
+  }
+}
+
+await withPage(directory, play);
+await withPage(autopilotDirectory, win);
+
+/**
+ * The canvas, its presented frames, and a way to wait for one.
  * @param {import("playwright").Page} page - The Hero page.
  */
-async function play(page) {
+function tools(page) {
   const canvas = page.locator("#goje");
 
   /**
    * @returns {Promise<{ is: (x: number, y: number, color: number[]) => boolean, bright: () => number,
-   *   colors: (x: number, y: number, w: number, h: number) => number }>}
+   *   colors: (x: number, y: number, w: number, h: number) => number,
+   *   count: (x: number, y: number, w: number, h: number, color: number[]) => number,
+   *   raw: Buffer }>}
    *   The presented frame, sampled in logical pixels.
    */
   async function shoot() {
@@ -71,6 +95,18 @@ async function play(page) {
         }
         return seen.size;
       },
+      // How many pixels of one color the rectangle holds.
+      count: (x, y, w, h, color) => {
+        let n = 0;
+        for (let py = Math.floor(y * png.height / height); py < Math.ceil((y + h) * png.height / height); py++) {
+          for (let px = Math.floor(x * png.width / width); px < Math.ceil((x + w) * png.width / width); px++) {
+            const i = (py * png.width + px) * 4;
+            if (color.every((channel, c) => png.data[i + c] === channel)) n++;
+          }
+        }
+        return n;
+      },
+      raw: png.data,
       // Cream pixels below the HUD: the swing's slash, plus the tomato's eyes.
       bright: () => {
         let n = 0;
@@ -93,7 +129,14 @@ async function play(page) {
     do if (expected(await shoot())) return; while (Date.now() < deadline);
     assert.fail(`Hero did not show ${description}`);
   }
+  return { canvas, shoot, frame };
+}
 
+/**
+ * @param {import("playwright").Page} page - The Hero page.
+ */
+async function play(page) {
+  const { canvas, shoot, frame } = tools(page);
   const bounds = async () => {
     const box = await canvas.boundingBox();
     assert.ok(box);
@@ -145,17 +188,82 @@ async function play(page) {
   await swing("touch", () => tap(attackButton));
   await dash("touch", () => tap(dashButton));
 
+  // Sound: each cue starts one Web Audio source. The first trusted key press unlocks audio, and
+  // a request before it is dropped, so an unrelated key unlocks it. The checks run in a fresh
+  // round's first second, before the first wave's own cue.
+  const starts = () => page.evaluate(() => window.audioStarts);
+  const restart = async () => {
+    await page.keyboard.press("r");
+    await frame("a fresh game after R", fresh);
+  };
+  await restart();
+  await page.keyboard.press("x");
+  const base = await starts();
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(450); // The swing ignores a dash until it ends, after 300 ms.
+  assert.equal(await starts(), base + 1, "a swing did not start exactly one sound");
+  await page.keyboard.press("Shift");
+  await page.waitForTimeout(250);
+  assert.equal(await starts(), base + 2, "a dash did not start exactly one sound");
+
+  // Focus: a key that is still down when the page loses focus must not keep steering the hero.
+  // Frames stop changing once the hero stops and the camera settles; they never do while it runs.
+  /**
+   * Wait for two frames in a row that match.
+   * @param {boolean} still - Whether to wait for a hero that stands still, or for one that moves.
+   * @param {number} timeout - Milliseconds to keep polling.
+   */
+  async function standing(still, timeout) {
+    let last = (await shoot()).raw;
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+      const next = (await shoot()).raw;
+      if (last.equals(next) === still) return;
+      last = next;
+    }
+    assert.fail(still ? "the hero kept moving after the page lost focus" : "the hero did not move");
+  }
+  await restart();
+  await page.keyboard.down("d");
+  await standing(false, 2_000);
+  await canvas.evaluate(el => el.blur());
+  await canvas.focus();
+  await standing(true, 2_000);
+  await page.keyboard.up("d");
+  await page.keyboard.down("d");
+  await standing(false, 2_000);
+  await page.keyboard.up("d");
+
   // An idle hero loses; each ending restarts from its own confirm: a key, then a touch.
   const lose = async () => {
     await frame("every heart empty after the loss", shot => shot.is(15, 15, emptyHeart), 30_000);
     await page.waitForTimeout(restartDelay);
   };
+  const before = await starts();
   await lose();
+  assert.ok(await starts() >= before + 2, "a loss did not start its sounds");
   await page.keyboard.press("Enter");
   await frame("a fresh game after Enter", fresh);
   await lose();
   await tap(attackButton);
   await frame("a fresh game after a touch", fresh);
   console.log("Hero web smoke passed: first frame, clean text, Space and touch swings, Shift and touch dashes, " +
-    "a loss, Enter restart, and touch restart");
+    "a sound for each swing, dash, and loss, held keys released on focus loss, a loss, Enter restart, and " +
+    "touch restart");
+}
+
+/**
+ * The autopilot build plays a whole game itself. It must reach the victory banner and never the defeat one.
+ * @param {import("playwright").Page} page - The autopilot build's page.
+ */
+async function win(page) {
+  const { frame } = tools(page);
+  // The win banner's title is 3 times the font size in amber. A lost game empties every heart, so
+  // the first heart tells the two endings apart even where the tomato's red is under the title.
+  const title = [130, 111, 220, 24];
+  await frame("the victory banner", shot => {
+    assert.ok(!shot.is(15, 15, emptyHeart), "the autopilot lost");
+    return shot.count(...title, ready) > 50 && shot.is(15, 15, heart);
+  }, 60_000);
+  console.log("Hero autopilot smoke passed: the browser build won a whole game");
 }

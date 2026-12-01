@@ -51,3 +51,7 @@ The guide, `docs/first-game.md`, takes a reader from the three commands through 
 ## Out of scope
 
 A published Goje release, a module proxy entry, project templates beyond this one, interactive prompts, `goje new` for existing directories, editor integration, Android and iOS, and changes to `goje build`. Anything the beginner path exposes that needs an engine change goes into a list and is fixed only when it blocks the exit checks.
+
+## Next milestone
+
+M23 closes Hero's browser gaps and puts the new smokes in CI. See [RFC 0024](0024-m23-hero-browser-checks.md). The remaining gaps and the unverified claims are in the [registry](../gaps.md).
