@@ -263,7 +263,12 @@ type scene struct {
 	trail      [3]gmath.Vec2   // Where the hero was a few ticks ago, for the dash afterimage.
 	flash      []int           // Ticks of hit flash left for each enemy.
 	items      []engine.WorldItem
-	moving     bool
+	// What the scene drew from before the last update, so that Draw can move between the two
+	// updates by the host's Alpha. An enemy that spawned this tick has no entry and is not moved.
+	prev    map[uint64]gmath.Vec2
+	prevCam gmath.Vec2
+	view    gmath.Vec2 // The camera of the frame being drawn.
+	moving  bool
 }
 
 func (w *world) newScene() engine.Scene {
@@ -281,6 +286,8 @@ func (s *scene) Enter() error {
 	s.camX, s.camY = projection.Project(s.x, s.y, 0)
 	s.player.Step(s.w.idle)
 	s.follow()
+	s.prevCam = gmath.Vec2{X: s.camX, Y: s.camY}
+	s.prev = make(map[uint64]gmath.Vec2)
 	s.sort()
 	return nil
 }
@@ -298,6 +305,7 @@ func (s *scene) Update(tick engine.Tick) (engine.Transition, error) {
 	if ended {
 		s.over++
 	}
+	s.remember()
 	if err := s.game.Step(cmd); err != nil {
 		return engine.Transition{}, err
 	}
@@ -306,6 +314,17 @@ func (s *scene) Update(tick engine.Tick) (engine.Transition, error) {
 	s.follow()
 	s.sort()
 	return engine.Transition{}, nil
+}
+
+// remember keeps where everything moving was before this update, for Draw to move from.
+func (s *scene) remember() {
+	s.prevCam = gmath.Vec2{X: s.camX, Y: s.camY}
+	clear(s.prev)
+	for i := range s.items {
+		if it := &s.items[i]; it.ID < wallBase {
+			s.prev[it.ID] = gmath.Vec2{X: it.GroundX, Y: it.GroundY}
+		}
+	}
 }
 
 // react turns what the last step reported into sound and hit flashes. Sound and

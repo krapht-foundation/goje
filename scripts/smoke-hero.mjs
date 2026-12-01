@@ -20,6 +20,8 @@ const routes = new Map([
 const width = 480, height = 270;
 const heart = [224, 72, 72, 255], emptyHeart = [52, 62, 80, 255];
 const ready = [248, 190, 66, 255];
+/** The tomato's eye white and pupil. Its art looks to the right, with each pupil right of its white. */
+const eyeWhite = [244, 241, 235, 255], pupil = [36, 38, 46, 255];
 /** The touch buttons, as logical rectangles: [x, y, width, height]. */
 const attackButton = [394, 178, 76, 76], dashButton = [322, 202, 60, 52];
 /** The game ignores restart buttons this long after an ending, in milliseconds (30 ticks). */
@@ -260,6 +262,36 @@ async function play(page) {
     assert.fail(still ? "the hero kept moving after the page lost focus" : "the hero did not move");
   }
   await restart();
+
+  // Mirroring: the art looks right, so a hero that faced right shows each pupil right of its eye
+  // white, and one that faced left shows it left. The first wave has not started, so every eye
+  // under the HUD is the hero's.
+  /**
+   * Hold a key, release it, and count pupils that touch an eye white on one side or the other.
+   * @param {string} key - Key that turns the hero.
+   * @returns {Promise<{ right: number, left: number }>} Pupil pixels with a white to their left or right.
+   */
+  async function look(key) {
+    await page.keyboard.down(key);
+    await wait(150);
+    await page.keyboard.up(key);
+    await wait(300);
+    const shot = await shoot();
+    let right = 0, left = 0;
+    for (let y = 40; y < height; y++) {
+      for (let x = 1; x < width - 1; x++) {
+        if (!shot.is(x, y, pupil)) continue;
+        if (shot.is(x - 1, y, eyeWhite)) right++;
+        if (shot.is(x + 1, y, eyeWhite)) left++;
+      }
+    }
+    return { right, left };
+  }
+  const faceRight = await look("d"), faceLeft = await look("a");
+  assert.ok(faceRight.right > 5 && faceRight.left === 0, `a hero facing right is not drawn as the art: ${JSON.stringify(faceRight)}`);
+  assert.ok(faceLeft.left > 5 && faceLeft.right === 0, `a hero facing left is not mirrored: ${JSON.stringify(faceLeft)}`);
+  await restart();
+
   await page.keyboard.down("d");
   await standing(false, 2_000);
   await canvas.evaluate(el => el.blur());
@@ -284,7 +316,7 @@ async function play(page) {
   await tap(attackButton);
   await frame("a fresh game after a touch", fresh);
   console.log("Hero web smoke passed: first frame, clean text, Space and touch swings, Shift and touch dashes, " +
-    "a sound for each swing, dash, and loss, held keys released on focus loss, a loss, Enter restart, and " +
+    "a sound for each swing, dash, and loss, a hero mirrored to face either way, held keys released on focus loss, a loss, Enter restart, and " +
     "touch restart");
 }
 

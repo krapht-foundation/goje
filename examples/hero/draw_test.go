@@ -8,14 +8,26 @@ import (
 	"testing"
 
 	"github.com/krapht-foundation/goje/engine"
+	"github.com/krapht-foundation/goje/engine/gmath"
 )
 
 // hashCanvas folds every drawing call, with its exact arguments, into a hash, so that a
 // change to how a frame is computed shows up even when it moves a pixel by one bit.
 type hashCanvas struct {
-	h     uint64
-	calls int
+	engine.CanvasDefaults
+	h      uint64
+	calls  int
+	behind float64 // 1 − Alpha, so that the zero value draws the latest state.
 }
+
+func (c *hashCanvas) Alpha() float64 { return 1 - c.behind }
+
+func (c *hashCanvas) Push(m gmath.Affine) {
+	c.mix(6, math.Float64bits(m.XX), math.Float64bits(m.XY), math.Float64bits(m.X0),
+		math.Float64bits(m.YX), math.Float64bits(m.YY), math.Float64bits(m.Y0))
+}
+
+func (c *hashCanvas) Pop() { c.mix(7) }
 
 func (c *hashCanvas) mix(vs ...uint64) {
 	c.calls++
@@ -104,5 +116,37 @@ func TestFramesDrawTheSameCalls(t *testing.T) {
 	}
 	if canvas.h != goldenFrames {
 		t.Errorf("frame hash %#x over %d calls, want %#x", canvas.h, canvas.calls, goldenFrames)
+	}
+}
+
+// A host that draws between updates reports an Alpha below 1, and the hero, the enemies, and the
+// camera then draw between their previous and latest positions.
+func TestDrawInterpolatesBetweenUpdates(t *testing.T) {
+	w := newWorld(t)
+	runtime, err := engine.Start(w.newScene)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = runtime.Stop() }()
+	for _, in := range script(300) {
+		if err := runtime.Step(in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hashAt := func(alpha float64) uint64 {
+		c := &hashCanvas{behind: 1 - alpha}
+		if err := runtime.Draw(c); err != nil {
+			t.Fatal(err)
+		}
+		return c.h
+	}
+	before, half, after := hashAt(0), hashAt(0.5), hashAt(1)
+	if before == after || half == before || half == after {
+		t.Errorf(
+			"frames at alpha 0, 0.5, 1 hash %#x, %#x, %#x; each should differ",
+			before,
+			half,
+			after,
+		)
 	}
 }

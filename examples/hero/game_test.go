@@ -119,7 +119,10 @@ func TestRecordedRunReplaysOnEveryTarget(t *testing.T) {
 }
 
 // canvas counts what a scene draws.
-type canvas struct{ rects, lines, images int }
+type canvas struct {
+	engine.CanvasDefaults
+	rects, lines, images int
+}
 
 func (*canvas) Clear(color.NRGBA)                           {}
 func (c *canvas) Rect(_, _, _, _ float32, _ color.NRGBA)    { c.rects++ }

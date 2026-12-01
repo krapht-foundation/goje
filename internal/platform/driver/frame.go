@@ -5,6 +5,15 @@ import (
 	"image"
 	"image/color"
 	"math"
+
+	"github.com/krapht-foundation/goje/engine/gmath"
+)
+
+const (
+	// maxLayer is the highest layer of a frame. Layer 0 is the lowest.
+	maxLayer = 31
+	// maxDepth is how many groups can be open at once.
+	maxDepth = 64
 )
 
 // VertexStride is the size in bytes of a packed position, UV, and RGBA vertex.
@@ -15,13 +24,93 @@ const VertexStride = 20
 // upload the same byte stream the native host uses.
 type Frame struct {
 	Background color.RGBA
-	Vertices   []byte
-	imageSize  image.Point
+	// Vertices holds the whole painter-ordered batch once finish has run, which Session does
+	// after the scene draws. While the scene draws, it holds layer 0.
+	Vertices  []byte
+	imageSize image.Point
+
+	// ctm maps the current group's space to the frame, and is the identity when transformed is
+	// false, which is the zero value, so an untransformed frame pays nothing.
+	ctm         gmath.Affine
+	transformed bool
+	stack       []state
+	// overflow counts Pushes that were ignored, so that their Pops are too.
+	overflow int
+	layer    int
+	// upper holds the vertices of layers 1 and above, in layer order, until finish appends them.
+	upper [maxLayer + 1][]byte
+	// behind is 1 − Alpha, so that the zero value of a Frame draws the latest state.
+	behind float64
+}
+
+// state is what Push saves for Pop.
+type state struct {
+	ctm         gmath.Affine
+	transformed bool
 }
 
 func (f *Frame) reset() {
 	f.Background = color.RGBA{A: 255}
 	f.Vertices = f.Vertices[:0]
+	for i := range f.upper {
+		f.upper[i] = f.upper[i][:0]
+	}
+	f.stack, f.overflow, f.layer = f.stack[:0], 0, 0
+	f.ctm, f.transformed = gmath.Affine{}, false
+}
+
+// setAlpha sets how far the frame draws between the previous state and the latest, limited to [0,
+// 1].
+func (f *Frame) setAlpha(alpha float64) { f.behind = 1 - min(max(alpha, 0), 1) }
+
+// Alpha reports how far to draw between the state before the latest update and the state after it.
+func (f *Frame) Alpha() float64 { return 1 - f.behind }
+
+// finish appends the higher layers to the batch, in order, so that they paint over layer 0.
+func (f *Frame) finish() {
+	for i := 1; i < len(f.upper); i++ {
+		f.Vertices = append(f.Vertices, f.upper[i]...)
+		f.upper[i] = f.upper[i][:0]
+	}
+}
+
+// Push starts a group transformed by m. See engine.Canvas.
+func (f *Frame) Push(m gmath.Affine) {
+	if len(f.stack) >= maxDepth || !finite(m) {
+		f.overflow++
+		return
+	}
+	f.stack = append(f.stack, state{f.ctm, f.transformed})
+	if f.transformed {
+		f.ctm = m.Then(f.ctm)
+	} else {
+		f.ctm = m
+	}
+	f.transformed = true
+}
+
+// Pop ends the latest group. See engine.Canvas.
+func (f *Frame) Pop() {
+	switch {
+	case f.overflow > 0:
+		f.overflow--
+	case len(f.stack) > 0:
+		last := f.stack[len(f.stack)-1]
+		f.stack = f.stack[:len(f.stack)-1]
+		f.ctm, f.transformed = last.ctm, last.transformed
+	}
+}
+
+// Layer sets the layer of the drawing that follows. See engine.Canvas.
+func (f *Frame) Layer(layer int) { f.layer = min(max(layer, 0), maxLayer) }
+
+func finite(m gmath.Affine) bool {
+	for _, v := range [...]float64{m.XX, m.XY, m.X0, m.YX, m.YY, m.Y0} {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return false
+		}
+	}
+	return true
 }
 
 func (f *Frame) Clear(tint color.NRGBA) { f.Background = color.RGBA(tint) }
@@ -67,20 +156,36 @@ type uvRect struct{ left, right, top, bottom float32 }
 var solidUV = uvRect{left: -1, right: -1}
 
 func (f *Frame) quad(a, b, c, d point, tint color.NRGBA, uv uvRect) {
-	f.vertex(a, uv.left, uv.top, tint)
-	f.vertex(b, uv.right, uv.top, tint)
-	f.vertex(c, uv.right, uv.bottom, tint)
-	f.vertex(a, uv.left, uv.top, tint)
-	f.vertex(c, uv.right, uv.bottom, tint)
-	f.vertex(d, uv.left, uv.bottom, tint)
+	if f.transformed {
+		a, b, c, d = f.apply(a), f.apply(b), f.apply(c), f.apply(d)
+	}
+	dst := &f.Vertices
+	if f.layer > 0 {
+		dst = &f.upper[f.layer]
+	}
+	vertex(dst, a, uv.left, uv.top, tint)
+	vertex(dst, b, uv.right, uv.top, tint)
+	vertex(dst, c, uv.right, uv.bottom, tint)
+	vertex(dst, a, uv.left, uv.top, tint)
+	vertex(dst, c, uv.right, uv.bottom, tint)
+	vertex(dst, d, uv.left, uv.bottom, tint)
 }
 
-func (f *Frame) vertex(p point, u, v float32, tint color.NRGBA) {
-	b := f.Vertices
+// apply maps a point of the current group to the frame. It computes in float64 and narrows once.
+func (f *Frame) apply(p point) point {
+	x, y := float64(p.x), float64(p.y)
+	return point{
+		float32(f.ctm.XX*x + f.ctm.XY*y + f.ctm.X0),
+		float32(f.ctm.YX*x + f.ctm.YY*y + f.ctm.Y0),
+	}
+}
+
+func vertex(dst *[]byte, p point, u, v float32, tint color.NRGBA) {
+	b := *dst
 	b = binary.LittleEndian.AppendUint32(b, math.Float32bits(p.x))
 	b = binary.LittleEndian.AppendUint32(b, math.Float32bits(p.y))
 	b = binary.LittleEndian.AppendUint32(b, math.Float32bits(u))
 	b = binary.LittleEndian.AppendUint32(b, math.Float32bits(v))
 	b = append(b, tint.R, tint.G, tint.B, tint.A)
-	f.Vertices = b
+	*dst = b
 }

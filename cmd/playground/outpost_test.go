@@ -620,7 +620,10 @@ func TestOutpostAppWithoutAStorePlaysWithoutSaving(t *testing.T) {
 }
 
 // countingCanvas counts what a frame draws.
-type countingCanvas struct{ images, rects int }
+type countingCanvas struct {
+	engine.CanvasDefaults
+	images, rects int
+}
 
 func (*countingCanvas) Clear(color.NRGBA)                                         {}
 func (c *countingCanvas) Rect(_, _, _, _ float32, _ color.NRGBA)                  { c.rects++ }

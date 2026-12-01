@@ -131,7 +131,10 @@ func (s *Session) advanceWithCapture(budget loop.Budget) (*Frame, error) {
 
 func (s *Session) recordFrame() error {
 	s.frame.reset()
-	return s.runtime.Draw(&s.frame)
+	s.frame.setAlpha(s.Loop.Alpha())
+	err := s.runtime.Draw(&s.frame)
+	s.frame.finish()
+	return err
 }
 
 // StartSubmission starts the CPU submission phase for the frame from Advance.

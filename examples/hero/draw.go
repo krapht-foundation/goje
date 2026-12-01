@@ -31,15 +31,21 @@ var (
 
 func (s *scene) Draw(canvas engine.Canvas) {
 	canvas.Clear(background)
+	alpha := canvas.Alpha()
+	s.view = s.prevCam.Lerp(gmath.Vec2{X: s.camX, Y: s.camY}, alpha)
 	s.drawGround(canvas)
 	for i := range s.items {
 		item := &s.items[i]
-		x, y := s.screen(item.GroundX, item.GroundY, 0)
+		at := gmath.Vec2{X: item.GroundX, Y: item.GroundY}
+		if before, ok := s.prev[item.ID]; ok {
+			at = before.Lerp(at, alpha)
+		}
+		x, y := s.screen(at.X, at.Y, 0)
 		switch {
 		case item.ID >= wallBase:
 			s.drawWall(canvas, int(item.ID-wallBase)) // #nosec G115 -- a cell index is small.
 		case item.ID == s.game.Hero().Body.ID:
-			s.drawHero(canvas, x, y)
+			s.drawHero(canvas, x, y, at)
 		default:
 			s.drawEnemy(canvas, item.ID, x, y)
 		}
@@ -49,7 +55,13 @@ func (s *scene) Draw(canvas engine.Canvas) {
 
 // screen maps a ground position and an elevation in unzoomed pixels to logical pixels.
 func (s *scene) screen(gx, gy, elevation float64) (x, y float32) {
-	cam := engine.Camera{CenterX: s.camX, CenterY: s.camY, Width: width, Height: height, Zoom: zoom}
+	cam := engine.Camera{
+		CenterX: s.view.X,
+		CenterY: s.view.Y,
+		Width:   width,
+		Height:  height,
+		Zoom:    zoom,
+	}
 	p := cam.ToLogicalPoint(projection.ProjectPoint(gmath.At[gmath.Ground](gx, gy), elevation))
 	return float32(p.X), float32(p.Y)
 }
@@ -110,7 +122,7 @@ func fillDiamond(canvas engine.Canvas, x, y, halfW, halfH float32, tint color.NR
 	}
 }
 
-func (s *scene) drawHero(canvas engine.Canvas, x, y float32) {
+func (s *scene) drawHero(canvas engine.Canvas, x, y float32, at gmath.Vec2) {
 	h := s.game.Hero()
 	canvas.Rect(x-7*zoom, y-1.5*zoom, 14*zoom, 3*zoom, shadow)
 	if h.Dashing() {
@@ -131,21 +143,30 @@ func (s *scene) drawHero(canvas engine.Canvas, x, y float32) {
 	}
 	s.sprite(canvas, x, y, white)
 	if e := h.SwingElapsed(); e >= arena.SwingFrom-1 && e < arena.SwingTo+3 {
-		s.drawSlash(canvas, e)
+		s.drawSlash(canvas, e, at)
 	}
 }
 
+// sprite draws the hero's frame with its pivot at (x, y). The art looks to the right, so a hero
+// that faces the left half of the screen is mirrored about the pivot.
 func (s *scene) sprite(canvas engine.Canvas, x, y float32, tint color.NRGBA) {
-	if frame, ok := s.player.Frame(); ok {
-		dx, dy, dw, dh := frame.Destination(x, y, zoom)
-		canvas.ImageTinted(frame.Source, dx, dy, dw, dh, tint)
+	frame, ok := s.player.Frame()
+	if !ok {
+		return
 	}
 	if f := s.game.Hero().Facing; f.X > f.Y { // Ground x − y is the screen's x.
+		canvas.Push(gmath.Affine{XX: 1, YY: 1})
+	} else {
+		canvas.Push(gmath.Affine{XX: -1, YY: 1, X0: 2 * float64(x)})
+	}
+	dx, dy, dw, dh := frame.Destination(x, y, zoom)
+	canvas.ImageTinted(frame.Source, dx, dy, dw, dh, tint)
+	canvas.Pop()
 }
 
 // drawSlash draws a fan of three strokes in front of the hero. It is the swing's
 // hitbox made visible, and it fades once the hit window has passed.
-func (s *scene) drawSlash(canvas engine.Canvas, elapsed int) {
+func (s *scene) drawSlash(canvas engine.Canvas, elapsed int, at gmath.Vec2) {
 	h := s.game.Hero()
 	dir := gmath.Vec2{X: h.Facing.X.Float64(), Y: h.Facing.Y.Float64()}.Normalize()
 	if dir == (gmath.Vec2{}) {
@@ -157,8 +178,8 @@ func (s *scene) drawSlash(canvas engine.Canvas, elapsed int) {
 	}
 	for _, turn := range [...]float64{-0.6, 0, 0.6} {
 		d := dir.Rotate(turn)
-		x1, y1 := s.screen(s.x+d.X*0.25, s.y+d.Y*0.25, 8)
-		x2, y2 := s.screen(s.x+d.X*0.95, s.y+d.Y*0.95, 8)
+		x1, y1 := s.screen(at.X+d.X*0.25, at.Y+d.Y*0.25, 8)
+		x2, y2 := s.screen(at.X+d.X*0.95, at.Y+d.Y*0.95, 8)
 		canvas.Line(x1, y1, x2, y2, 3, tint)
 	}
 }

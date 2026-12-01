@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"log/slog"
 	"time"
 
@@ -24,6 +25,7 @@ const (
 	smokeWinRestart
 	smokeLose
 	smokeLoseRestart
+	smokeFacing
 	smokeTouch
 	smokeDone
 )
@@ -35,6 +37,7 @@ var smokeNames = [...]string{
 	"restart after a win",
 	"lose",
 	"restart after a loss",
+	"mirror to face either way",
 	"touch attack and dash",
 	"done",
 }
@@ -42,6 +45,12 @@ var smokeNames = [...]string{
 // turbo is how many game ticks a checkpoint runs per host tick while it only waits for the
 // rules, so a whole game takes seconds. Checkpoints that read pixels run one.
 const turbo = 20
+
+// The tomato's eye white and pupil. Its art looks to the right, with each pupil right of its white.
+var (
+	eyeWhite = color.NRGBA{R: 244, G: 241, B: 235, A: 255}
+	pupil    = color.NRGBA{R: 36, G: 38, B: 46, A: 255}
+)
 
 // firstHeart is a pixel inside the first heart of the HUD.
 var firstHeart = image.Pt(15, 15)
@@ -58,6 +67,10 @@ func run(config platform.Config, factory engine.SceneFactory) error {
 	desktop.FrameProbe = func(viewport image.Rectangle) error {
 		got := desktop.ProbePixel(viewport, image.Pt(width, height), firstHeart)
 		smoke.heart, smoke.emptyHeart = got == heart, got == heartEmpty
+		if smoke.scan {
+			smoke.scan = false
+			smoke.looks = append(smoke.looks, countPupils(viewport, smoke.current))
+		}
 		return nil
 	}
 	defer func() { desktop.FrameProbe, desktop.AudioNull = nil, false }()
@@ -71,7 +84,7 @@ func run(config platform.Config, factory engine.SceneFactory) error {
 		return fmt.Errorf("native Hero smoke ended at the %s checkpoint", smokeNames[smoke.stage])
 	}
 	slog.Info("Native Hero smoke passed: first frame, autopilot win, restart, idle loss, restart, " +
-		"and touch swing and dash, with every sound cue requested")
+		"a hero mirrored to face either way, and touch swing and dash, with every sound cue requested")
 	return nil
 }
 
@@ -91,6 +104,37 @@ type smokeScene struct {
 	heart, emptyHeart bool
 	touched           bool
 	stickDown         bool // The autopilot's finger is on the screen.
+
+	facing int      // Ticks spent turning the hero.
+	scan   bool     // Whether the next frame's pixels around the hero are counted.
+	looks  []pupils // What each scan counted.
+}
+
+// pupils counts pupil pixels that touch an eye white on their left or on their right.
+type pupils struct{ afterWhite, beforeWhite int }
+
+// countPupils reads the framebuffer around the hero, whose pivot is at the bottom center of a
+// sprite 24 by 20 texels wide.
+func countPupils(viewport image.Rectangle, s *scene) pupils {
+	ax, ay := s.screen(s.x, s.y, 0)
+	var n pupils
+	pixel := func(x, y int) color.NRGBA {
+		return desktop.ProbePixel(viewport, image.Pt(width, height), image.Pt(x, y))
+	}
+	for y := int(ay) - 22*zoom; y < int(ay); y++ {
+		for x := int(ax) - 13*zoom; x < int(ax)+13*zoom; x++ {
+			if pixel(x, y) != pupil {
+				continue
+			}
+			if pixel(x-1, y) == eyeWhite {
+				n.afterWhite++
+			}
+			if pixel(x+1, y) == eyeWhite {
+				n.beforeWhite++
+			}
+		}
+	}
+	return n
 }
 
 func (s *smokeScene) Enter() error {
@@ -152,6 +196,14 @@ func (s *smokeScene) input() engine.Input {
 		if s.current.over >= restartDelay {
 			return engine.Input{Pressed: engine.KeyEnter}
 		}
+	case smokeFacing:
+		// Hold right, settle, look, then hold left, settle, look.
+		switch {
+		case s.facing < 8:
+			return engine.Input{Held: engine.KeyD}
+		case s.facing >= 30 && s.facing < 38:
+			return engine.Input{Held: engine.KeyA}
+		}
 	case smokeTouch:
 		// A finger lands on the attack button; once the swing ends, another lands on the dash.
 		button := layout.Attack
@@ -206,6 +258,21 @@ func (s *smokeScene) check() error {
 		}
 	case smokeLoseRestart:
 		if s.scenes == 3 {
+			s.stage = smokeFacing
+		}
+	case smokeFacing:
+		s.facing++
+		s.scan = s.facing == 25 || s.facing == 55
+		if s.facing == 58 {
+			if len(s.looks) != 2 {
+				return fmt.Errorf("counted pupils %d times, want 2", len(s.looks))
+			}
+			if r := s.looks[0]; r.afterWhite < 5 || r.beforeWhite != 0 {
+				return fmt.Errorf("a hero facing right is not drawn as the art: %+v", r)
+			}
+			if l := s.looks[1]; l.beforeWhite < 5 || l.afterWhite != 0 {
+				return fmt.Errorf("a hero facing left is not mirrored: %+v", l)
+			}
 			s.stage = smokeTouch
 		}
 	case smokeTouch:

@@ -40,6 +40,20 @@ A `Num` has 1/256 of a unit of resolution. That suits a position, where a tile i
 
 `engine/gmath` is the other side of the line. It uses `float64` and the standard library, and it holds what drawing needs: `Vec2` and `Vec3`, `Affine` for moving, turning, and scaling in the plane, easing and curves, and color blending. `Point[S]` tags a position with the space it is in, `Ground`, `Projected`, or `Logical`, so that the compiler rejects a ground position where a screen position is wanted. `Isometric` and `Camera` convert between the spaces with `ProjectPoint`, `ToLogicalPoint`, and their inverses, and both turn into an `Affine` that composes with a rotation for a turned view. None of it belongs in the simulation, and the simulation packages do not import it.
 
+### Drawing with transforms
+
+The canvas applies an `Affine` to a group of drawing. To turn a sprite about its pivot, push a translation to where the pivot goes and the turn, then draw the sprite with its pivot at the origin:
+
+```go
+canvas.Push(gmath.Rotate(angle).Then(gmath.Translate(x, y)))
+canvas.Image(frame.Source, -pivotX, -pivotY, w, h)
+canvas.Pop()
+```
+
+A negative scale flips, and a group inside a group composes with the inner transform first. `Layer(n)` paints higher layers over lower ones whatever the call order.
+
+A display can refresh faster than the game's 60 ticks a second. `canvas.Alpha()` is how far the frame is from the previous tick to the latest, from 0 to 1, so a scene that keeps its previous positions can draw `gmath.Lerp(previous, latest, canvas.Alpha())` and move smoothly at any rate. The picture then lags the simulation by one tick. A scene that does not call `Alpha` draws as it always did.
+
 ## What it costs
 
 - **A second vocabulary.** `Angle` and `Fine` are not `float64`, and you convert at the edges. Authored data comes in through `FromFloat`, `FineFromFloat`, and `AngleFromDegrees`, and drawing goes out through `Float64` and `Radians`.

@@ -68,6 +68,13 @@ func (l *Loop) Frame(now time.Duration) Budget {
 	return Budget{Updates: int(updates), Dropped: int64(ticks - updates)}
 }
 
+// Alpha returns how far the clock is from the latest update to the next one, as a fraction of a
+// tick in [0, 1). Frame leaves it as the part of the elapsed time that did not fill a tick. A scene
+// that draws at that fraction between its previous and latest states moves smoothly at any display
+// rate, one tick
+// behind the clock. It is 0 before the first frame and while suspended.
+func (l *Loop) Alpha() float64 { return float64(l.remainder) / float64(time.Second) }
+
 // SetActive suspends or resumes the loop. The host combines focus and page
 // visibility before calling it. Suspension discards pending input and time
 // debt so inactive time and input cannot leak into the resumed simulation.
