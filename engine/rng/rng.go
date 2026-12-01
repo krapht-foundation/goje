@@ -92,19 +92,20 @@ func (r *Rand) uintN(n uint64) uint64 {
 	return hi
 }
 
-// IntN returns a uniform number in [0, n). It panics if n is not positive, which is a
-// mistake in the caller and not a state a game can reach.
+// IntN returns a uniform number in [0, n), and 0 without a draw when n is not positive, so
+// the result is always defined.
 func (r *Rand) IntN(n int) int {
 	if n <= 0 {
-		panic("rng: IntN needs a positive n")
+		return 0
 	}
 	return int(r.uintN(uint64(n))) // #nosec G115 -- n is positive, and the result is below n.
 }
 
-// Range returns a uniform number in [low, high). It panics if high is not greater than low.
+// Range returns a uniform number in [low, high), and low without a draw when high is not
+// greater than low.
 func (r *Rand) Range(low, high int) int {
 	if high <= low {
-		panic("rng: Range needs low below high")
+		return low
 	}
 	// The difference is exact in 64 unsigned bits even when it overflows an int.
 	return int(
@@ -131,8 +132,8 @@ func (r *Rand) Angle() fixed.Angle { return fixed.Angle(r.Uint32()) }
 func (r *Rand) Bool() bool { return r.Uint32()>>31 == 1 }
 
 // Chance returns true with probability num/den. A num of at least den is always true, and a
-// num of zero or less is never true. It panics if den is not positive.
-func (r *Rand) Chance(num, den int) bool { return r.IntN(den) < num }
+// num of zero or less is never true. A den that is not positive is never true and draws nothing.
+func (r *Rand) Chance(num, den int) bool { return den > 0 && r.IntN(den) < num }
 
 // Shuffle puts n items in a uniformly random order. It calls swap to exchange the items at two
 // indexes, as the Fisher-Yates algorithm does, and draws n−1 numbers.
@@ -147,5 +148,12 @@ func (r *Rand) Shuffle(n int, swap func(i, j int)) {
 // numbers. Splitting itself spends two draws from r.
 func (r *Rand) Split() Rand { return New(r.Uint64()) }
 
-// Pick returns a uniformly chosen element of items. It panics if items is empty.
-func Pick[T any](r *Rand, items []T) T { return items[r.IntN(len(items))] }
+// Pick returns a uniformly chosen element of items, or the zero value without a draw when items
+// is empty.
+func Pick[T any](r *Rand, items []T) T {
+	var zero T
+	if len(items) == 0 {
+		return zero
+	}
+	return items[r.IntN(len(items))]
+}

@@ -227,8 +227,9 @@ func TestTrigonometryGoldenHash(t *testing.T) {
 }
 
 // Simulation packages must not call the standard library's trigonometry, whose results may
-// differ between architectures. Presentation code may.
-func TestSimulationPackagesAvoidStandardTrigonometry(t *testing.T) {
+// differ between architectures, or import its random number generators, which are seeded
+// randomly or promise no stable stream. Presentation code may use both.
+func TestSimulationPackagesAvoidStandardTrigonometryAndRandomness(t *testing.T) {
 	t.Parallel()
 	banned := map[string]bool{
 		"Sin": true, "Cos": true, "Tan": true, "Sincos": true, "Asin": true, "Acos": true,
@@ -236,7 +237,7 @@ func TestSimulationPackagesAvoidStandardTrigonometry(t *testing.T) {
 	}
 	for _, dir := range []string{
 		".", "../collide", "../grid", "../vision", "../replay", "../lockstep", "../matchlog",
-		"../save", "../../examples/skirmish", "../../examples/hero/arena", "../../examples/hero/control",
+		"../save", "../rng", "../../examples/skirmish", "../../examples/hero/arena", "../../examples/hero/control",
 	} {
 		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
 		if err != nil {
@@ -253,6 +254,12 @@ func TestSimulationPackagesAvoidStandardTrigonometry(t *testing.T) {
 			f, err := parser.ParseFile(token.NewFileSet(), name, src, 0)
 			if err != nil {
 				t.Fatal(err)
+			}
+			for _, spec := range f.Imports {
+				switch spec.Path.Value {
+				case `"math/rand"`, `"math/rand/v2"`, `"crypto/rand"`:
+					t.Errorf("%s imports %s", name, spec.Path.Value)
+				}
 			}
 			ast.Inspect(f, func(n ast.Node) bool {
 				if sel, ok := n.(*ast.SelectorExpr); ok {

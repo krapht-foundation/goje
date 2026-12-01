@@ -32,6 +32,10 @@ On top of them are the scalar operations that games need: `Sqrt`, `Clamp`, `Min`
 
 A `Num` has 1/256 of a unit of resolution. That suits a position, where a tile is 256 units. It is too coarse for a number that is multiplied every tick. A speed damped by 0.95 each tick stops shrinking once the product rounds back to the same `Num`, so the body never comes to rest. In a test with a speed of 24/256 tile per tick, a `Num` stalls at about 0.035 tile per tick, which is two tiles a second, while a `Fine` reaches zero. Use a `Fine` for the velocity and convert to a `Num` when the motion changes a position.
 
+### Random numbers
+
+`engine/rng` is a small generator whose whole state is one number. The standard library's global random functions are seeded differently each run, and I found no promise in the documentation of its seeded generators that their streams stay the same from one Go release to the next. A replay or a save from last month has to replay today, so the simulation draws from `rng` instead. Seed a `Rand` with `rng.New`, draw with `IntN`, `Range`, `Num`, `Angle`, `Chance`, `Shuffle`, and `Pick`, and keep `State` in your saves and in the hash of your state, so that a replay that loses a draw is caught on the tick where it happens. Give each system its own stream with `Split`, so that adding a draw in one place does not change the numbers in another. It is about as fast as the standard library's PCG, and it is not suitable for secrets.
+
 ## What it costs
 
 - **A second vocabulary.** `Angle` and `Fine` are not `float64`, and you convert at the edges. Authored data comes in through `FromFloat`, `FineFromFloat`, and `AngleFromDegrees`, and drawing goes out through `Float64` and `Radians`.
