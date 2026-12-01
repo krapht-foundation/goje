@@ -227,8 +227,9 @@ func TestTrigonometryGoldenHash(t *testing.T) {
 }
 
 // Simulation packages must not call the standard library's trigonometry, whose results may
-// differ between architectures, or import its random number generators, which are seeded
-// randomly or promise no stable stream. Presentation code may use both.
+// differ between architectures, import its random number generators, which are seeded
+// randomly or promise no stable stream, or import the presentation packages gmath and effects.
+// Presentation code may use all of these. The last rule keeps an effect from reaching a rule.
 func TestSimulationPackagesAvoidStandardTrigonometryAndRandomness(t *testing.T) {
 	t.Parallel()
 	banned := map[string]bool{
@@ -257,7 +258,9 @@ func TestSimulationPackagesAvoidStandardTrigonometryAndRandomness(t *testing.T) 
 			}
 			for _, spec := range f.Imports {
 				switch spec.Path.Value {
-				case `"math/rand"`, `"math/rand/v2"`, `"crypto/rand"`:
+				case `"math/rand"`, `"math/rand/v2"`, `"crypto/rand"`,
+					`"github.com/krapht-foundation/goje/engine/gmath"`,
+					`"github.com/krapht-foundation/goje/engine/effects"`:
 					t.Errorf("%s imports %s", name, spec.Path.Value)
 				}
 			}

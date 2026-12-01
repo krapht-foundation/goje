@@ -36,6 +36,13 @@ func (c Camera) ToProjectedPoint(p gmath.Point[gmath.Logical]) gmath.Point[gmath
 	return gmath.At[gmath.Projected](x, y)
 }
 
+// Shift returns the camera moved by an offset in unzoomed projected pixels, as a screen shake does.
+func (c Camera) Shift(dx, dy float64) Camera {
+	c.CenterX += dx
+	c.CenterY += dy
+	return c
+}
+
 // Affine returns ToLogical as a transform, so that it composes with others.
 func (c Camera) Affine() gmath.Affine {
 	return gmath.Affine{

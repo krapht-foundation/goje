@@ -32,7 +32,8 @@ var (
 func (s *scene) Draw(canvas engine.Canvas) {
 	canvas.Clear(background)
 	alpha := canvas.Alpha()
-	s.view = s.prevCam.Lerp(gmath.Vec2{X: s.camX, Y: s.camY}, alpha)
+	s.view = s.prevCam.Lerp(gmath.Vec2{X: s.camX, Y: s.camY}, alpha).
+		Add(s.fx.shake.Offset(shakePixels))
 	s.drawGround(canvas)
 	// Walls, enemies, and the hero are in one list for ordering. Only those near the screen are
 	// drawn.
@@ -53,7 +54,9 @@ func (s *scene) Draw(canvas engine.Canvas) {
 			s.drawEnemy(canvas, item.ID, x, y)
 		}
 	}
+	s.fx.particles.Draw(canvas, s.camera())
 	s.drawHUD(canvas)
+	s.fx.flash.Draw(canvas, s.camera())
 }
 
 // camera is the view of the frame being drawn.

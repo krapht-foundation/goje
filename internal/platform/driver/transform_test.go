@@ -5,10 +5,12 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/krapht-foundation/goje/engine"
+	"github.com/krapht-foundation/goje/engine/effects"
 	"github.com/krapht-foundation/goje/engine/gmath"
 )
 
@@ -279,6 +281,30 @@ func BenchmarkSprites(b *testing.B) {
 				f.finish()
 			}
 			b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*sprites), "ns/sprite")
+		})
+	}
+}
+
+// BenchmarkParticles steps and records a pool of live particles for one frame, which is the
+// cost of an effect-heavy scene without the host's graphics submission.
+func BenchmarkParticles(b *testing.B) {
+	for _, n := range []int{1_000, 5_000, 20_000} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			p := effects.NewParticles(n, 1)
+			p.Emit(effects.Burst{
+				Count: n, Life: [2]float64{1e6, 1e6}, Speed: [2]float64{0, 120}, Spread: 2 * math.Pi,
+				Gravity: gmath.Vec2{Y: 10}, Drag: 0.5, Size: [2]float64{4, 1},
+				From: color.NRGBA{R: 255, G: 200, B: 80, A: 255}, To: color.NRGBA{R: 255, G: 80, B: 20},
+			}, gmath.Vec2{})
+			cam := engine.Camera{Width: 480, Height: 270, Zoom: 2}
+			var f Frame
+			b.ReportAllocs()
+			for range b.N {
+				f.reset()
+				p.Step(1.0 / 60)
+				p.Draw(&f, cam)
+			}
+			b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*n), "ns/particle")
 		})
 	}
 }

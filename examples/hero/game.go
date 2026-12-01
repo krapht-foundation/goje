@@ -19,6 +19,7 @@ import (
 	"github.com/krapht-foundation/goje/audio"
 	"github.com/krapht-foundation/goje/engine"
 	"github.com/krapht-foundation/goje/engine/collide"
+	"github.com/krapht-foundation/goje/engine/effects"
 	"github.com/krapht-foundation/goje/engine/gmath"
 	"github.com/krapht-foundation/goje/engine/replay"
 	"github.com/krapht-foundation/goje/examples/hero/arena"
@@ -264,6 +265,7 @@ type scene struct {
 	flash      []int           // Ticks of hit flash left for each enemy.
 	items      []engine.WorldItem
 	shown      []engine.WorldItem // The items near the screen, which Draw reuses.
+	fx         fx
 	// What the scene drew from before the last update, so that Draw can move between the two
 	// updates by the host's Alpha. An enemy that spawned this tick has no entry and is not moved.
 	prev    map[uint64]gmath.Vec2
@@ -281,6 +283,7 @@ func (s *scene) Enter() error {
 	if s.game, err = arena.New(s.w.board); err != nil {
 		return err
 	}
+	s.fx.particles = effects.NewParticles(effectCap, 1)
 	s.x, s.y = ground(s.game.Hero().Body)
 	here := gmath.Vec2{X: s.x, Y: s.y}
 	s.trail = [3]gmath.Vec2{here, here, here}
@@ -338,7 +341,9 @@ func (s *scene) react(tick engine.Tick) {
 	for i := range s.flash {
 		s.flash[i] = max(s.flash[i]-1, 0)
 	}
+	s.stepEffects()
 	for _, ev := range s.game.Events() {
+		s.effect(ev)
 		switch ev.Kind {
 		case arena.Swung:
 			tick.PlaySound(cueSwing)

@@ -238,3 +238,26 @@ func TestItemsAreSortedBackToFront(t *testing.T) {
 		}
 	}
 }
+
+// The scripted run hits enemies and takes hits, so the effects must have started particles, a
+// shake, and a flash. The state hash of the same run is pinned by goldenHash, which the effects
+// do not touch.
+func TestHitsStartEffects(t *testing.T) {
+	s := enter(t)
+	var peak int
+	var shook, flashed bool
+	for _, in := range script(900) {
+		update(t, s, in)
+		peak = max(peak, s.fx.particles.Len())
+		shook = shook || s.fx.shake.Trauma() > 0
+		flashed = flashed || s.fx.flash.Active()
+	}
+	if peak == 0 || !shook || !flashed {
+		t.Errorf(
+			"peak %d particles, shake %v, flash %v; the run should have all three",
+			peak,
+			shook,
+			flashed,
+		)
+	}
+}
