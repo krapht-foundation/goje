@@ -47,3 +47,7 @@ Rectangle packing, runtime atlases, mipmaps, texture compression, a sprite batch
 - `Pack` stacks images with a two-pixel gap and no trailing gap. Beacon, Hero, and the outpost call it, and the stacking code is gone from all three. The courtyard keeps its side-by-side layout. Their tests and the Beacon, Hero, playground, and outpost smokes pass on desktop and in Chromium.
 - The thin marks came from WebGL multisampling, which the browser enables by default. Where a quad's edge covers only part of a pixel, the pixel is shaded at its center, which lies outside the quad, so a glyph drawn at a fractional scale sampled the neighboring glyph's edge column in the font image. The marks appeared only when the page's scale was not a whole number, such as 800 pixels for a 480-pixel game, and never on desktop, which does not multisample. The fix is `"antialias": false` when the browser host creates its context. The atlas gap and integer text positions never helped, because the sample was outside the quad.
 - The Hero smoke now checks that the wave label at the top right holds only its text and background colors on a 1.67× page. It fails when multisampling is on, which was confirmed by building both ways.
+
+## Next milestone
+
+M22 lets someone start their own game with one command. See [RFC 0023](0023-m22-start-your-own-game.md).

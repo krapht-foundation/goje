@@ -1,0 +1,58 @@
+# Start your first game
+
+`goje new` creates a small game that you can run, change, and ship. It is a tomato that walks around a room: arrow keys or **WASD** move it, a tap or a click walks it toward the point, **Space** makes a sound, and walls stop it. The room, the ground tile, the sprite, and the sound are files you can replace without touching the code.
+
+## Create and run it
+
+You need Go 1.27 or newer. Until Goje has a published release, the new module has to point at a Goje checkout, so build the tool from one and pass the checkout's path:
+
+```sh
+git clone git@github.com:krapht-foundation/goje.git
+cd goje
+go build -o goje ./cmd/goje
+cd ..
+goje/goje new -replace goje my-game
+cd my-game
+go mod tidy
+go run .
+```
+
+`goje new` refuses to write into a directory that already has anything in it, and it never overwrites a file. The name must use lowercase letters, digits, and hyphens. Use `-module example.org/studio/my-game` to choose the Go module path, which is `example.com/my-game` by default.
+
+The command writes `go.mod`, `main.go`, and an `assets` directory. `go mod tidy` records Goje's dependencies in `go.sum`, and it needs a network unless they are already in your module cache.
+
+## Read the code
+
+`main.go` is one file of about two hundred lines, and the part that is your game is the `scene` type:
+
+- `Update` runs sixty times a second with that tick's input. It moves the tomato one pixel at a time, along one axis at a time so it slides along a wall, and asks for a sound when you press Space.
+- `Draw` only records what to paint. It never changes the game, so the same state always draws the same frame.
+- `load` reads the assets with [`project.Load`](../project/project.go), packs the ground tile and the sprite into one image with `platform.Pack`, and returns the window settings and a factory that makes a fresh scene. Returning a new scene is how a restart works.
+
+The same code runs in a desktop window and in a browser. Nothing in it names a platform.
+
+## Change the room
+
+Open `assets/arena.json` in the [Level Builder](levels.md). A `#` cell is a wall and a `.` cell is floor. The `tomato` placement says where the tomato starts. The window grows or shrinks to fit the room, and each cell is 32 pixels square.
+
+Draw a ground tile in the [Tile Maker](playground.md#draw-a-ground-tile-in-the-browser), a 32 by 16 pixel PNG, and save it as `assets/floor.png`. Make a sound in the [Sound Maker](playground.md#make-a-sound-effect-in-the-browser) and save it as `assets/pop.wav`. To change the tomato, draw a sheet in the [Pixel Art Maker](playground.md#draw-pixel-art-in-the-browser), describe its `idle` and `move` clips in the [Sprite Clip Editor](playground.md#author-sprite-clips-in-the-browser), and save both as `assets/tomato.png` and `assets/tomato.json`.
+
+Check the files before you run the game. From your Goje checkout:
+
+```sh
+go run ./cmd/projectcheck ../my-game/assets
+```
+
+## Build and package it
+
+From your game's directory, build for the web and for the system you are on:
+
+```sh
+../goje/goje build -name my-game -version 0.1.0
+```
+
+`dist/web` is a static site you can upload anywhere, and `dist/desktop` has the native application. See [Build and package a game](building.md) for installable web apps, release archives, and signed updates.
+
+## Check that it still works
+
+`make smoke-goje-new` in the Goje checkout does everything above in a scratch directory: it creates a game, builds it for the web, opens it in Chromium, and checks that the tomato is drawn, moves by key and by tap, and stops at a wall. A test in `cmd/goje` also builds a fresh game for the desktop and for WebAssembly, so the template cannot fall behind the packages it uses. The smoke does not play the desktop build or the sound.

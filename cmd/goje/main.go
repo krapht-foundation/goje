@@ -17,7 +17,8 @@ import (
 	"strings"
 )
 
-const usageText = `usage: goje build|package [-o DIR] [-name NAME] [-version V] [-id BUNDLE_ID]
+const usageText = `usage: goje new [-module PATH] [-replace DIR] NAME
+       goje build|package [-o DIR] [-name NAME] [-version V] [-id BUNDLE_ID]
 	[-tags TAGS] [-icon PNG] [-target web|desktop|all] [-sign KEYFILE] [PACKAGE]
        goje keygen [-o PREFIX]
        goje manifest -name NAME -version V -sign KEYFILE -pub PUBFILE [-platforms LIST] [-o FILE] ARCHIVE...
@@ -59,6 +60,8 @@ func main() {
 func run(ctx context.Context, args []string, log io.Writer) error {
 	if len(args) > 0 {
 		switch args[0] {
+		case "new":
+			return newGame(args[1:], log)
 		case "keygen":
 			return keygen(args[1:])
 		case "manifest":
@@ -101,7 +104,7 @@ func run(ctx context.Context, args []string, log io.Writer) error {
 func parse(args []string, goos string, log io.Writer) (options, error) {
 	if len(args) == 0 || (args[0] != "build" && args[0] != "package") {
 		return options{}, fmt.Errorf(
-			"%w: the first argument must be build, package, keygen, manifest, or update",
+			"%w: the first argument must be new, build, package, keygen, manifest, or update",
 			errUsage,
 		)
 	}

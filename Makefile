@@ -319,6 +319,10 @@ smoke-goje-build: build-level-editor build-tile-maker ## Build and package Beaco
 smoke-hero: ## Build and package Hero with cmd/goje, play the desktop and web outputs, and check the release files
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" GO="$(GO)" NODE="$(NODE)" PYTHON="$(PYTHON)" scripts/smoke-hero.sh
 
+.PHONY: smoke-goje-new
+smoke-goje-new: ## Create a game with goje new, build it for the web, and play it in Chromium
+	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" GO="$(GO)" NODE="$(NODE)" scripts/smoke-goje-new.sh
+
 .PHONY: smoke-ws smoke-online benchmark-lockstep
 smoke-ws: ## Check the relay and the WebSocket subset against Chromium's own WebSocket
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" GO="$(GO)" $(NODE) scripts/smoke-ws.mjs

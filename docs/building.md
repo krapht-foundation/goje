@@ -4,7 +4,7 @@
 
 ## Build
 
-Run the command from your game's module, which requires Goje, so that the tool and the engine come from the same version. Until Goje has a published release, [require it with a local `replace`](playground.md#use-the-playground-in-your-game). To get a `goje` executable once, run `go build -o goje github.com/krapht-foundation/goje/cmd/goje` from that module; every `go run github.com/krapht-foundation/goje/cmd/goje` command below can then be shortened to `goje`.
+Run the command from your game's module, which requires Goje, so that the tool and the engine come from the same version. Until Goje has a published release, [create the game with `goje new -replace DIR`](first-game.md), which writes the local `replace` line. To get a `goje` executable once, run `go build -o goje github.com/krapht-foundation/goje/cmd/goje` from that module; every `go run github.com/krapht-foundation/goje/cmd/goje` command below can then be shortened to `goje`.
 
 ```sh
 go run github.com/krapht-foundation/goje/cmd/goje build -name my-game -version 1.0.0

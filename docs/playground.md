@@ -63,40 +63,7 @@ If a player briefly loses the connection, play freezes while the game automatica
 
 The [Beacon example](../specs/beacon-m18.md) is a small top-down game built with Goje's public packages. It owns its level, rendering, and input rules; it does not import the courtyard. Run `go run ./examples/beacon` and light all three beacons in ten seconds. The clock starts on your first action.
 
-To start a separate module, run these commands from the Goje checkout:
-
-```sh
-goje_root="$PWD"
-go_version="$(go list -m -f '{{.GoVersion}}')"
-mkdir ../my-playground
-cp examples/beacon/game.go examples/beacon/run.go ../my-playground/
-cp -R examples/beacon/assets examples/beacon/web ../my-playground/
-cd ../my-playground
-export GOWORK=off
-go mod init example.com/my-playground
-go mod edit -go="$go_version" -require=github.com/krapht-foundation/goje@v0.0.0 \
-  -replace=github.com/krapht-foundation/goje="$goje_root"
-go mod tidy
-go run .
-```
-
-The local `replace` selects the unreleased Goje revision. Use a published version without `replace` once one is available. Tap or click a beacon to light it. With a keyboard, move the tomato with the arrow keys or **WASD**, then press **Space** to light the beacons above it. After a win or timeout, tap or press **R** to restart. The game validates the board and loads its art and FLAC music before opening a window.
-
-To use your own assets, open `assets/arena.json` in Level Builder and move a `beacon` to another walkable cell. Save the export as `assets/arena.json` in your module. Use the Tile Maker to draw a PNG and save it as `assets/floor.png`. You can rename either file if you update [`assets/goje.json`](../examples/beacon/assets/goje.json). Place at least one beacon on a board of at most 4 × 2 cells. Validate the pair before rebuilding:
-
-```sh
-(cd "$goje_root" && go run ./cmd/projectcheck ../my-playground/assets)
-```
-
-To run the same module in a browser, build the Wasm binary and add the matching Go bootstrap to the included page:
-
-```sh
-GOOS=js GOARCH=wasm go build -o web/playground.wasm .
-cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" web/
-node "$goje_root/scripts/playground-server.mjs" 8080 "$PWD/web"
-```
-
-Open `http://127.0.0.1:8080/` and click the canvas to focus it. Both builds embed the same project.
+To start your own game instead of reading Beacon, run `goje new` and follow [Start your first game](first-game.md).
 
 From the Goje checkout, `make setup-web` and `make smoke-beacon` automate the author-to-play workflow using exact editor downloads. The smoke builds Beacon from a separate Go module and checks rendered pixels for the edited board, blink, hop, toggle, and reset. On headless Linux with the native graphics dependencies, use `xvfb-run -a make smoke-beacon`.
 
