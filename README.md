@@ -10,6 +10,8 @@ The [outpost](docs/playground.md#the-outpost) is a real-time battle with group o
 
 The [Beacon challenge](specs/beacon-m18.md) is a small standalone game with keyboard and touch controls. Run it with `go run ./examples/beacon`, or [package it](docs/building.md#package) for native desktop and the web.
 
+[Hero](docs/hero.md) is a second standalone game: a directly controlled isometric action game with keyboard, gamepad, and touch input, waves of chasing enemies, and replays. Run it with `go run ./examples/hero`.
+
 - [Contributing](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
 - [Code of conduct](CODE_OF_CONDUCTS.md)

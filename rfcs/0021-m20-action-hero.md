@@ -1,6 +1,6 @@
 # RFC 0021: M20 — A directly controlled action game
 
-**Status:** In progress. The simulation and its determinism check are implemented in [`examples/hero/arena`](../examples/hero/arena), the input mapping in [`examples/hero/control`](../examples/hero/control), and the scene in [`examples/hero`](../examples/hero), which draws the isometric arena, follows the hero, plays sound cues, and implements `StateHash` for replays. Its enemy sprites, ground tile, clips, and sounds are generated from the definitions in [`art_test.go`](../examples/hero/art_test.go) through the Pixel Art Maker, Sprite Clip Editor, and Sound Maker documents, and the hero is the Goje tomato. `make smoke-hero` plays it natively (an autopilot wins, an idle hero loses, each ending restarts, touches swing and dash, and every sound cue is requested) and in Chromium (keyboard and touch swings and dashes, a loss, and both restarts). A browser win, focus loss, and real audio output are not smoked, and packaging remains.
+**Status:** Implemented for the pre-alpha, with the gaps listed under [Results](#results). Hero is in [`examples/hero`](../examples/hero), and its guide is [Hero](../docs/hero.md).
 
 ## Problem and goal
 
@@ -52,6 +52,16 @@ A run records its seed, level, and per-tick commands with the existing replay pa
 | Playable game | A native smoke and a Chromium smoke each win a round, lose a round, and restart. A touch smoke plays an attack and a dash. Both targets play audio cues and pass the focus-loss check. |
 | Assets and build | The arena, tiles, sprite clips, and sounds come from the browser editors, and `goje build` packages Hero for desktop and web. |
 | Regression | `make check`, the race tests, and the existing smokes still pass. |
+
+## Results
+
+Every slice has its check: the simulation, determinism, input, and scene tests run natively and as WebAssembly, `make smoke-hero` plays the native and Chromium builds and packages both, and `make check` passes. The checks differ from the table above in these ways:
+
+- The Chromium smoke does not win a round, because the autopilot that wins runs only in the native smoke. A winning run is covered by the autopilot test and by the replay hashes under WebAssembly.
+- The focus-loss check and real audio output are not smoked for Hero. The native smoke checks that every sound cue is requested, and the host's focus and audio behavior is covered by the Beacon smokes.
+- The art, level, and sounds come from the editors' documents, driven by a test that fails when a file drifts, not from hand sessions in the browser. The editors expressed everything Hero needed except noise, so the swing and hit cues are short tone sweeps.
+- The difficulty numbers are untested guesses. A bot that charges at enemies dies in the second wave, and one that backs away after each swing wins, so a first playtest should expect Hero to be hard.
+- Hero uses only the existing engine. The gaps were that `engine.Transition` and `engine.Tick` hide their fields, so a test cannot see a restart or the sound output without running a `Runtime`, and that the built-in font leaves thin marks after some strings in the browser, which is not understood.
 
 ## Out of scope
 
