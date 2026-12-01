@@ -1,6 +1,6 @@
 # RFC 0021: M20 — A directly controlled action game
 
-**Status:** In progress. The simulation and its determinism check are implemented in [`examples/hero/arena`](../examples/hero/arena), the input mapping in [`examples/hero/control`](../examples/hero/control), and the scene in [`examples/hero`](../examples/hero), which draws the isometric arena, follows the hero, plays sound cues, and implements `StateHash` for replays. It uses the Beacon tomato and ground tile and the playground's sounds for now. Authored art and sounds, the native and browser smokes, and packaging remain.
+**Status:** In progress. The simulation and its determinism check are implemented in [`examples/hero/arena`](../examples/hero/arena), the input mapping in [`examples/hero/control`](../examples/hero/control), and the scene in [`examples/hero`](../examples/hero), which draws the isometric arena, follows the hero, plays sound cues, and implements `StateHash` for replays. Its enemy sprites, ground tile, clips, and sounds are generated from the definitions in [`art_test.go`](../examples/hero/art_test.go) through the Pixel Art Maker, Sprite Clip Editor, and Sound Maker documents, and the hero is the Goje tomato. The native and browser smokes and packaging remain.
 
 ## Problem and goal
 

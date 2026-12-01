@@ -77,14 +77,14 @@ const (
 
 // cueNames are the files in assets/sounds, one per cue.
 var cueNames = [cueCount]string{
-	cueSwing:    "bolt",
-	cueDash:     "click",
+	cueSwing:    "swing",
+	cueDash:     "dash",
 	cueHit:      "hit",
-	cueDefeated: "fall",
-	cueHurt:     "alarm",
-	cueWave:     "order",
-	cueWin:      "victory",
-	cueLose:     "defeat",
+	cueDefeated: "defeated",
+	cueHurt:     "hurt",
+	cueWave:     "wave",
+	cueWin:      "win",
+	cueLose:     "lose",
 }
 
 func main() {
@@ -104,12 +104,14 @@ func main() {
 // world is everything a scene needs that does not change: the level, the art, and
 // the sounds. A restart makes a new scene from it without touching the file system.
 type world struct {
-	board      level.Board
-	ground     image.Rectangle // Where the ground tile is in the launch image.
-	face       font.Face
-	idle, move sprite.Clip
-	walls      []wall
-	wallAt     []int // For each cell, its index in walls, or -1.
+	board  level.Board
+	ground image.Rectangle // Where the ground tile is in the launch image.
+	face   font.Face
+	// The hero's clips, and the enemies' by name.
+	idle, move, swing, dash sprite.Clip
+	enemy                   map[string]sprite.Clip
+	walls                   []wall
+	wallAt                  []int // For each cell, its index in walls, or -1.
 	// minX, maxX, minY, maxY bound the arena in unzoomed projected pixels, walls included.
 	minX, maxX, minY, maxY float64
 	meta                   replay.Meta
@@ -131,14 +133,13 @@ func load(root fs.FS) (*world, platform.Config, error) {
 	if _, newErr := arena.New(loaded.Level); newErr != nil {
 		return nil, platform.Config{}, newErr
 	}
-	sheet, err := decodeSheet(root)
+	heroSheet, err := decodeSheet(root, "hero")
 	if err != nil {
-		return nil, platform.Config{}, fmt.Errorf("hero sprite: %w", err)
+		return nil, platform.Config{}, err
 	}
-	idle, idleOK := sheet.Clip("idle")
-	move, moveOK := sheet.Clip("move")
-	if !idleOK || !moveOK {
-		return nil, platform.Config{}, errors.New("the hero sprite needs idle and move clips")
+	enemySheet, err := decodeSheet(root, "enemies")
+	if err != nil {
+		return nil, platform.Config{}, err
 	}
 	cues, err := loadCues(root)
 	if err != nil {
@@ -148,26 +149,27 @@ func load(root fs.FS) (*world, platform.Config, error) {
 	if err != nil {
 		return nil, platform.Config{}, fmt.Errorf("read the arena: %w", err)
 	}
-	// Pack the ground tile, the sheet, and the built-in font into the single launch image.
+	// Pack the ground tile, the sheets, and the built-in font into the single launch image.
 	face := font.Builtin()
-	ground, pixels, glyphs := loaded.Ground.Bounds(), sheet.Image().Bounds(), face.Image().Bounds()
-	// A transparent gap keeps a quad drawn at a fractional scale from sampling the
-	// neighboring image's edge texels.
-	const gap = 2
-	sheetAt := image.Pt(0, ground.Dy()+gap)
-	fontAt := image.Pt(0, sheetAt.Y+pixels.Dy()+gap)
-	atlas := image.NewNRGBA(image.Rect(0, 0, max(ground.Dx(), pixels.Dx(), glyphs.Dx()),
-		fontAt.Y+glyphs.Dy()))
-	region := image.Rectangle{Max: ground.Size()}
-	draw.Draw(atlas, region, loaded.Ground, ground.Min, draw.Src)
-	draw.Draw(atlas, image.Rectangle{Min: sheetAt, Max: sheetAt.Add(pixels.Size())}, sheet.Image(),
-		pixels.Min, draw.Src)
-	draw.Draw(atlas, image.Rectangle{Min: fontAt, Max: fontAt.Add(glyphs.Size())}, face.Image(),
-		glyphs.Min, draw.Src)
+	atlas, at := pack(loaded.Ground, heroSheet.Image(), enemySheet.Image(), face.Image())
 	w := &world{
-		board: loaded.Level, ground: region, face: face.InAtlas(fontAt),
-		idle: idle.InAtlas(sheetAt), move: move.InAtlas(sheetAt),
-		meta: replay.Meta{Game: "hero", Content: replay.ContentHash(levelJSON)},
+		board:  loaded.Level,
+		ground: image.Rectangle{Min: at[0], Max: at[0].Add(loaded.Ground.Bounds().Size())},
+		face:   face.InAtlas(at[3]),
+		enemy:  map[string]sprite.Clip{},
+		meta:   replay.Meta{Game: "hero", Content: replay.ContentHash(levelJSON)},
+	}
+	for name, dst := range map[string]*sprite.Clip{
+		"idle": &w.idle, "move": &w.move, "swing": &w.swing, "dash": &w.dash,
+	} {
+		if *dst, err = clip(heroSheet, "hero", name, at[1]); err != nil {
+			return nil, platform.Config{}, err
+		}
+	}
+	for _, name := range [...]string{"grunt", "grunt_flash", "runner", "runner_flash"} {
+		if w.enemy[name], err = clip(enemySheet, "enemies", name, at[2]); err != nil {
+			return nil, platform.Config{}, err
+		}
 	}
 	w.measure()
 	config := platform.Config{
@@ -175,6 +177,35 @@ func load(root fs.FS) (*world, platform.Config, error) {
 		Width: width, Height: height, Image: atlas, Sounds: cues,
 	}
 	return w, config, nil
+}
+
+// pack stacks the images top to bottom in one launch image and returns where each starts.
+// A transparent gap keeps a quad drawn at a fractional scale from sampling the
+// neighboring image's edge texels.
+func pack(images ...image.Image) (*image.NRGBA, []image.Point) {
+	const gap = 2
+	at := make([]image.Point, len(images))
+	var size image.Point
+	for i, img := range images {
+		at[i] = image.Pt(0, size.Y)
+		b := img.Bounds()
+		size = image.Pt(max(size.X, b.Dx()), size.Y+b.Dy()+gap)
+	}
+	atlas := image.NewNRGBA(image.Rectangle{Max: size})
+	for i, img := range images {
+		b := img.Bounds()
+		draw.Draw(atlas, image.Rectangle{Min: at[i], Max: at[i].Add(b.Size())}, img, b.Min, draw.Src)
+	}
+	return atlas, at
+}
+
+// clip finds a named clip in a sheet and moves it to where the sheet sits in the launch image.
+func clip(sheet *sprite.Sheet, sheetName, name string, offset image.Point) (sprite.Clip, error) {
+	c, ok := sheet.Clip(name)
+	if !ok {
+		return sprite.Clip{}, fmt.Errorf("the %s sheet has no %q clip", sheetName, name)
+	}
+	return c.InAtlas(offset), nil
 }
 
 // measure lists the walls and bounds the arena on the screen.
@@ -204,18 +235,22 @@ func (w *world) measure() {
 	w.maxY = float64(cols+rows) * projection.HalfTileHeight
 }
 
-func decodeSheet(root fs.FS) (_ *sprite.Sheet, err error) {
-	pixels, err := root.Open("tomato.png")
+func decodeSheet(root fs.FS, name string) (_ *sprite.Sheet, err error) {
+	pixels, err := root.Open(name + ".png")
 	if err != nil {
-		return nil, fmt.Errorf("open PNG: %w", err)
+		return nil, fmt.Errorf("open the %s sheet: %w", name, err)
 	}
 	defer func() { err = errors.Join(err, pixels.Close()) }()
-	clips, err := root.Open("tomato.json")
+	clips, err := root.Open(name + ".json")
 	if err != nil {
-		return nil, fmt.Errorf("open clips: %w", err)
+		return nil, fmt.Errorf("open the %s clips: %w", name, err)
 	}
 	defer func() { err = errors.Join(err, clips.Close()) }()
-	return sprite.Decode(pixels, clips)
+	sheet, err := sprite.Decode(pixels, clips)
+	if err != nil {
+		return nil, fmt.Errorf("the %s sheet: %w", name, err)
+	}
+	return sheet, nil
 }
 
 func loadCues(root fs.FS) ([]audio.Clip, error) {
@@ -244,9 +279,10 @@ type scene struct {
 	// Presentation, which never feeds back into the rules.
 	camX, camY float64
 	player     sprite.Player
-	x, y       float64 // The hero's ground position at the last update.
-	trail      [3]vec  // Where the hero was a few ticks ago, for the dash afterimage.
-	flash      []int   // Ticks of hit flash left for each enemy.
+	foes       []sprite.Player // One for each enemy ever spawned.
+	x, y       float64         // The hero's ground position at the last update.
+	trail      [3]vec          // Where the hero was a few ticks ago, for the dash afterimage.
+	flash      []int           // Ticks of hit flash left for each enemy.
 	items      []engine.WorldItem
 	moving     bool
 }
@@ -335,10 +371,29 @@ func (s *scene) react(tick engine.Tick) {
 func (s *scene) animate() {
 	x, y := ground(s.game.Hero().Body)
 	s.moving = x != s.x || y != s.y
-	if s.moving {
+	switch h := s.game.Hero(); {
+	case h.Dashing():
+		s.player.Step(s.w.dash)
+	case h.Swinging():
+		s.player.Step(s.w.swing)
+	case s.moving:
 		s.player.Step(s.w.move)
-	} else {
+	default:
 		s.player.Step(s.w.idle)
+	}
+	enemies := s.game.Enemies()
+	for len(s.foes) < len(enemies) {
+		s.foes = append(s.foes, sprite.Player{})
+	}
+	for i := range enemies {
+		name := "grunt"
+		if enemies[i].Kind == arena.Runner {
+			name = "runner"
+		}
+		if s.flash[i] > 0 {
+			name += "_flash"
+		}
+		s.foes[i].Step(s.w.enemy[name])
 	}
 	s.trail = [3]vec{{s.x, s.y}, s.trail[0], s.trail[1]}
 	s.x, s.y = x, y

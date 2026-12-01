@@ -17,11 +17,6 @@ var (
 	wallLeft   = color.NRGBA{R: 84, G: 98, B: 118, A: 255}
 	wallRight  = color.NRGBA{R: 58, G: 70, B: 88, A: 255}
 	shadow     = color.NRGBA{R: 7, G: 13, B: 22, A: 110}
-	grunt      = color.NRGBA{R: 196, G: 74, B: 66, A: 255}
-	gruntHead  = color.NRGBA{R: 224, G: 120, B: 104, A: 255}
-	runner     = color.NRGBA{R: 224, G: 160, B: 56, A: 255}
-	runnerHead = color.NRGBA{R: 244, G: 204, B: 112, A: 255}
-	flashTint  = color.NRGBA{R: 255, G: 255, B: 255, A: 255}
 	slashTint  = color.NRGBA{R: 255, G: 248, B: 220, A: 220}
 	heart      = color.NRGBA{R: 224, G: 72, B: 72, A: 255}
 	heartEmpty = color.NRGBA{R: 52, G: 62, B: 80, A: 255}
@@ -175,20 +170,20 @@ func (s *scene) drawEnemy(canvas engine.Canvas, id uint64, x, y float32) {
 	if e == nil {
 		return
 	}
-	body, head, w, h := grunt, gruntHead, float32(14), float32(18)
-	if e.Kind == arena.Runner {
-		body, head, w, h = runner, runnerHead, 10, 14
-	}
+	canvas.Rect(x-7*zoom, y-1.5*zoom, 14*zoom, 3*zoom, shadow)
+	top := y
 	for i, en := range s.game.Enemies() {
-		if en.ID == id && i < len(s.flash) && s.flash[i] > 0 {
-			body, head = flashTint, flashTint
+		if en.ID != id {
+			continue
+		}
+		if frame, ok := s.foes[i].Frame(); ok {
+			dx, dy, dw, dh := frame.Destination(x, y, zoom)
+			canvas.ImageTinted(frame.Source, dx, dy, dw, dh, white)
+			top = dy
 		}
 	}
-	canvas.Rect(x-w/2*zoom, y-1.5*zoom, w*zoom, 3*zoom, shadow)
-	canvas.Rect(x-w/2*zoom, y-h*zoom, w*zoom, (h-5)*zoom, body)
-	canvas.Rect(x-w/2*zoom, y-h*zoom, w*zoom, 5*zoom, head)
 	for i := range e.HP {
-		canvas.Rect(x-w/2*zoom+float32(i)*4*zoom, y-(h+4)*zoom, 3*zoom, 2*zoom, heart)
+		canvas.Rect(x-7*zoom+float32(i)*4*zoom, top-6*zoom, 3*zoom, 2*zoom, heart)
 	}
 }
 
