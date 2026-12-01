@@ -51,7 +51,7 @@ const (
 	knockStun              = 8  // A struck enemy is pushed, not steered, this long.
 	knockSpeed   fixed.Num = 20
 	repathPeriod           = 16
-	spawnGap               = 12 // Ticks between spawns within a wave.
+	spawnGap               = 6  // Ticks between spawns within a wave.
 	waveDelay              = 90 // Ticks from a cleared wave to the next.
 
 	enemyBase uint64 = 1 << 32 // Enemy IDs count up from here, above any placement ID.
@@ -78,7 +78,7 @@ var kinds = [...]stats{Grunt: {2, 12}, Runner: {1, 20}}
 var waves = [][]Kind{
 	{Grunt, Grunt, Grunt},
 	{Grunt, Grunt, Grunt, Grunt, Runner, Runner},
-	{Grunt, Grunt, Grunt, Grunt, Runner, Runner, Runner, Runner},
+	{Grunt, Grunt, Grunt, Grunt, Grunt, Grunt, Grunt, Grunt, Runner, Runner, Runner, Runner},
 }
 
 // Waves returns the number of waves in a game.

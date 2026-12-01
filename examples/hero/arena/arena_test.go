@@ -388,7 +388,7 @@ func TestNewRejectsBadLevels(t *testing.T) {
 
 // goldenTrace is the trace of the script above. The same value on every target is the
 // replay guarantee: a change to a rule or to the arithmetic must change it on purpose.
-const goldenTrace uint64 = 0x4b8b09cbd348e8e5
+const goldenTrace uint64 = 0x72a1179aa33ae147
 
 func TestTraceMatchesTheRecordedValueOnEveryTarget(t *testing.T) {
 	if got := run(t, -1); got != goldenTrace {

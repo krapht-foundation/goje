@@ -69,7 +69,7 @@ func play(tb testing.TB, factory engine.SceneFactory, inputs []engine.Input) {
 // goldenHash is the scene's state hash after the script above. The same value on every
 // target is the replay guarantee: a change to a rule, to the input mapping, or to the
 // arithmetic must change it on purpose.
-const goldenHash uint64 = 0x91e7ce93887f8119
+const goldenHash uint64 = 0xebbf40ea4140148c
 
 func TestRecordedRunReplaysOnEveryTarget(t *testing.T) {
 	w := newWorld(t)

@@ -47,4 +47,4 @@ The hero is the Goje tomato, and `hero.json` adds the swing and dash clips to it
 - In Chromium, real key presses and touches swing and dash, an idle hero loses, and Enter and a touch each restart.
 - Packaging twice gives identical, signed files whose checksums verify.
 
-The smokes do not cover winning in the browser, losing focus, or real audio output. The numbers that set the difficulty are first guesses that nobody has playtested.
+The smokes do not cover winning in the browser, losing focus, or real audio output. The difficulty was tuned with scripted players, not people, so the numbers in `arena.go` are the first thing to adjust after a real playtest; [RFC 0021](../rfcs/0021-m20-action-hero.md#results) records the curve they produce.
