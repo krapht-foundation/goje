@@ -127,13 +127,15 @@ func TestNewGameBuildsOnEveryTarget(t *testing.T) {
 	if err := newGame([]string{"-replace", root, "game"}, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
-	// Tidy needs the module cache and no network: this checkout's dependencies are already there.
+	// Tidy needs the module cache and no network. A fresh runner's cache holds only what the build
+	// needs, and tidy also looks at the tests of dependencies, whose modules it does not have. -e
+	// keeps going past those, and the vet and build steps below prove that nothing the game needs is missing.
 	env := append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod", "GOPROXY=off")
 	for _, step := range []struct {
 		goos, goarch string
 		args         []string
 	}{
-		{"", "", []string{"mod", "tidy"}},
+		{"", "", []string{"mod", "tidy", "-e"}},
 		{"", "", []string{"vet", "./..."}},
 		{"js", "wasm", []string{"build", "-o", os.DevNull, "."}},
 	} {
