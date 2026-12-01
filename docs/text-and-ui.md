@@ -40,9 +40,48 @@ func (s *scene) Draw(canvas engine.Canvas) {
 
 - Each glyph is one `ImageTinted` call. The built-in font is white, so the color you pass is the color you see. Lower alpha makes text translucent.
 - The scale is a whole number, so pixels stay crisp. The built-in font is 6 × 8 logical pixels per character at scale 1 and 12 × 16 at scale 2.
-- `\n` starts a new line. There is no wrapping; break long text yourself.
+- `\n` starts a new line. `Draw` does not wrap; [wrap and align](#wrap-and-align-text) text with `DrawBlock`.
 - Text is UTF-8, one glyph per rune. Characters the font lacks, and invalid bytes, draw `?`.
 - `Draw` and `Measure` allocate nothing, so calling them every frame is free of garbage. Formatting numbers with `fmt` does allocate; keep your strings and rebuild them only when the value changes, or use `strconv.AppendInt` into a reused buffer.
+
+## Wrap and align text
+
+`Face.DrawBlock` fits text into a rectangle. It breaks lines after spaces and hyphens, breaks a word that is wider than the box between two glyphs, aligns each line, places the block between the top and the bottom, and draws only the lines that fit:
+
+```go
+lines, cut := s.face.DrawBlock(canvas, text, font.Block{
+	Rect:   image.Rect(20, 20, 220, 120),
+	Scale:  2,
+	Align:  font.AlignCenter,
+	VAlign: font.AlignMiddle,
+	Tint:   white,
+})
+if cut {
+	// Some text did not fit: shrink it, widen the box, or show a scroll cue.
+}
+```
+
+- `Face.Wrap(text, maxWidth, scale)` yields each line and its width for your own layout. `MeasureScaled` measures with a scale that is not a whole number.
+- Spaces that end a wrapped line are dropped, and spaces that start one are skipped. A newline always breaks. A glyph wider than the box stands alone on a line, so wrapping always makes progress.
+- Breaking happens at spaces and hyphens only. Text with no spaces, such as Chinese or Japanese, breaks between glyphs at the edge of the box. There is no hyphenation, kerning, shaping, or right-to-left text.
+- `Wrap`, `DrawBlock`, and `MeasureScaled` allocate nothing.
+
+## Size text freely
+
+`Face.DrawScaled` takes a scale that need not be a whole number, so text can be sized to fit a box or to grow and shrink. Each glyph is still a region of the bitmap sheet drawn with nearest-neighbor sampling, so a scale such as 1.5 gives glyph pixels of uneven widths. Whole numbers keep the pixels crisp. This is not outline text: Goje has no vector font renderer, and a game that needs smooth text at any size draws a larger sheet, which the [Font Editor](#edit-a-font-in-the-browser) can make.
+
+## Translate your game
+
+The `locale` package reads a [strings table](../specs/strings-v1.md) with every language of a game in one JSON file and finds a word by language and key. A word that a language lacks falls back to the language without its region, then to the default language, then to its key, so a gap shows up as a visible key and never as a crash:
+
+```go
+table, err := locale.Decode(file)
+title := table.Get("id", "menu.resume")              // "LANJUTKAN PERMAINAN"
+wave := table.Format("id", "hud.wave", "3", "5")     // "GELOMBANG 3/5", from "GELOMBANG {0}/{1}"
+missing := table.Missing("id")                        // Keys that English has and Indonesian lacks. Check it at load or in a test.
+```
+
+The built-in font covers ASCII only. A language that needs other glyphs needs a font sheet that has them, and a game can choose its face by language. A longer translation is the usual reason text wraps, so lay out for the longest language, not the English one. Hero's pause menu (Escape) is an example: its words are in `examples/hero/assets/strings.json`, and its menu wraps and grows with the language.
 
 ## Make your own font
 
@@ -110,7 +149,9 @@ if p := tick.Input.PrimaryPress; p.Valid && !s.hud.Contains(p.X, p.Y) && !s.menu
 }
 ```
 
-- Widget updates and drawing allocate nothing. There is no layout engine, scrolling, text entry, theme, or keyboard focus beyond the menu; lay widgets out with rectangles in your scene.
+- Set `Style.Wrap` to wrap a widget's text inside its padding and center it vertically, and `Style.TextSize` for a scale that is not a whole number. `Menu.Fit(face)` sets the menu's height to hold its tallest item, so rebuild it after the language changes.
+- `ui.Column` and `ui.Row` divide a rectangle into parts with `ui.Fixed(n)` and `ui.Flex(weight)` and a gap, for panels and menus whose children share the space.
+- Widget updates and drawing allocate nothing. There is no scrolling, text entry, theme, or keyboard focus beyond the menu.
 
 ## Cost
 

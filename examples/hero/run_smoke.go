@@ -26,6 +26,7 @@ const (
 	smokeLose
 	smokeLoseRestart
 	smokeFacing
+	smokeMenu
 	smokeTouch
 	smokeDone
 )
@@ -38,6 +39,7 @@ var smokeNames = [...]string{
 	"lose",
 	"restart after a loss",
 	"mirror to face either way",
+	"pause menu in two languages",
 	"touch attack and dash",
 	"done",
 }
@@ -71,6 +73,10 @@ func run(config platform.Config, factory engine.SceneFactory) error {
 			smoke.scan = false
 			smoke.looks = append(smoke.looks, countPupils(viewport, smoke.current))
 		}
+		if smoke.scanMenu {
+			smoke.scanMenu = false
+			smoke.menus = append(smoke.menus, lookAtMenu(viewport, smoke.current))
+		}
 		return nil
 	}
 	defer func() { desktop.FrameProbe, desktop.AudioNull = nil, false }()
@@ -84,7 +90,7 @@ func run(config platform.Config, factory engine.SceneFactory) error {
 		return fmt.Errorf("native Hero smoke ended at the %s checkpoint", smokeNames[smoke.stage])
 	}
 	slog.Info("Native Hero smoke passed: first frame, autopilot win, restart, idle loss, restart, " +
-		"a hero mirrored to face either way, and touch swing and dash, with every sound cue requested")
+		"a hero mirrored to face either way, a pause menu in two languages, and touch swing and dash, with every sound cue requested")
 	return nil
 }
 
@@ -108,10 +114,49 @@ type smokeScene struct {
 	facing int      // Ticks spent turning the hero.
 	scan   bool     // Whether the next frame's pixels around the hero are counted.
 	looks  []pupils // What each scan counted.
+
+	menuTicks int        // Ticks spent in the pause menu checkpoint.
+	scanMenu  bool       // Whether the next frame's pixels around the menu are counted.
+	menus     []menuLook // What each menu scan counted.
 }
 
 // pupils counts pupil pixels that touch an eye white on their left or on their right.
 type pupils struct{ afterWhite, beforeWhite int }
+
+// menuLook is what the framebuffer shows of the pause menu.
+type menuLook struct {
+	panel    bool // The menu's fill or highlight is at the middle of its left padding.
+	text     int  // Text pixels inside the panel, sampled every second pixel.
+	overflow int  // Text pixels in the strips just outside the panel's left and right edges.
+}
+
+// lookAtMenu reads the framebuffer around the pause menu. Its text is the only pure white on the
+// screen, since the dimmed game is darker than that.
+func lookAtMenu(viewport image.Rectangle, s *scene) menuLook {
+	b := s.menu.Bounds
+	pixel := func(x, y int) color.NRGBA {
+		return desktop.ProbePixel(viewport, image.Pt(width, height), image.Pt(x, y))
+	}
+	var look menuLook
+	mid := pixel(b.Min.X+menuStyle.BorderWidth+menuStyle.Padding/2, b.Min.Y+b.Dy()/2)
+	look.panel = mid == menuStyle.Fill || mid == menuStyle.Hot
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X - 12; x < b.Max.X+12; x++ {
+			if x >= b.Min.X && x < b.Max.X && (x%2 != 0 || y%2 != 0) {
+				continue // Inside the panel a sample is enough.
+			}
+			if pixel(x, y) != menuStyle.Text {
+				continue
+			}
+			if x >= b.Min.X && x < b.Max.X {
+				look.text++
+			} else {
+				look.overflow++
+			}
+		}
+	}
+	return look
+}
 
 // countPupils reads the framebuffer around the hero, whose pivot is at the bottom center of a
 // sprite 24 by 20 texels wide.
@@ -204,6 +249,16 @@ func (s *smokeScene) input() engine.Input {
 		case s.facing >= 30 && s.facing < 38:
 			return engine.Input{Held: engine.KeyA}
 		}
+	case smokeMenu:
+		// Open the menu, look, choose the language item, look, and close it.
+		switch s.menuTicks {
+		case 1, 21:
+			return engine.Input{Pressed: engine.KeyEscape}
+		case 10:
+			return engine.Input{Pressed: engine.KeyArrowDown}
+		case 11:
+			return engine.Input{Pressed: engine.KeyEnter}
+		}
 	case smokeTouch:
 		// A finger lands on the attack button; once the swing ends, another lands on the dash.
 		button := layout.Attack
@@ -219,6 +274,36 @@ func (s *smokeScene) input() engine.Input {
 		}
 	}
 	return engine.Input{}
+}
+
+// checkMenu judges the two looks at the pause menu, in English and then in Indonesian.
+func (s *smokeScene) checkMenu() error {
+	if len(s.menus) != 2 {
+		return fmt.Errorf("looked at the menu %d times, want 2", len(s.menus))
+	}
+	en, id := s.menus[0], s.menus[1]
+	for name, look := range map[string]menuLook{"English": en, "Indonesian": id} {
+		if !look.panel || look.text < 50 || look.overflow != 0 {
+			return fmt.Errorf(
+				"the %s menu shows %+v, want a panel with text and none outside it",
+				name,
+				look,
+			)
+		}
+	}
+	if en.text == id.text {
+		return fmt.Errorf("the menu text did not change with the language: %+v and %+v", en, id)
+	}
+	if s.current.paused || s.current.w.lang != "id" {
+		return fmt.Errorf(
+			"the menu is paused %v in %q, want closed in id",
+			s.current.paused,
+			s.current.w.lang,
+		)
+	}
+	s.current.w.lang = s.current.w.text.Default()
+	s.stage = smokeTouch
+	return nil
 }
 
 // check moves to the next checkpoint when the last step proved the current one.
@@ -273,7 +358,13 @@ func (s *smokeScene) check() error {
 			if l := s.looks[1]; l.beforeWhite < 5 || l.afterWhite != 0 {
 				return fmt.Errorf("a hero facing left is not mirrored: %+v", l)
 			}
-			s.stage = smokeTouch
+			s.stage = smokeMenu
+		}
+	case smokeMenu:
+		s.menuTicks++
+		s.scanMenu = s.menuTicks == 6 || s.menuTicks == 16
+		if s.menuTicks == 25 {
+			return s.checkMenu()
 		}
 	case smokeTouch:
 		if g.Hero().Swinging() {

@@ -26,9 +26,11 @@ import (
 	"github.com/krapht-foundation/goje/examples/hero/control"
 	"github.com/krapht-foundation/goje/font"
 	"github.com/krapht-foundation/goje/level"
+	"github.com/krapht-foundation/goje/locale"
 	"github.com/krapht-foundation/goje/platform"
 	"github.com/krapht-foundation/goje/project"
 	"github.com/krapht-foundation/goje/sprite"
+	"github.com/krapht-foundation/goje/ui"
 )
 
 //go:embed assets
@@ -118,6 +120,10 @@ type world struct {
 	// minX, maxX, minY, maxY bound the arena in unzoomed projected pixels, walls included.
 	minX, maxX, minY, maxY float64
 	meta                   replay.Meta
+	// text holds the words of the game in every language, and lang is the one in use. Both outlive
+	// a restart, so a player's choice of language stays.
+	text *locale.Table
+	lang string
 }
 
 // wall is a blocked cell and the faces of its block that a viewer can see.
@@ -141,6 +147,10 @@ func load(root fs.FS) (*world, platform.Config, error) {
 	if err != nil {
 		return nil, platform.Config{}, err
 	}
+	text, err := loadText(root)
+	if err != nil {
+		return nil, platform.Config{}, err
+	}
 	cues, err := loadCues(root)
 	if err != nil {
 		return nil, platform.Config{}, err
@@ -158,6 +168,7 @@ func load(root fs.FS) (*world, platform.Config, error) {
 		face:   face.InAtlas(at[3]),
 		enemy:  map[string]sprite.Clip{},
 		meta:   replay.Meta{Game: "hero", Content: replay.ContentHash(levelJSON)},
+		text:   text, lang: text.Default(),
 	}
 	for name, dst := range map[string]*sprite.Clip{
 		"idle": &w.idle, "move": &w.move, "swing": &w.swingClip, "dash": &w.dash,
@@ -183,6 +194,24 @@ func load(root fs.FS) (*world, platform.Config, error) {
 		Width: width, Height: height, Image: atlas, Sounds: cues,
 	}
 	return w, config, nil
+}
+
+// loadText reads the strings of every language and checks that each has every word.
+func loadText(root fs.FS) (*locale.Table, error) {
+	file, err := root.Open("strings.json")
+	if err != nil {
+		return nil, fmt.Errorf("open the strings: %w", err)
+	}
+	table, decodeErr := locale.Decode(file)
+	if err := errors.Join(decodeErr, file.Close()); err != nil {
+		return nil, fmt.Errorf("strings: %w", err)
+	}
+	for _, tag := range table.Locales() {
+		if missing := table.Missing(tag); len(missing) > 0 {
+			return nil, fmt.Errorf("the %s strings lack %v", tag, missing)
+		}
+	}
+	return table, nil
 }
 
 // swingOf reads the rules' swing off the swing clip: the ticks in which its "hit" hitbox shows, and
@@ -287,6 +316,8 @@ type scene struct {
 	items      []engine.WorldItem
 	shown      []engine.WorldItem // The items near the screen, which Draw reuses.
 	fx         fx
+	paused     bool
+	menu       ui.Menu
 	// What the scene drew from before the last update, so that Draw can move between the two
 	// updates by the host's Alpha. An enemy that spawned this tick has no entry and is not moved.
 	prev    map[uint64]gmath.Vec2
@@ -322,6 +353,15 @@ func (*scene) Exit() {}
 
 func (s *scene) Update(tick engine.Tick) (engine.Transition, error) {
 	in := tick.Input
+	// Escape opens the pause menu while the game is on, and closes it again. A paused game does
+	// not step, so a menu left open costs the player nothing.
+	if in.Pressed.Has(engine.KeyEscape) && s.game.Phase() == arena.Fighting && !s.paused {
+		s.openMenu()
+		return engine.Transition{}, nil
+	}
+	if s.paused {
+		return s.updateMenu(in), nil
+	}
 	cmd := s.controls.Command(in)
 	ended := s.game.Phase() != arena.Fighting
 	confirm := cmd.Attack || cmd.Dash || in.Pressed.Has(engine.KeyEnter) || in.PrimaryPress.Valid

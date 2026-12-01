@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "default": "en",
+  "locales": {
+    "en": {
+      "lang.name": "ENGLISH",
+      "hud.wave": "WAVE {0}/{1}",
+      "hud.ready": "GET READY",
+      "btn.hit": "HIT",
+      "btn.dash": "DASH",
+      "banner.won": "ALL CLEAR!",
+      "banner.lost": "DEFEATED",
+      "banner.hint": "R OR TAP TO PLAY AGAIN",
+      "menu.resume": "RESUME",
+      "menu.language": "LANGUAGE: {0}",
+      "menu.restart": "RESTART"
+    },
+    "id": {
+      "lang.name": "BAHASA INDONESIA",
+      "hud.wave": "GELOMBANG {0}/{1}",
+      "hud.ready": "BERSIAPLAH",
+      "btn.hit": "SERANG",
+      "btn.dash": "MELUNCUR",
+      "banner.won": "SEMUA BERSIH!",
+      "banner.lost": "KALAH",
+      "banner.hint": "TEKAN R ATAU SENTUH UNTUK MAIN LAGI",
+      "menu.resume": "LANJUTKAN PERMAINAN",
+      "menu.language": "BAHASA: {0}",
+      "menu.restart": "ULANGI DARI AWAL"
+    }
+  }
+}

@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"io/fs"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -287,5 +288,92 @@ func TestFootfallsRaiseDust(t *testing.T) {
 	}
 	if seen == 0 {
 		t.Error("walking for 1.5 seconds raised no dust")
+	}
+}
+
+// words records the tinted glyphs of one color, which is how the pause menu's text is found.
+type words struct {
+	canvas
+	glyphs [][4]float32
+}
+
+func (w *words) ImageTinted(_ image.Rectangle, x, y, gw, gh float32, tint color.NRGBA) {
+	if tint == menuStyle.Text {
+		w.glyphs = append(w.glyphs, [4]float32{x, y, gw, gh})
+	}
+}
+
+func TestPauseMenuStopsTheGameAndSwitchesLanguage(t *testing.T) {
+	s := enter(t)
+	for range 30 {
+		update(t, s, engine.Input{})
+	}
+	press := func(k engine.Keys) { update(t, s, engine.Input{Pressed: k}) }
+	press(engine.KeyEscape)
+	if !s.paused {
+		t.Fatal("Escape did not pause")
+	}
+	before, ticks := s.StateHash(), s.game.Ticks()
+	for range 20 {
+		update(t, s, engine.Input{Held: engine.KeyD})
+	}
+	if s.StateHash() != before || s.game.Ticks() != ticks {
+		t.Fatal("the game moved while paused")
+	}
+	menuText := func() [][4]float32 {
+		w := &words{}
+		s.Draw(w)
+		return w.glyphs
+	}
+	englishGlyphs := menuText()
+	press(engine.KeyArrowDown)
+	press(engine.KeyEnter) // The language item.
+	if s.w.lang != "id" {
+		t.Fatalf("language = %q after choosing it, want id", s.w.lang)
+	}
+	indonesian := menuText()
+	if len(indonesian) == len(englishGlyphs) {
+		t.Error("the menu text did not change with the language")
+	}
+	// The longest Indonesian item wraps instead of running off the panel.
+	b := s.menu.Bounds
+	for _, g := range indonesian {
+		if g[0] < float32(b.Min.X) || g[0]+g[2] > float32(b.Max.X) || g[1] < float32(b.Min.Y) ||
+			g[1]+g[3] > float32(b.Max.Y) {
+			t.Fatalf("glyph %v is outside the menu %v", g, b)
+		}
+	}
+	if rows := s.menu.Bounds.Dy() / len(s.menu.Items); rows <= 2*8*2+8 {
+		t.Errorf("rows are %d pixels, so the long strings did not make them taller", rows)
+	}
+	press(engine.KeyEscape)
+	if s.paused {
+		t.Fatal("Escape did not close the menu")
+	}
+	update(t, s, engine.Input{})
+	if s.game.Ticks() != ticks+1 {
+		t.Errorf("the game did not resume: tick %d, want %d", s.game.Ticks(), ticks+1)
+	}
+	s.w.lang = s.w.text.Default() // The world is shared with the other tests' scenes.
+}
+
+func TestPauseMenuRestartsAndEveryLanguageHasEveryWord(t *testing.T) {
+	s := enter(t)
+	update(t, s, engine.Input{Pressed: engine.KeyEscape})
+	update(t, s, engine.Input{Pressed: engine.KeyArrowUp}) // Wraps to the last item.
+	if tr := update(
+		t,
+		s,
+		engine.Input{Pressed: engine.KeyEnter},
+	); !reflect.DeepEqual(
+		tr,
+		engine.Restart(),
+	) {
+		t.Errorf("the restart item gave %+v, want a restart", tr)
+	}
+	for _, tag := range s.w.text.Locales() {
+		if missing := s.w.text.Missing(tag); len(missing) != 0 {
+			t.Errorf("%s lacks %v", tag, missing)
+		}
 	}
 }

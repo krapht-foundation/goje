@@ -84,30 +84,7 @@ func (f Face) Monospaced() bool {
 // glyph if the face has one and otherwise advance by one cell width without
 // drawing. Draw allocates nothing.
 func (f Face) Draw(canvas engine.Canvas, text string, x, y float32, scale int, tint color.NRGBA) {
-	scale = max(scale, 1)
-	width, height := float32(f.cell.X*scale), float32(f.cell.Y*scale)
-	penX := x
-	for i := 0; i < len(text); {
-		r, size := utf8.DecodeRuneInString(text[i:])
-		i += size
-		if r == '\n' {
-			penX, y = x, y+height
-			continue
-		}
-		glyph := f.glyph(r, size)
-		if glyph >= 0 {
-			corner := f.origin.Add(image.Pt(glyph%f.columns*f.cell.X, glyph/f.columns*f.cell.Y))
-			canvas.ImageTinted(
-				image.Rectangle{Min: corner, Max: corner.Add(f.cell)},
-				penX,
-				y,
-				width,
-				height,
-				tint,
-			)
-		}
-		penX += float32(f.advance(glyph) * scale)
-	}
+	f.DrawScaled(canvas, text, x, y, float32(max(scale, 1)), tint)
 }
 
 // Measure returns the size Draw covers: the widest line's total advance and

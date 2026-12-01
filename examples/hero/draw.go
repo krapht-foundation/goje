@@ -3,7 +3,6 @@ package main
 import (
 	"image/color"
 	"math"
-	"strconv"
 
 	"github.com/krapht-foundation/goje/engine"
 	"github.com/krapht-foundation/goje/engine/gmath"
@@ -32,6 +31,9 @@ var (
 func (s *scene) Draw(canvas engine.Canvas) {
 	canvas.Clear(background)
 	alpha := canvas.Alpha()
+	if s.paused {
+		alpha = 1 // Nothing moves while paused, so there is nothing to draw between.
+	}
 	s.view = s.prevCam.Lerp(gmath.Vec2{X: s.camX, Y: s.camY}, alpha).
 		Add(s.fx.shake.Offset(shakePixels))
 	s.drawGround(canvas)
@@ -57,6 +59,9 @@ func (s *scene) Draw(canvas engine.Canvas) {
 	s.fx.particles.Draw(canvas, s.camera())
 	s.drawHUD(canvas)
 	s.fx.flash.Draw(canvas, s.camera())
+	if s.paused {
+		s.drawMenu(canvas)
+	}
 }
 
 // camera is the view of the frame being drawn.
@@ -237,16 +242,12 @@ func (s *scene) drawHUD(canvas engine.Canvas) {
 	}
 	canvas.Rect(10, 26, fill, 5, tint)
 
-	wave := s.game.Wave()
-	label := "WAVE " + strconv.Itoa(wave) + "/" + strconv.Itoa(arena.Waves())
-	if wave == 0 {
-		label = "GET READY"
-	}
+	label := s.waveLabel()
 	tw, _ := s.w.face.Measure(label, 1)
 	s.w.face.Draw(canvas, label, float32(width-10-tw), 10, 1, text)
 
-	s.drawButton(canvas, layout.Attack, "HIT")
-	s.drawButton(canvas, layout.Dash, "DASH")
+	s.drawButton(canvas, layout.Attack, s.tr("btn.hit"))
+	s.drawButton(canvas, layout.Dash, s.tr("btn.dash"))
 	if s.game.Phase() != arena.Fighting {
 		s.drawBanner(canvas)
 	}
@@ -259,15 +260,15 @@ func (s *scene) drawButton(canvas engine.Canvas, r control.Rect, label string) {
 }
 
 func (s *scene) drawBanner(canvas engine.Canvas) {
-	title, tint := "ALL CLEAR!", ready
+	title, tint := s.tr("banner.won"), ready
 	if s.game.Phase() == arena.Lost {
-		title, tint = "DEFEATED", heart
+		title, tint = s.tr("banner.lost"), heart
 	}
 	top := float32(height/2 - 34)
 	canvas.Rect(0, top, width, 68, band)
 	tw, th := s.w.face.Measure(title, 3)
 	s.w.face.Draw(canvas, title, float32((width-tw)/2), top+10, 3, tint)
-	hint := "R OR TAP TO PLAY AGAIN"
+	hint := s.tr("banner.hint")
 	hw, _ := s.w.face.Measure(hint, 1)
 	s.w.face.Draw(canvas, hint, float32((width-hw)/2), top+10+float32(th)+10, 1, text)
 }

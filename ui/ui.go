@@ -26,6 +26,13 @@ type Style struct {
 	BorderWidth int
 	// TextScale is the integer font scale; values below 1 draw at scale 1.
 	TextScale int
+	// TextSize, when positive, replaces TextScale with a scale that need not be a whole number, so
+	// that text can be sized to fit a box. See font.Face.DrawScaled for what that does to pixels.
+	TextSize float32
+	// Wrap breaks text that is wider than its widget into lines, at the widget's width less its
+	// padding. Without it a long string runs past the edge. A widget that wraps centers or aligns
+	// every line, and draws only the lines that fit its height.
+	Wrap bool
 	// Padding is the gap between the left edge and left-aligned label text.
 	Padding int
 }
@@ -81,6 +88,10 @@ func drawText(
 	centered bool,
 	style *Style,
 ) {
+	if style.Wrap || style.TextSize > 0 {
+		drawScaledText(canvas, face, r, text, centered, style)
+		return
+	}
 	width, height := face.Measure(text, style.TextScale)
 	x := r.Min.X + style.Padding
 	if centered {
@@ -94,6 +105,46 @@ func drawText(
 		style.TextScale,
 		style.Text,
 	)
+}
+
+// textScale is the font scale a style asks for.
+func textScale(style *Style) float32 {
+	if style.TextSize > 0 {
+		return style.TextSize
+	}
+	return float32(max(style.TextScale, 1))
+}
+
+// drawScaledText is drawText for a style that wraps or sizes its text freely. Wrapped lines sit
+// inside the padding, and the block is centered vertically.
+func drawScaledText(
+	canvas engine.Canvas,
+	face font.Face,
+	r image.Rectangle,
+	text string,
+	centered bool,
+	style *Style,
+) {
+	scale := textScale(style)
+	align := font.AlignLeft
+	if centered {
+		align = font.AlignCenter
+	}
+	if !style.Wrap {
+		w, h := face.MeasureScaled(text, scale)
+		x := float32(r.Min.X + style.Padding)
+		if centered {
+			x = float32(r.Min.X) + (float32(r.Dx())-w)/2
+		}
+		face.DrawScaled(canvas, text, x, float32(r.Min.Y)+(float32(r.Dy())-h)/2, scale, style.Text)
+		return
+	}
+	box := r
+	box.Min.X += style.Padding
+	box.Max.X -= style.Padding
+	face.DrawBlock(canvas, text, font.Block{
+		Rect: box, Scale: scale, Align: align, VAlign: font.AlignMiddle, Tint: style.Text,
+	})
 }
 
 // Panel is a filled, bordered rectangle behind other widgets.
@@ -277,6 +328,27 @@ func (m *Menu) item(x, y float64) int {
 }
 
 func (m *Menu) rowHeight() int { return max(m.Bounds.Dy()/len(m.Items), 1) }
+
+// Fit sets the menu's height so that every row holds the tallest of its items, wrapped at the
+// menu's width when the style wraps, with Padding above and below. Call it after the items or
+// their language change, with the face that will draw them. The top edge stays where it is.
+func (m *Menu) Fit(face font.Face) {
+	scale := textScale(&m.Style)
+	width := float32(m.Bounds.Dx() - 2*m.Style.Padding)
+	if !m.Style.Wrap {
+		width = 0
+	}
+	lines := 1
+	for _, text := range m.Items {
+		n := 0
+		for range face.Wrap(text, width, scale) {
+			n++
+		}
+		lines = max(lines, n)
+	}
+	row := int(math.Ceil(float64(float32(lines*face.LineHeight())*scale))) + 2*m.Style.Padding
+	m.Bounds.Max.Y = m.Bounds.Min.Y + row*max(len(m.Items), 1)
+}
 
 // Draw paints the menu box and each item as a row with centered text, the
 // selected one with the Hot color.

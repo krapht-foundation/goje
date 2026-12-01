@@ -44,7 +44,7 @@ Run `go run ./cmd/fontcheck SHEET.png FONT.json` from the repository root to val
 - The text is UTF-8, and each rune is one glyph. After each glyph, the pen moves right by the glyph's advance times `scale`.
 - `\n` (U+000A) starts a new line: the pen returns to `x` and moves down by `cellHeight × scale`. No other control character is special; each is a glyph or a missing glyph.
 - A missing glyph is a rune outside the font's range or an invalid UTF-8 byte; each invalid byte is one missing glyph. A missing glyph draws the font's `?` glyph and uses its advance when the font contains U+003F. Otherwise it draws nothing and advances by `cellWidth × scale`.
-- Draw has no wrapping, kerning, shaping, combining, or bidirectional text. It allocates nothing.
+- Draw has no wrapping, kerning, shaping, combining, or bidirectional text. It allocates nothing. `DrawScaled`, `Wrap`, and `DrawBlock` add a scale that need not be a whole number, wrapping at spaces and hyphens, and alignment on the same glyph rules; see the [text guide](../docs/text-and-ui.md#wrap-and-align-text).
 
 `Face.Measure(text, scale)` returns the size that Draw covers with the same rules: the width is the largest sum of advances on any line, and the height is the number of lines times `cellHeight`, both times `scale`. Empty text is one empty line. The width includes the full advance of each line's last glyph. `Face.LineHeight` returns `cellHeight`, and `Face.Baseline` returns `baseline`.
 

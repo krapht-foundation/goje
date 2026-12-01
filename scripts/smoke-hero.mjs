@@ -22,6 +22,8 @@ const heart = [224, 72, 72, 255], emptyHeart = [52, 62, 80, 255];
 const ready = [248, 190, 66, 255];
 /** The tomato's eye white and pupil. Its art looks to the right, with each pupil right of its white. */
 const eyeWhite = [244, 241, 235, 255], pupil = [36, 38, 46, 255];
+/** The pause menu's border and text. Its text is the only pure white once the game is dimmed. */
+const menuBorder = [196, 206, 228, 255], menuText = [255, 255, 255, 255];
 /** The touch buttons, as logical rectangles: [x, y, width, height]. */
 const attackButton = [394, 178, 76, 76], dashButton = [322, 202, 60, 52];
 /** The game ignores restart buttons this long after an ending, in milliseconds (30 ticks). */
@@ -292,6 +294,55 @@ async function play(page) {
   assert.ok(faceLeft.left > 5 && faceLeft.right === 0, `a hero facing left is not mirrored: ${JSON.stringify(faceLeft)}`);
   await restart();
 
+  // The pause menu, in two languages: a panel with text, and no text outside the panel, where a long
+  // translation would spill if it did not wrap.
+  /**
+   * Find the menu panel by its border color, and count text pixels inside it and just outside.
+   * @returns {Promise<{ panel: boolean, text: number, overflow: number }>} What the frame shows.
+   */
+  async function menuLook() {
+    const shot = await shoot();
+    let left = width, right = -1, top = height, bottom = -1;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (!shot.is(x, y, menuBorder)) continue;
+        left = Math.min(left, x); right = Math.max(right, x);
+        top = Math.min(top, y); bottom = Math.max(bottom, y);
+      }
+    }
+    if (right < 0) return { panel: false, text: 0, overflow: 0 };
+    let text = 0, overflow = 0;
+    for (let y = top; y <= bottom; y++) {
+      for (let x = Math.max(left - 12, 0); x <= Math.min(right + 12, width - 1); x++) {
+        if (!shot.is(x, y, menuText)) continue;
+        if (x >= left && x <= right) text++; else overflow++;
+      }
+    }
+    return { panel: true, text, overflow };
+  }
+  await page.keyboard.press("Escape");
+  await wait(100);
+  const english = await menuLook();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await wait(100);
+  const indonesian = await menuLook();
+  for (const [name, look] of [["English", english], ["Indonesian", indonesian]]) {
+    assert.ok(look.panel && look.text > 100 && look.overflow === 0,
+      `the ${name} menu shows ${JSON.stringify(look)}, want a panel with text and none outside it`);
+  }
+  assert.notEqual(english.text, indonesian.text, "the menu text did not change with the language");
+  await page.keyboard.press("Escape");
+  await frame("the game back after closing the menu", fresh);
+  await page.keyboard.press("Escape");
+  await wait(100);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter"); // Back to English for the rest of the run.
+  await wait(100);
+  await page.keyboard.press("Escape");
+  await frame("the game back after the second close", fresh);
+  await restart();
+
   await page.keyboard.down("d");
   await standing(false, 2_000);
   await canvas.evaluate(el => el.blur());
@@ -316,7 +367,7 @@ async function play(page) {
   await tap(attackButton);
   await frame("a fresh game after a touch", fresh);
   console.log("Hero web smoke passed: first frame, clean text, Space and touch swings, Shift and touch dashes, " +
-    "a sound for each swing, dash, and loss, a hero mirrored to face either way, held keys released on focus loss, a loss, Enter restart, and " +
+    "a sound for each swing, dash, and loss, a hero mirrored to face either way, a pause menu in two languages with no text outside its panel, held keys released on focus loss, a loss, Enter restart, and " +
     "touch restart");
 }
 
