@@ -1,0 +1,237 @@
+package main
+
+import (
+	"errors"
+	"image"
+	"image/color"
+	"io/fs"
+	"slices"
+	"testing"
+
+	"github.com/krapht-foundation/goje/engine"
+	"github.com/krapht-foundation/goje/engine/replay"
+	"github.com/krapht-foundation/goje/examples/hero/arena"
+)
+
+func newWorld(tb testing.TB) *world {
+	tb.Helper()
+	root, err := fs.Sub(files, "assets")
+	if err != nil {
+		tb.Fatal(err)
+	}
+	w, config, err := load(root)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	if len(config.Sounds) != cueCount || config.Image == nil {
+		tb.Fatalf("config has %d sounds and image %v, want %d cues and an atlas",
+			len(config.Sounds), config.Image, cueCount)
+	}
+	return w
+}
+
+// script is a deterministic input history: the hero circles the arena, swings, and dashes.
+func script(ticks int) []engine.Input {
+	dirs := [...]engine.Keys{
+		engine.KeyD, engine.KeyD | engine.KeyS, engine.KeyS, engine.KeyS | engine.KeyA,
+		engine.KeyA, engine.KeyA | engine.KeyW, engine.KeyW, engine.KeyW | engine.KeyD,
+	}
+	inputs := make([]engine.Input, ticks)
+	for i := range inputs {
+		in := &inputs[i]
+		in.Held = dirs[i/25%len(dirs)]
+		if i%20 == 0 {
+			in.Pressed |= engine.KeySpace
+		}
+		if i%75 == 0 {
+			in.Pressed |= engine.KeyShift
+		}
+	}
+	return inputs
+}
+
+func play(tb testing.TB, factory engine.SceneFactory, inputs []engine.Input) {
+	tb.Helper()
+	runtime, err := engine.Start(factory)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	for _, in := range inputs {
+		if err := runtime.Step(in); err != nil {
+			tb.Fatal(err)
+		}
+	}
+	if err := runtime.Stop(); err != nil {
+		tb.Fatal(err)
+	}
+}
+
+// goldenHash is the scene's state hash after the script above. The same value on every
+// target is the replay guarantee: a change to a rule, to the input mapping, or to the
+// arithmetic must change it on purpose.
+const goldenHash uint64 = 0x91e7ce93887f8119
+
+func TestRecordedRunReplaysOnEveryTarget(t *testing.T) {
+	w := newWorld(t)
+	inputs := script(900)
+	var last *scene
+	factory := func() engine.Scene {
+		last = w.newScene().(*scene)
+		return last
+	}
+	recorder, err := replay.NewRecorder(w.meta, nil, len(inputs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	play(t, replay.Record(factory, recorder), inputs)
+	if got := last.StateHash(); got != goldenHash {
+		t.Errorf("state hash %#x, want %#x", got, goldenHash)
+	}
+	if last.game.Wave() == 0 || len(last.game.Enemies()) == 0 {
+		t.Fatal("the script never reached a wave, so it does not exercise the game")
+	}
+	data, err := replay.Encode(recorder.Finish())
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := replay.Decode(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := replay.Verify(factory, decoded, w.meta); err != nil {
+		t.Fatalf("the recorded run does not replay: %v", err)
+	}
+	// One changed input is caught at a checkpoint after the tick where the history differs.
+	tampered := *decoded
+	tampered.Runs = slices.Clone(decoded.Runs)
+	tick := 0
+	for i, run := range tampered.Runs {
+		if tick >= 300 && run.Input.Held != 0 {
+			tampered.Runs[i].Input.Held = 0
+			break
+		}
+		tick += run.Ticks
+	}
+	var divergence *replay.DivergenceError
+	if err := replay.Verify(factory, &tampered, w.meta); !errors.As(err, &divergence) {
+		t.Fatalf("a changed input gave %v, want a divergence", err)
+	}
+}
+
+// canvas counts what a scene draws.
+type canvas struct{ rects, lines, images int }
+
+func (*canvas) Clear(color.NRGBA)                           {}
+func (c *canvas) Rect(_, _, _, _ float32, _ color.NRGBA)    { c.rects++ }
+func (c *canvas) Line(_, _, _, _, _ float32, _ color.NRGBA) { c.lines++ }
+func (c *canvas) Image(image.Rectangle, float32, float32, float32, float32) {
+	c.images++
+}
+
+func (c *canvas) ImageTinted(image.Rectangle, float32, float32, float32, float32, color.NRGBA) {
+	c.images++
+}
+
+func enter(tb testing.TB) *scene {
+	tb.Helper()
+	s := newWorld(tb).newScene().(*scene)
+	if err := s.Enter(); err != nil {
+		tb.Fatal(err)
+	}
+	return s
+}
+
+func update(tb testing.TB, s *scene, in engine.Input) engine.Transition {
+	tb.Helper()
+	tr, err := s.Update(engine.Tick{Input: in})
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return tr
+}
+
+func TestDrawingNeverChangesTheGame(t *testing.T) {
+	s := enter(t)
+	for i, in := range script(600) {
+		update(t, s, in)
+		if i%100 != 0 {
+			continue
+		}
+		before := s.StateHash()
+		var c canvas
+		s.Draw(&c)
+		if s.StateHash() != before {
+			t.Fatalf("tick %d: Draw changed the state hash", i)
+		}
+		if c.images == 0 || c.rects == 0 {
+			t.Fatalf("tick %d: drew %d images and %d rects", i, c.images, c.rects)
+		}
+	}
+}
+
+func TestCameraKeepsTheArenaOnTheScreen(t *testing.T) {
+	s := enter(t)
+	for _, in := range script(900) {
+		update(t, s, in)
+		const halfW, halfH = width / zoom / 2, height / zoom / 2
+		if s.camX < s.w.minX+halfW || s.camX > s.w.maxX-halfW ||
+			s.camY < s.w.minY+halfH || s.camY > s.w.maxY-halfH {
+			t.Fatalf("camera at (%.1f, %.1f) shows beyond the arena", s.camX, s.camY)
+		}
+	}
+}
+
+func TestFinishedGameRestartsOnlyAfterTheDelay(t *testing.T) {
+	w := newWorld(t)
+	made, current := 0, (*scene)(nil)
+	runtime, err := engine.Start(func() engine.Scene {
+		made++
+		current = w.newScene().(*scene)
+		return current
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := func(in engine.Input) {
+		t.Helper()
+		if err := runtime.Step(in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; current.game.Phase() == arena.Fighting; i++ {
+		if i == 20000 {
+			t.Fatal("a hero that never moves was never defeated")
+		}
+		step(engine.Input{})
+	}
+	press := engine.Input{Pressed: engine.KeySpace}
+	step(press)
+	if made != 1 {
+		t.Fatal("a press on the tick the game ended restarted it")
+	}
+	for range restartDelay {
+		step(engine.Input{})
+	}
+	step(press)
+	if made != 2 || current.game.Phase() != arena.Fighting {
+		t.Fatalf("a press after the delay left %d scenes made and phase %d, want a new game",
+			made, current.game.Phase())
+	}
+	step(engine.Input{Pressed: engine.KeyR})
+	if made != 3 {
+		t.Fatal("R did not restart a game in progress")
+	}
+}
+
+func TestItemsAreSortedBackToFront(t *testing.T) {
+	s := enter(t)
+	for _, in := range script(300) {
+		update(t, s, in)
+		for i := 1; i < len(s.items); i++ {
+			a, b := s.items[i-1], s.items[i]
+			if a.GroundX+a.GroundY > b.GroundX+b.GroundY {
+				t.Fatalf("item %d is drawn after item %d but is farther back", a.ID, b.ID)
+			}
+		}
+	}
+}

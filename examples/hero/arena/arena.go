@@ -28,20 +28,24 @@ const (
 
 	// HeroHP is the hero's health at the start.
 	HeroHP = 5
+	// SwingTicks is how long a swing commits the hero.
+	SwingTicks = 18
+	// SwingFrom and SwingTo bound the swing's hit window: the hitbox is live from tick
+	// SwingFrom of the swing until before tick SwingTo.
+	SwingFrom = 4
+	SwingTo   = 10
+	// DashCooldown is the ticks from the start of one dash until the next may start.
+	DashCooldown = 60
 	// MaxEnemies is the most enemies alive at once. A wave waits for room.
 	MaxEnemies = 32
 
 	// Distances are in 1/256 tile per tick and durations in ticks.
 	heroSpeed    fixed.Num = 24
-	swingTicks             = 18  // A swing commits the hero for this long.
-	swingFrom              = 4   // The hitbox is live from this tick of the swing...
-	swingTo                = 10  // ...until before this one.
 	swingSlow              = 2   // The hero walks at 1/swingSlow of its speed while swinging.
 	reach        fixed.Num = 160 // Distance from the hero's center to the hitbox's center.
 	hitHalf      fixed.Num = 96  // Half the hitbox side.
 	dashTicks              = 8
 	dashSpeed    fixed.Num = 44
-	dashCooldown           = 60
 	hurtTicks              = 45 // The hero ignores damage this long after being hurt.
 	touch        fixed.Num = 16 // How close an enemy must be to the hero to hurt it.
 	knockStun              = 8  // A struck enemy is pushed, not steered, this long.
@@ -141,8 +145,20 @@ type Hero struct {
 	hurt              int // Ticks left of damage immunity.
 }
 
+// SwingElapsed returns how many ticks of the swing have passed, or -1 when the hero is
+// not swinging.
+func (h *Hero) SwingElapsed() int {
+	if h.swing == 0 {
+		return -1
+	}
+	return SwingTicks - h.swing
+}
+
 // Swinging reports whether a swing is in progress.
 func (h *Hero) Swinging() bool { return h.swing > 0 }
+
+// Cooling returns the ticks left until the next dash may start, from DashCooldown down to 0.
+func (h *Hero) Cooling() int { return h.cooling }
 
 // Dashing reports whether a dash is in progress.
 func (h *Hero) Dashing() bool { return h.dashLeft > 0 }
@@ -337,10 +353,10 @@ func (a *Arena) command(cmd Command) {
 	}
 	switch {
 	case cmd.Dash && h.cooling == 0 && !h.Swinging() && !h.Dashing():
-		h.dashDir, h.dashLeft, h.cooling = h.Facing, dashTicks, dashCooldown
+		h.dashDir, h.dashLeft, h.cooling = h.Facing, dashTicks, DashCooldown
 		a.events = append(a.events, Event{Kind: Dashed})
 	case cmd.Attack && !h.Swinging() && !h.Dashing():
-		h.swing, h.swingSeq = swingTicks, h.swingSeq+1
+		h.swing, h.swingSeq = SwingTicks, h.swingSeq+1
 		a.events = append(a.events, Event{Kind: Swung})
 	}
 }
@@ -379,8 +395,8 @@ func (a *Arena) moveBody(body *collide.Shape, step fixed.Vec2) error {
 // per swing, however many ticks the hitbox is live.
 func (a *Arena) strike() error {
 	h := &a.hero
-	elapsed := swingTicks - h.swing
-	if !h.Swinging() || elapsed < swingFrom || elapsed >= swingTo {
+	elapsed := SwingTicks - h.swing
+	if !h.Swinging() || elapsed < SwingFrom || elapsed >= SwingTo {
 		return nil
 	}
 	c := center(h.Body.Footprint).Add(h.Facing.WithLength(reach))
@@ -390,7 +406,7 @@ func (a *Arena) strike() error {
 	}
 	a.hits = a.bodies.Overlaps(a.hits[:0], box, h.Body.Vertical)
 	for _, id := range a.hits {
-		e := a.enemy(id)
+		e := a.Enemy(id)
 		if e == nil || !e.Alive || e.hitBy == h.swingSeq {
 			continue
 		}
@@ -407,8 +423,8 @@ func (a *Arena) strike() error {
 	return nil
 }
 
-// enemy returns the enemy with the given ID, or nil for the hero and unknown IDs.
-func (a *Arena) enemy(id uint64) *Enemy {
+// Enemy returns the enemy with the given ID, or nil for the hero and unknown IDs.
+func (a *Arena) Enemy(id uint64) *Enemy {
 	if id < enemyBase || id-enemyBase >= uint64(len(a.enemies)) {
 		return nil
 	}

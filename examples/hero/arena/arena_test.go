@@ -132,7 +132,7 @@ func TestSwingHitsEachEnemyOncePerSwing(t *testing.T) {
 	setHero(t, a, 3.0, 1.5, fixed.Vec2{X: one})
 	e := plant(t, a, Grunt, 3, 3.8125, 1.5)
 	struck := 0
-	for range swingTicks {
+	for range SwingTicks {
 		step(t, a, Command{Attack: a.Hero().swing == 0 && a.tick == 0}, 1)
 		struck += count(a, Struck)
 	}
@@ -140,7 +140,7 @@ func TestSwingHitsEachEnemyOncePerSwing(t *testing.T) {
 		t.Fatalf("one swing struck %d times and left HP %d, want 1 and 2", struck, e.HP)
 	}
 	step(t, a, Command{Attack: true}, 1)
-	step(t, a, Command{}, swingTicks)
+	step(t, a, Command{}, SwingTicks)
 	if e.HP != 1 {
 		t.Fatalf("a second swing left HP %d, want 1", e.HP)
 	}
@@ -150,7 +150,7 @@ func TestOneSwingDefeatsARunner(t *testing.T) {
 	a := build(t, corridor, 1, 1, [2]int{3, 1})
 	setHero(t, a, 3.0, 1.5, fixed.Vec2{X: one})
 	e := plant(t, a, Runner, kinds[Runner].hp, 3.8125, 1.5)
-	step(t, a, Command{Attack: true}, swingTicks)
+	step(t, a, Command{Attack: true}, SwingTicks)
 	if e.Alive {
 		t.Fatalf("runner survived a swing with HP %d", e.HP)
 	}
@@ -164,7 +164,7 @@ func TestSwingMissesBehindTheHero(t *testing.T) {
 	setHero(t, a, 3.0, 1.5, fixed.Vec2{X: one})
 	e := plant(t, a, Grunt, 2, 1.3, 1.5)
 	step(t, a, Command{Attack: true}, 1)
-	for range swingTicks {
+	for range SwingTicks {
 		step(t, a, Command{}, 1)
 		if count(a, Struck) > 0 {
 			t.Fatal("a swing struck an enemy behind the hero")
@@ -193,7 +193,7 @@ func TestDashStopsAtAWallAndCoolsDown(t *testing.T) {
 	a := build(t, open, 3, 2, [2]int{7, 2})
 	setHero(t, a, 2.0, 2.5, fixed.Vec2{X: -one})
 	dashes := 0
-	for range dashCooldown {
+	for range DashCooldown {
 		step(t, a, Command{Dash: true}, 1)
 		dashes += count(a, Dashed)
 	}

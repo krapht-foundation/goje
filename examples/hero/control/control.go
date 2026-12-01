@@ -232,3 +232,19 @@ func isqrt(n int64) int64 {
 	}
 	return x
 }
+
+// Digest returns a hash of the state that later commands can depend on: the previous
+// pad buttons, the fingers on the screen, and the steering finger. A scene folds it into
+// its state hash, so a replay that has lost track of a finger is caught.
+func (c *Controls) Digest() uint64 {
+	h := uint64(14695981039346656037)
+	mix := func(v uint64) { h = (h ^ v) * 1099511628211 }
+	mix(uint64(c.pad))
+	mix(uint64(c.stick))
+	mix(uint64(int64(c.originX))) // #nosec G115 -- only the bit pattern matters.
+	mix(uint64(int64(c.originY))) // #nosec G115 -- only the bit pattern matters.
+	for _, id := range c.seen {
+		mix(uint64(id))
+	}
+	return h
+}
