@@ -30,7 +30,7 @@ func TestTomatoSheet(t *testing.T) {
 	}
 	hop := move.Frame(1)
 	want := sprite.Frame{Source: image.Rect(74, 0, 98, 24), Pivot: image.Pt(12, 24), Ticks: 8}
-	if hop != want {
+	if !hop.Equal(want) {
 		t.Fatalf("hop frame = %+v, want %+v", hop, want)
 	}
 	_, _, _, body := sheet.Image().At(hop.Source.Min.X+12, 14).RGBA()
@@ -50,7 +50,7 @@ func TestDecodeInvalidClips(t *testing.T) {
 		"unknown field":        strings.Replace(doc, `"x":0`, `"X":0`, 1),
 		"duplicate field":      strings.Replace(doc, `"x":0`, `"x":0,"x":0`, 1),
 		"null value":           strings.Replace(doc, `"x":0`, `"x":null`, 1),
-		"unsupported version":  strings.Replace(doc, `"version":1`, `"version":2`, 1),
+		"unsupported version":  strings.Replace(doc, `"version":1`, `"version":3`, 1),
 		"overflowing endpoint": strings.Replace(doc, `"x":0`, `"x":9223372036854775807`, 1),
 		"outside sheet":        strings.Replace(doc, `"width":24`, `"width":99`, 1),
 		"outside pivot":        strings.Replace(doc, `"pivotY":20`, `"pivotY":21`, 1),

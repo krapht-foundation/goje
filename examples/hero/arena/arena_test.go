@@ -2,6 +2,7 @@ package arena
 
 import (
 	"fmt"
+	"image"
 	"os"
 	"strings"
 	"testing"
@@ -423,5 +424,61 @@ func TestAutopilotClearsEveryWave(t *testing.T) {
 	}
 	if a.Phase() != Won {
 		t.Fatalf("phase %d after %d ticks, want Won; hero HP %d", a.Phase(), a.Ticks(), a.Hero().HP)
+	}
+}
+
+func TestSwingComesFromTheClipsWindowAndHitbox(t *testing.T) {
+	// The shipped hero clip draws a 24 pixel square 20 pixels ahead of the pivot, for ticks 4 to 10.
+	got, err := SwingFromClip(4, 10, image.Rect(8, -12, 32, 12))
+	if err != nil || got != DefaultSwing {
+		t.Fatalf("the shipped clip gives %+v, %v, want %+v", got, err, DefaultSwing)
+	}
+	for name, c := range map[string]struct {
+		from, to int
+		box      image.Rectangle
+	}{
+		"empty window":         {4, 4, image.Rect(8, -12, 32, 12)},
+		"window before start":  {-1, 4, image.Rect(8, -12, 32, 12)},
+		"window past the end":  {4, SwingTicks + 1, image.Rect(8, -12, 32, 12)},
+		"no box":               {4, 10, image.Rectangle{}},
+		"box behind the hero":  {4, 10, image.Rect(-32, -12, -8, 12)},
+		"box centered on hero": {4, 10, image.Rect(-12, -12, 12, 12)},
+	} {
+		if _, err := SwingFromClip(c.from, c.to, c.box); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+
+	// The window decides when a swing hits, so a later one hits later.
+	firstStrike := func(s Swing) int {
+		a := build(t, corridor, 1, 1, [2]int{3, 1})
+		a.swing = s
+		setHero(t, a, 3.0, 1.5, fixed.Vec2{X: one})
+		plant(t, a, Grunt, 3, 3.8125, 1.5)
+		step(t, a, Command{Attack: true}, 1)
+		for range SwingTicks {
+			if count(a, Struck) > 0 {
+				return a.Hero().SwingElapsed()
+			}
+			step(t, a, Command{}, 1)
+		}
+		return -1
+	}
+	late := DefaultSwing
+	late.From, late.To = 12, 16
+	if d, l := firstStrike(DefaultSwing), firstStrike(late); d >= late.From || l < late.From {
+		t.Errorf(
+			"the default swing first hit at tick %d and the late one at %d, want %d and at least %d",
+			d,
+			l,
+			DefaultSwing.From,
+			late.From,
+		)
+	}
+	// The box decides how far it reaches: a short one cannot hit the enemy until it has walked up.
+	short := DefaultSwing
+	short.Reach, short.Half = 40, 40
+	if s, d := firstStrike(short), firstStrike(DefaultSwing); s != -1 && s <= d {
+		t.Errorf("a short swing first hit at tick %d, no later than the default's %d", s, d)
 	}
 }

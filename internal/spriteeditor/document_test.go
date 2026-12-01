@@ -61,7 +61,7 @@ func TestEditorExportsPlayableOrderedMetadata(t *testing.T) {
 			t.Fatalf("reopened clip %d differs from %q", i, name)
 		}
 		for j, frame := range clip.Frames {
-			if sprite.Frame(frame) != want.Frame(j) {
+			if !sprite.Frame(frame).Equal(want.Frame(j)) {
 				t.Fatalf("%s frame %d changed on export", name, j)
 			}
 		}
@@ -91,8 +91,8 @@ func TestEditorExportsPlayableOrderedMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	clip, ok := played.Clip("hop")
-	if !ok || clip.Len() != 3 || clip.Frame(0) != sprite.Frame(hop) ||
-		clip.Frame(1) != sprite.Frame(hop) || clip.Frame(2) != sprite.Frame(move.Frames[2]) {
+	if !ok || clip.Len() != 3 || !clip.Frame(0).Equal(sprite.Frame(hop)) ||
+		!clip.Frame(1).Equal(sprite.Frame(hop)) || !clip.Frame(2).Equal(sprite.Frame(move.Frames[2])) {
 		t.Fatalf("runtime did not load edited frames in order: %v", clip)
 	}
 	doc.MarkSaved()
@@ -168,7 +168,12 @@ func TestEditHistoryEvictionAndBranching(t *testing.T) {
 		t.Fatal("history did not evict the oldest commits")
 	}
 	requireEdit(t, doc.AddFrame(0, first))
-	if doc.Redo() || !slices.Equal(doc.Clips()[0].Frames[1:], []spriteformat.Frame{first}) {
+	if doc.Redo() ||
+		!slices.EqualFunc(
+			doc.Clips()[0].Frames[1:],
+			[]spriteformat.Frame{first},
+			spriteformat.Frame.Equal,
+		) {
 		t.Fatal("new edit did not branch from the retained revision")
 	}
 	requireEdit(t, doc.DeleteClip(0))
@@ -195,5 +200,27 @@ func requireEdit(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The editor does not edit events and hitboxes yet, so replacing a frame must not drop them.
+func TestSetFrameKeepsEventsAndHitboxes(t *testing.T) {
+	t.Parallel()
+	png, _ := fixture(t)
+	var doc spriteeditor.Document
+	if ok, err := doc.Open(bytes.NewReader(png), nil, nil); err != nil || !ok {
+		t.Fatalf("open: %v", err)
+	}
+	first := spriteformat.Frame{
+		Source: image.Rect(2, 3, 6, 9), Pivot: image.Pt(4, 6), Ticks: 1, Events: []string{"step"},
+		Hitboxes: []spriteformat.Hitbox{{Name: "hit", Rect: image.Rect(1, -2, 5, 2)}},
+	}
+	requireEdit(t, doc.AddClip("swing", first))
+	moved := spriteformat.Frame{Source: image.Rect(3, 3, 7, 9), Pivot: image.Pt(4, 6), Ticks: 2}
+	requireEdit(t, doc.SetFrame(0, 0, moved))
+	got := doc.Clips()[0].Frames[0]
+	if got.Source != moved.Source || got.Ticks != 2 || !slices.Equal(got.Events, first.Events) ||
+		!slices.Equal(got.Hitboxes, first.Hitboxes) {
+		t.Errorf("frame after the edit = %+v", got)
 	}
 }

@@ -11,6 +11,7 @@ package arena
 import (
 	"errors"
 	"fmt"
+	"image"
 
 	"github.com/krapht-foundation/goje/engine/collide"
 	"github.com/krapht-foundation/goje/engine/fixed"
@@ -30,10 +31,8 @@ const (
 	HeroHP = 5
 	// SwingTicks is how long a swing commits the hero.
 	SwingTicks = 18
-	// SwingFrom and SwingTo bound the swing's hit window: the hitbox is live from tick
-	// SwingFrom of the swing until before tick SwingTo.
-	SwingFrom = 4
-	SwingTo   = 10
+	// PixelsPerTile is how many sprite pixels a tile is across, for a hitbox drawn on a sprite.
+	PixelsPerTile = 32
 	// DashCooldown is the ticks from the start of one dash until the next may start.
 	DashCooldown = 60
 	// MaxEnemies is the most enemies alive at once. A wave waits for room.
@@ -41,9 +40,7 @@ const (
 
 	// Distances are in 1/256 tile per tick and durations in ticks.
 	heroSpeed    fixed.Num = 24
-	swingSlow              = 2   // The hero walks at 1/swingSlow of its speed while swinging.
-	reach        fixed.Num = 160 // Distance from the hero's center to the hitbox's center.
-	hitHalf      fixed.Num = 96  // Half the hitbox side.
+	swingSlow              = 2 // The hero walks at 1/swingSlow of its speed while swinging.
 	dashTicks              = 8
 	dashSpeed    fixed.Num = 44
 	hurtTicks              = 45 // The hero ignores damage this long after being hurt.
@@ -56,6 +53,45 @@ const (
 
 	enemyBase uint64 = 1 << 32 // Enemy IDs count up from here, above any placement ID.
 )
+
+// Swing is the swing's hit window and hitbox. The window is the ticks of a swing, counted from its
+// start, in which the hitbox is live: from From until before To. The hitbox is a square, Half from
+// its center on each side, with its center Reach from the hero's center along the facing, in 1/256
+// tile.
+type Swing struct {
+	From, To    int
+	Reach, Half fixed.Num
+}
+
+// DefaultSwing is the swing of the shipped hero clip. It is what the hero's clip gives, and the
+// rules use it when a level is played with no clip.
+var DefaultSwing = Swing{From: 4, To: 10, Reach: 160, Half: 96}
+
+// SwingFromClip makes a swing from the ticks in which a clip's hit frames show and the hitbox
+// drawn on them, in sprite pixels relative to the hero's pivot, with +x along the facing. The box
+// is read as a square of its longer side, whose center is the box's center, at PixelsPerTile
+// pixels to a tile. It fails when the window is not inside the swing or the box has no reach.
+func SwingFromClip(from, to int, box image.Rectangle) (Swing, error) {
+	if from < 0 || to <= from || to > SwingTicks {
+		return Swing{}, fmt.Errorf(
+			"arena: the hit window [%d, %d) is not inside the %d tick swing",
+			from,
+			to,
+			SwingTicks,
+		)
+	}
+	const limit = 1 << 14 // A box this far out is not a sprite's, and keeps the fixed-point numbers in range.
+	if box.Empty() || box.Min.X+box.Max.X <= 0 || box.Dx() > limit || box.Dy() > limit ||
+		box.Max.X > limit || box.Min.X < -limit {
+		return Swing{}, fmt.Errorf("arena: the hitbox %v has no reach in front of the hero", box)
+	}
+	const perPixel = 256 / PixelsPerTile // 1/256 tile in a pixel.
+	return Swing{
+		From: from, To: to,
+		Reach: fixed.Num((box.Min.X + box.Max.X) * perPixel / 2), // #nosec G115 -- bounded by limit.
+		Half:  fixed.Num(max(box.Dx(), box.Dy()) * perPixel / 2), // #nosec G115 -- bounded by limit.
+	}, nil
+}
 
 // Kind is an enemy's type.
 type Kind uint8
@@ -196,6 +232,7 @@ type Arena struct {
 	spawns  []fixed.Vec2
 	seq     int // Enemies spawned, which turns the spawn points.
 
+	swing     Swing
 	phase     Phase
 	wave      int // Waves started so far.
 	pending   []Kind
@@ -213,7 +250,10 @@ type Arena struct {
 // "hero" is the hero's start, and at least one of kind "spawn" is a place an
 // enemy can appear. Any other placement kind is an error, as is a placement
 // inside a wall. A solid zone blocks bodies whose height overlaps its own.
-func New(board level.Board) (*Arena, error) {
+func New(board level.Board) (*Arena, error) { return NewWithSwing(board, DefaultSwing) }
+
+// NewWithSwing is New with the swing a hero clip gives. See SwingFromClip.
+func NewWithSwing(board level.Board, swing Swing) (*Arena, error) {
 	w, h := board.Size()
 	if w == 0 {
 		return nil, errors.New("arena: the level is empty")
@@ -226,7 +266,7 @@ func New(board level.Board) (*Arena, error) {
 		width: w, height: h, solid: make([]bool, w*h), trace: 14695981039346656037,
 		enemies: make([]Enemy, 0, 64), pending: make([]Kind, 0, 16),
 		events: make([]Event, 0, 32), hits: make([]uint64, 0, 8),
-		scratch: make([]grid.Cell, 0, w*h), waveWait: waveDelay,
+		scratch: make([]grid.Cell, 0, w*h), waveWait: waveDelay, swing: swing,
 	}
 	a.walk = func(x, y int) bool { return !a.solid[y*a.width+x] }
 	for _, s := range solids {
@@ -396,13 +436,13 @@ func (a *Arena) moveBody(body *collide.Shape, step fixed.Vec2) error {
 func (a *Arena) strike() error {
 	h := &a.hero
 	elapsed := SwingTicks - h.swing
-	if !h.Swinging() || elapsed < SwingFrom || elapsed >= SwingTo {
+	if !h.Swinging() || elapsed < a.swing.From || elapsed >= a.swing.To {
 		return nil
 	}
-	c := center(h.Body.Footprint).Add(h.Facing.WithLength(reach))
+	c := center(h.Body.Footprint).Add(h.Facing.WithLength(a.swing.Reach))
 	box := fixed.Rect{
-		Min: fixed.Vec2{X: c.X.Sub(hitHalf), Y: c.Y.Sub(hitHalf)},
-		Max: fixed.Vec2{X: c.X.Add(hitHalf), Y: c.Y.Add(hitHalf)},
+		Min: fixed.Vec2{X: c.X.Sub(a.swing.Half), Y: c.Y.Sub(a.swing.Half)},
+		Max: fixed.Vec2{X: c.X.Add(a.swing.Half), Y: c.Y.Add(a.swing.Half)},
 	}
 	a.hits = a.bodies.Overlaps(a.hits[:0], box, h.Body.Vertical)
 	for _, id := range a.hits {
@@ -422,6 +462,9 @@ func (a *Arena) strike() error {
 	}
 	return nil
 }
+
+// Swing is the swing the arena was made with.
+func (a *Arena) Swing() Swing { return a.swing }
 
 // Enemy returns the enemy with the given ID, or nil for the hero and unknown IDs.
 func (a *Arena) Enemy(id uint64) *Enemy {

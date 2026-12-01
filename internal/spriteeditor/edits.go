@@ -42,12 +42,15 @@ func (d *Document) AddFrame(clip int, frame spriteformat.Frame) error {
 	return d.apply(clips)
 }
 
-// SetFrame replaces a frame's rectangle, pivot, and duration as one edit.
+// SetFrame replaces a frame's rectangle, pivot, and duration as one edit. The frame's events and
+// hitboxes stay as they were, since the editor does not change them yet.
 func (d *Document) SetFrame(clip, index int, frame spriteformat.Frame) error {
 	clips, err := d.editFrames(clip, index)
 	if err != nil {
 		return err
 	}
+	old := clips[clip].Frames[index]
+	frame.Events, frame.Hitboxes = old.Events, old.Hitboxes
 	clips[clip].Frames[index] = frame
 	return d.apply(clips)
 }

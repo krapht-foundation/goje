@@ -6,7 +6,18 @@ type Playback struct {
 	frames  []Frame
 	index   int
 	elapsed int
+	// entered is whether the last Step started a frame, and loops counts the times the
+	// sequence has wrapped to its first frame since it was selected.
+	entered bool
+	loops   int
 }
+
+// Entered reports whether the last Step started a frame: it selected a new sequence, or its
+// tick began the next frame, including the first again after a wrap.
+func (p *Playback) Entered() bool { return p.entered }
+
+// Loops is how many times the current sequence has played through since it was selected.
+func (p *Playback) Loops() int { return p.loops }
 
 // Playing reports whether frames is the current non-empty sequence. Sequences
 // share immutable storage, so identity rather than contents decides.
@@ -19,15 +30,18 @@ func (p *Playback) Playing(frames []Frame) bool {
 // loops after its last frame. An empty sequence clears playback.
 func (p *Playback) Step(frames []Frame) {
 	if !p.Playing(frames) {
-		*p = Playback{frames: frames}
+		*p = Playback{frames: frames, entered: len(frames) != 0}
 		return
 	}
+	p.entered = false
 	p.elapsed++
 	if p.elapsed == frames[p.index].Ticks {
 		p.elapsed = 0
 		p.index++
+		p.entered = true
 		if p.index == len(frames) {
 			p.index = 0
+			p.loops++
 		}
 	}
 }

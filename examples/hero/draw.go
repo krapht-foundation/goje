@@ -157,7 +157,7 @@ func (s *scene) drawHero(canvas engine.Canvas, x, y float32, at gmath.Vec2) {
 		return
 	}
 	s.sprite(canvas, x, y, white)
-	if e := h.SwingElapsed(); e >= arena.SwingFrom-1 && e < arena.SwingTo+3 {
+	if e := h.SwingElapsed(); e >= s.game.Swing().From-1 && e < s.game.Swing().To+3 {
 		s.drawSlash(canvas, e, at)
 	}
 }
@@ -165,7 +165,7 @@ func (s *scene) drawHero(canvas engine.Canvas, x, y float32, at gmath.Vec2) {
 // sprite draws the hero's frame with its pivot at (x, y). The art looks to the right, so a hero
 // that faces the left half of the screen is mirrored about the pivot.
 func (s *scene) sprite(canvas engine.Canvas, x, y float32, tint color.NRGBA) {
-	frame, ok := s.player.Frame()
+	frame, ok := s.anim.Frame()
 	if !ok {
 		return
 	}
@@ -188,8 +188,8 @@ func (s *scene) drawSlash(canvas engine.Canvas, elapsed int, at gmath.Vec2) {
 		return
 	}
 	tint := slashTint
-	if elapsed >= arena.SwingTo {
-		tint.A = uint8(max(0, 220-70*(elapsed-arena.SwingTo+1))) // #nosec G115 -- clamped to 0..220.
+	if to := s.game.Swing().To; elapsed >= to {
+		tint.A = uint8(max(0, 220-70*(elapsed-to+1))) // #nosec G115 -- clamped to 0..220.
 	}
 	for _, turn := range [...]float64{-0.6, 0, 0.6} {
 		d := dir.Rotate(turn)

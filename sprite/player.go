@@ -22,3 +22,18 @@ func (p *Player) Frame() (Frame, bool) {
 	frame, _, ok := p.playback.Frame()
 	return Frame(frame), ok
 }
+
+// Events returns the event names of the frame that the last Step started, which is a new clip's
+// first frame, the next frame once a frame's ticks have passed, or the first frame again after a
+// loop. It returns nil on every other tick, so each event arrives once. The slice is the clip's
+// own and must not be changed.
+func (p *Player) Events() []string {
+	if !p.playback.Entered() {
+		return nil
+	}
+	frame, _, _ := p.playback.Frame()
+	return frame.Events
+}
+
+// Loops is how many times the current clip has played through since it was selected.
+func (p *Player) Loops() int { return p.playback.Loops() }

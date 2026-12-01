@@ -261,3 +261,31 @@ func TestHitsStartEffects(t *testing.T) {
 		)
 	}
 }
+
+// The rules' swing is read off the swing clip's "hit" frame and hitbox, so the art and the rules
+// cannot disagree. The shipped art gives the numbers the rules always had, which is why the
+// state hash above did not change when the swing moved into the clip.
+func TestSwingIsReadFromTheClip(t *testing.T) {
+	w := newWorld(t)
+	if w.swing != arena.DefaultSwing {
+		t.Errorf("the clip gives swing %+v, want %+v", w.swing, arena.DefaultSwing)
+	}
+	if _, err := swingOf(w.idle); err == nil {
+		t.Error("a clip with no hit hitbox gave a swing")
+	}
+}
+
+// Walking plays the move clip, whose first frame carries a "step" event, so dust rises as the hero
+// walks.
+func TestFootfallsRaiseDust(t *testing.T) {
+	s := enter(t)
+	walk := engine.Input{Held: engine.KeyD}
+	var seen int
+	for range 90 {
+		update(t, s, walk)
+		seen = max(seen, s.fx.particles.Len())
+	}
+	if seen == 0 {
+		t.Error("walking for 1.5 seconds raised no dust")
+	}
+}

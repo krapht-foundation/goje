@@ -30,6 +30,11 @@ type previewPose struct {
 	anchorX, anchorY, scale float32
 }
 
+func (p previewPose) same(q previewPose) bool {
+	return p.frame.Equal(q.frame) && p.index == q.index && p.anchorX == q.anchorX &&
+		p.anchorY == q.anchorY && p.scale == q.scale
+}
+
 func main() {
 	doc := new(spriteeditor.Document)
 	var staged *spriteeditor.Document
@@ -157,7 +162,7 @@ func main() {
 				anchorY: anchorY,
 				scale:   scale,
 			}
-			if next == previousPose {
+			if next.same(previousPose) {
 				return pose
 			}
 			previousPose = next

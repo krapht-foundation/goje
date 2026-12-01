@@ -19,6 +19,11 @@ const (
 	MaxClips     = 32
 	MaxFrames    = 256
 	maxTicks     = 3600
+	// MaxFrameEvents and MaxFrameHitboxes bound what one frame may carry.
+	MaxFrameEvents   = 8
+	MaxFrameHitboxes = 8
+	// maxBox bounds a hitbox's offsets and sizes, in sheet pixels.
+	maxBox = 4096
 )
 
 // DecodeClips visits validated clips in file order. Callers must discard all
@@ -33,21 +38,26 @@ func DecodeClips(r io.Reader, size image.Point, visit func(Clip)) error {
 	}
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.UseNumber()
-	parseErr := readObject(d, []string{"version", "clips"}, func(field int) error {
+	version, usesV2 := 0, false
+	parseErr := readObject(d, []string{"version", "clips"}, 2, func(field int) error {
 		if field == 0 {
-			version, err := readInt(d)
-			if err != nil {
+			var err error
+			if version, err = readInt(d); err != nil {
 				return err
 			}
-			if version != 1 {
+			if version != 1 && version != 2 {
 				return fmt.Errorf("unsupported version %d", version)
 			}
 			return nil
 		}
-		return readClips(d, size, visit)
+		return readClips(d, size, &usesV2, visit)
 	})
 	if parseErr != nil {
 		return parseErr
+	}
+	// The fields may come in any order, so a frame's version 2 data is judged after the parse.
+	if version == 1 && usesV2 {
+		return errors.New("frame events and hitboxes need version 2")
 	}
 	if _, err := d.Token(); !errors.Is(err, io.EOF) {
 		return errors.New("unexpected data after sprite metadata")
@@ -55,7 +65,7 @@ func DecodeClips(r io.Reader, size image.Point, visit func(Clip)) error {
 	return nil
 }
 
-func readClips(d *json.Decoder, size image.Point, visit func(Clip)) error {
+func readClips(d *json.Decoder, size image.Point, usesV2 *bool, visit func(Clip)) error {
 	if err := delimiter(d, '['); err != nil {
 		return err
 	}
@@ -68,7 +78,7 @@ func readClips(d *json.Decoder, size image.Point, visit func(Clip)) error {
 		}
 		var name string
 		var frames []Frame
-		err := readObject(d, []string{"name", "frames"}, func(field int) error {
+		err := readObject(d, []string{"name", "frames"}, 2, func(field int) error {
 			if field == 0 {
 				token, err := d.Token()
 				if err != nil {
@@ -85,7 +95,7 @@ func readClips(d *json.Decoder, size image.Point, visit func(Clip)) error {
 				return nil
 			}
 			var err error
-			frames, err = readFrames(d, size, MaxFrames-frameCount)
+			frames, err = readFrames(d, size, MaxFrames-frameCount, usesV2)
 			return err
 		})
 		if err != nil {
@@ -102,7 +112,7 @@ func readClips(d *json.Decoder, size image.Point, visit func(Clip)) error {
 	return delimiter(d, ']')
 }
 
-func readFrames(d *json.Decoder, size image.Point, remaining int) ([]Frame, error) {
+func readFrames(d *json.Decoder, size image.Point, remaining int, usesV2 *bool) ([]Frame, error) {
 	if err := delimiter(d, '['); err != nil {
 		return nil, err
 	}
@@ -111,7 +121,7 @@ func readFrames(d *json.Decoder, size image.Point, remaining int) ([]Frame, erro
 		if len(frames) == remaining {
 			return nil, fmt.Errorf("asset exceeds %d frame entries", MaxFrames)
 		}
-		frame, err := readFrame(d, size)
+		frame, err := readFrame(d, size, usesV2)
 		if err != nil {
 			return nil, fmt.Errorf("frame %d: %w", len(frames)+1, err)
 		}
@@ -126,12 +136,24 @@ func readFrames(d *json.Decoder, size image.Point, remaining int) ([]Frame, erro
 	return frames, nil
 }
 
-func readFrame(d *json.Decoder, size image.Point) (Frame, error) {
+func readFrame(d *json.Decoder, size image.Point, usesV2 *bool) (Frame, error) {
 	var values [7]int
-	fields := []string{"x", "y", "width", "height", "pivotX", "pivotY", "ticks"}
-	err := readObject(d, fields, func(field int) error {
+	var events []string
+	var boxes []Hitbox
+	// The last two fields are new in version 2 and optional there.
+	fields := []string{"x", "y", "width", "height", "pivotX", "pivotY", "ticks", "events", "hitboxes"}
+	err := readObject(d, fields, 7, func(field int) error {
 		var err error
-		values[field], err = readInt(d)
+		switch field {
+		case 7:
+			*usesV2 = true
+			events, err = readEvents(d)
+		case 8:
+			*usesV2 = true
+			boxes, err = readHitboxes(d)
+		default:
+			values[field], err = readInt(d)
+		}
 		return err
 	})
 	if err != nil {
@@ -147,6 +169,7 @@ func readFrame(d *json.Decoder, size image.Point) (Frame, error) {
 		Source: image.Rect(x, y, x+w, y+h),
 		Pivot:  image.Pt(values[4], values[5]),
 		Ticks:  values[6],
+		Events: events, Hitboxes: boxes,
 	}
 	if err := frame.validatePose(w, h); err != nil {
 		return Frame{}, err
@@ -161,12 +184,102 @@ func (f Frame) validatePose(width, height int) error {
 	if f.Ticks < 1 || f.Ticks > maxTicks {
 		return fmt.Errorf("ticks must be 1–%d", maxTicks)
 	}
+	return f.validateData()
+}
+
+// validateData checks the events and hitboxes a frame carries.
+func (f Frame) validateData() error {
+	if len(f.Events) > MaxFrameEvents {
+		return fmt.Errorf("a frame has at most %d events", MaxFrameEvents)
+	}
+	for _, name := range f.Events {
+		if !validName(name) {
+			return fmt.Errorf("invalid event name %q", name)
+		}
+	}
+	if len(f.Hitboxes) > MaxFrameHitboxes {
+		return fmt.Errorf("a frame has at most %d hitboxes", MaxFrameHitboxes)
+	}
+	for _, box := range f.Hitboxes {
+		r := box.Rect
+		if !validName(box.Name) {
+			return fmt.Errorf("invalid hitbox name %q", box.Name)
+		}
+		if r.Empty() || r.Dx() > maxBox || r.Dy() > maxBox ||
+			r.Min.X < -maxBox || r.Min.X > maxBox || r.Min.Y < -maxBox || r.Min.Y > maxBox {
+			return fmt.Errorf("hitbox %q is empty or outside ±%d pixels", box.Name, maxBox)
+		}
+	}
 	return nil
 }
 
-// Read only schema-shaped tokens. An unknown key cannot introduce a subtree,
+func readEvents(d *json.Decoder) ([]string, error) {
+	if err := delimiter(d, '['); err != nil {
+		return nil, err
+	}
+	var events []string
+	for d.More() {
+		token, err := d.Token()
+		if err != nil {
+			return nil, fmt.Errorf("read event: %w", err)
+		}
+		name, ok := token.(string)
+		if !ok || !validName(name) {
+			return nil, errors.New("invalid event name")
+		}
+		if len(events) == MaxFrameEvents {
+			return nil, fmt.Errorf("a frame has at most %d events", MaxFrameEvents)
+		}
+		events = append(events, name)
+	}
+	return events, delimiter(d, ']')
+}
+
+func readHitboxes(d *json.Decoder) ([]Hitbox, error) {
+	if err := delimiter(d, '['); err != nil {
+		return nil, err
+	}
+	var boxes []Hitbox
+	for d.More() {
+		if len(boxes) == MaxFrameHitboxes {
+			return nil, fmt.Errorf("a frame has at most %d hitboxes", MaxFrameHitboxes)
+		}
+		var name string
+		var v [4]int
+		err := readObject(d, []string{"name", "x", "y", "width", "height"}, 5, func(field int) error {
+			if field == 0 {
+				token, err := d.Token()
+				if err != nil {
+					return fmt.Errorf("read name: %w", err)
+				}
+				var ok bool
+				if name, ok = token.(string); !ok || !validName(name) {
+					return errors.New("invalid hitbox name")
+				}
+				return nil
+			}
+			var err error
+			v[field-1], err = readInt(d)
+			return err
+		})
+		if err != nil {
+			return nil, fmt.Errorf("hitbox %d: %w", len(boxes)+1, err)
+		}
+		if v[2] < 1 || v[3] < 1 || v[2] > maxBox || v[3] > maxBox || v[0] < -maxBox || v[0] > maxBox ||
+			v[1] < -maxBox || v[1] > maxBox {
+			return nil, fmt.Errorf("hitbox %q is empty or outside ±%d pixels", name, maxBox)
+		}
+		boxes = append(boxes, Hitbox{Name: name, Rect: image.Rect(v[0], v[1], v[0]+v[2], v[1]+v[3])})
+	}
+	return boxes, delimiter(d, ']')
+}
+
+// Read only schema-shaped tokens. The first required fields must appear, and the rest may.
+//
+//	An unknown key cannot introduce a subtree,
+//
 // and the field mask rejects duplicates before they can overwrite data.
-func readObject(d *json.Decoder, fields []string, readField func(int) error) error {
+func readObject(d *json.Decoder, fields []string, required int, readField func(int) error) error {
 	if err := delimiter(d, '{'); err != nil {
 		return err
 	}
@@ -195,7 +308,7 @@ func readObject(d *json.Decoder, fields []string, readField func(int) error) err
 	if err := delimiter(d, '}'); err != nil {
 		return err
 	}
-	for i, name := range fields {
+	for i, name := range fields[:required] {
 		if seen&(1<<i) == 0 {
 			return fmt.Errorf("missing field %q", name)
 		}

@@ -231,6 +231,20 @@ func frame4(x, y, w, h, pivotX, pivotY, ticks int) spriteformat.Frame {
 	}
 }
 
+// withHitbox adds a hitbox to a frame. The swing's is a 24 pixel square whose center is 20 pixels
+// in
+// front of the pivot, which is 5/8 tile ahead of the hero with a side of 3/4 tile.
+func withHitbox(f spriteformat.Frame, name string, r image.Rectangle) spriteformat.Frame {
+	f.Hitboxes = append(f.Hitboxes, spriteformat.Hitbox{Name: name, Rect: r})
+	return f
+}
+
+// withEvents adds events to a frame.
+func withEvents(f spriteformat.Frame, names ...string) spriteformat.Frame {
+	f.Events = names
+	return f
+}
+
 // heroClips lists the hero's clips over the tomato sheet. A swing lasts as long as the
 // rules' swing, and the dash holds the stretched pose.
 var heroClips = []authoredClip{
@@ -241,15 +255,7 @@ var heroClips = []authoredClip{
 	{
 		"move",
 		[]spriteformat.Frame{
-			frame4(
-				48,
-				2,
-				26,
-				18,
-				13,
-				18,
-				4,
-			),
+			withEvents(frame4(48, 2, 26, 18, 13, 18, 4), "step"),
 			frame4(74, 0, 24, 24, 12, 24, 8),
 			frame4(0, 0, 24, 20, 12, 20, 4),
 		},
@@ -266,7 +272,7 @@ var heroClips = []authoredClip{
 				18,
 				4,
 			),
-			frame4(74, 0, 24, 24, 12, 24, 6),
+			withHitbox(frame4(74, 0, 24, 24, 12, 24, 6), "hit", image.Rect(8, -12, 32, 12)),
 			frame4(0, 0, 24, 20, 12, 20, 8),
 		},
 	},

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"slices"
 
 	"github.com/krapht-foundation/goje/internal/spriteformat"
 )
@@ -16,7 +17,28 @@ type Frame struct {
 	Source image.Rectangle
 	Pivot  image.Point
 	Ticks  int
+	// Events are names reported when playback enters the frame. See Player.Events.
+	Events []string
+	// Hitboxes are the frame's named rectangles. See Hitbox.
+	Hitboxes []Hitbox
 }
+
+// Hitbox returns the frame's first hitbox with the name.
+func (f Frame) Hitbox(name string) (Hitbox, bool) {
+	for _, box := range f.Hitboxes {
+		if box.Name == name {
+			return box, true
+		}
+	}
+	return Hitbox{}, false
+}
+
+// Equal reports whether two frames have the same source, pivot, duration, events, and hitboxes.
+func (f Frame) Equal(g Frame) bool { return spriteformat.Frame(f).Equal(spriteformat.Frame(g)) }
+
+// Hitbox is a named rectangle of a frame in sheet pixels, relative to the frame's pivot, with +x
+// to the right and +y down as the art is drawn. The names and the meaning are the game's.
+type Hitbox = spriteformat.Hitbox
 
 // Destination aligns the frame-relative pivot with a logical pixel anchor.
 // Scale must be finite and positive and is logical pixels per sheet pixel.
@@ -36,6 +58,24 @@ func (c Clip) Len() int { return len(c.frames) }
 
 // Frame returns the frame at i. The caller must pass an index in [0, Len()).
 func (c Clip) Frame(i int) Frame { return Frame(c.frames[i]) }
+
+// Window returns the ticks of one pass of the clip during which a frame has a hitbox with the
+// name: from the start of the first such frame to the end of the last, as the half-open range
+// [from, to) of ticks since the clip started. A game takes an attack's active ticks from it.
+// ok is false when no frame has the hitbox.
+func (c Clip) Window(name string) (from, to int, ok bool) {
+	elapsed := 0
+	for _, f := range c.frames {
+		if slices.ContainsFunc(f.Hitboxes, func(b Hitbox) bool { return b.Name == name }) {
+			if !ok {
+				from, ok = elapsed, true
+			}
+			to = elapsed + f.Ticks
+		}
+		elapsed += f.Ticks
+	}
+	return from, to, ok
+}
 
 // InAtlas translates the clip's source rectangles to the sheet's position in
 // a launch image. Prepare and reuse the result across actors at startup.

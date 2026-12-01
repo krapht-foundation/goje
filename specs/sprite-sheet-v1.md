@@ -1,6 +1,6 @@
 # Goje sprite sheet, version 1
 
-**Status:** Accepted for M8. See the [M8 RFC](../rfcs/0009-m8-animated-sprites.md) for playback and delivery plans.
+**Status:** Accepted for M8. [Version 2](sprite-sheet-v2.md) adds frame events and hitboxes, and a reader of version 2 reads this version too. See the [M8 RFC](../rfcs/0009-m8-animated-sprites.md) for playback and delivery plans.
 
 A sprite asset consists of one PNG and one UTF-8 JSON document. The game supplies both inputs explicitly. The JSON cannot refer to a file or URL, and the [v1 project manifest](project-v1.md) does not discover or validate sprite assets.
 

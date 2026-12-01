@@ -108,10 +108,13 @@ type world struct {
 	ground image.Rectangle // Where the ground tile is in the launch image.
 	face   font.Face
 	// The hero's clips, and the enemies' by name.
-	idle, move, swing, dash sprite.Clip
-	enemy                   map[string]sprite.Clip
-	walls                   []wall
-	wallAt                  []int // For each cell, its index in walls, or -1.
+	idle, move, dash sprite.Clip
+	swingClip        sprite.Clip
+	// swing is the rules' swing, which the swing clip gives.
+	swing  arena.Swing
+	enemy  map[string]sprite.Clip
+	walls  []wall
+	wallAt []int // For each cell, its index in walls, or -1.
 	// minX, maxX, minY, maxY bound the arena in unzoomed projected pixels, walls included.
 	minX, maxX, minY, maxY float64
 	meta                   replay.Meta
@@ -129,9 +132,6 @@ func load(root fs.FS) (*world, platform.Config, error) {
 	loaded, err := project.Load(root)
 	if err != nil {
 		return nil, platform.Config{}, err
-	}
-	if _, newErr := arena.New(loaded.Level); newErr != nil {
-		return nil, platform.Config{}, newErr
 	}
 	heroSheet, err := decodeSheet(root, "hero")
 	if err != nil {
@@ -160,7 +160,7 @@ func load(root fs.FS) (*world, platform.Config, error) {
 		meta:   replay.Meta{Game: "hero", Content: replay.ContentHash(levelJSON)},
 	}
 	for name, dst := range map[string]*sprite.Clip{
-		"idle": &w.idle, "move": &w.move, "swing": &w.swing, "dash": &w.dash,
+		"idle": &w.idle, "move": &w.move, "swing": &w.swingClip, "dash": &w.dash,
 	} {
 		if *dst, err = clip(heroSheet, "hero", name, at[1]); err != nil {
 			return nil, platform.Config{}, err
@@ -171,12 +171,33 @@ func load(root fs.FS) (*world, platform.Config, error) {
 			return nil, platform.Config{}, err
 		}
 	}
+	if w.swing, err = swingOf(w.swingClip); err != nil {
+		return nil, platform.Config{}, err
+	}
+	if _, newErr := arena.NewWithSwing(loaded.Level, w.swing); newErr != nil {
+		return nil, platform.Config{}, newErr
+	}
 	w.measure()
 	config := platform.Config{
 		Title: "Goje Hero · Arrows / WASD: move · Space: swing · Shift: dash · R: restart",
 		Width: width, Height: height, Image: atlas, Sounds: cues,
 	}
 	return w, config, nil
+}
+
+// swingOf reads the rules' swing off the swing clip: the ticks in which its "hit" hitbox shows, and
+// the box itself. The art decides how long and how far a swing hits, and the rules check it.
+func swingOf(c sprite.Clip) (arena.Swing, error) {
+	from, to, ok := c.Window("hit")
+	if !ok {
+		return arena.Swing{}, errors.New(`the swing clip has no "hit" hitbox`)
+	}
+	for i := range c.Len() {
+		if box, found := c.Frame(i).Hitbox("hit"); found {
+			return arena.SwingFromClip(from, to, box.Rect)
+		}
+	}
+	return arena.Swing{}, errors.New(`the swing clip has no "hit" hitbox`)
 }
 
 // clip finds a named clip in a sheet and moves it to where the sheet sits in the launch image.
@@ -258,7 +279,7 @@ type scene struct {
 
 	// Presentation, which never feeds back into the rules.
 	camX, camY float64
-	player     sprite.Player
+	anim       *sprite.Machine
 	foes       []sprite.Player // One for each enemy ever spawned.
 	x, y       float64         // The hero's ground position at the last update.
 	trail      [3]gmath.Vec2   // Where the hero was a few ticks ago, for the dash afterimage.
@@ -280,7 +301,7 @@ func (w *world) newScene() engine.Scene {
 
 func (s *scene) Enter() error {
 	var err error
-	if s.game, err = arena.New(s.w.board); err != nil {
+	if s.game, err = arena.NewWithSwing(s.w.board, s.w.swing); err != nil {
 		return err
 	}
 	s.fx.particles = effects.NewParticles(effectCap, 1)
@@ -288,7 +309,8 @@ func (s *scene) Enter() error {
 	here := gmath.Vec2{X: s.x, Y: s.y}
 	s.trail = [3]gmath.Vec2{here, here, here}
 	s.camX, s.camY = projection.Project(s.x, s.y, 0)
-	s.player.Step(s.w.idle)
+	s.anim = s.newAnimation()
+	s.anim.Step()
 	s.follow()
 	s.prevCam = gmath.Vec2{X: s.camX, Y: s.camY}
 	s.prev = make(map[uint64]gmath.Vec2)
@@ -374,16 +396,8 @@ func (s *scene) react(tick engine.Tick) {
 func (s *scene) animate() {
 	x, y := ground(s.game.Hero().Body)
 	s.moving = x != s.x || y != s.y
-	switch h := s.game.Hero(); {
-	case h.Dashing():
-		s.player.Step(s.w.dash)
-	case h.Swinging():
-		s.player.Step(s.w.swing)
-	case s.moving:
-		s.player.Step(s.w.move)
-	default:
-		s.player.Step(s.w.idle)
-	}
+	s.anim.Step()
+	s.footfalls()
 	enemies := s.game.Enemies()
 	for len(s.foes) < len(enemies) {
 		s.foes = append(s.foes, sprite.Player{})

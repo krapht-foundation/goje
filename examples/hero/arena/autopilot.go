@@ -29,7 +29,7 @@ func (a *Arena) Autopilot() Command {
 	}
 	// Once the hit window has passed, back away: the hero is faster than a grunt, so it
 	// can strike again without being touched.
-	if h := &a.hero; h.Swinging() && h.SwingElapsed() >= SwingTo {
+	if h := &a.hero; h.Swinging() && h.SwingElapsed() >= a.swing.To {
 		away := best.WithLength(fixed.One)
 		return Command{Move: fixed.Vec2{X: away.X.Neg(), Y: away.Y.Neg()}}
 	}

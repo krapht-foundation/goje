@@ -127,6 +127,6 @@ func (d *Document) apply(clips []spriteformat.Clip) error {
 
 func sameClips(a, b []spriteformat.Clip) bool {
 	return slices.EqualFunc(a, b, func(a, b spriteformat.Clip) bool {
-		return a.Name == b.Name && slices.Equal(a.Frames, b.Frames)
+		return a.Name == b.Name && slices.EqualFunc(a.Frames, b.Frames, spriteformat.Frame.Equal)
 	})
 }
