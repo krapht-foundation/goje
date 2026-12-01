@@ -51,7 +51,8 @@ async function play(page) {
   const canvas = page.locator("#goje");
 
   /**
-   * @returns {Promise<{ is: (x: number, y: number, color: number[]) => boolean, bright: () => number }>}
+   * @returns {Promise<{ is: (x: number, y: number, color: number[]) => boolean, bright: () => number,
+   *   colors: (x: number, y: number, w: number, h: number) => number }>}
    *   The presented frame, sampled in logical pixels.
    */
   async function shoot() {
@@ -60,6 +61,16 @@ async function play(page) {
       (Math.floor((y + 0.5) * png.height / height) * png.width + Math.floor((x + 0.5) * png.width / width)) * 4;
     return {
       is: (x, y, color) => color.every((channel, i) => png.data[offset(x, y) + i] === channel),
+      // How many different colors the rectangle holds, in logical pixels.
+      colors: (x, y, w, h) => {
+        const seen = new Set();
+        for (let py = Math.floor(y * png.height / height); py < Math.ceil((y + h) * png.height / height); py++) {
+          for (let px = Math.floor(x * png.width / width); px < Math.ceil((x + w) * png.width / width); px++) {
+            seen.add(png.data.readUInt32LE((py * png.width + px) * 4));
+          }
+        }
+        return seen.size;
+      },
       // Cream pixels below the HUD: the swing's slash, plus the tomato's eyes.
       bright: () => {
         let n = 0;
@@ -125,6 +136,9 @@ async function play(page) {
   }
 
   await frame("a fresh game with full health and a ready dash", fresh, 10_000);
+  // The label at the top right sits on the plain background. Multisampling would blend the
+  // edges of its glyphs with their neighbors in the font image and add more colors.
+  await frame("a wave label of only text and background colors", shot => shot.colors(408, 6, 64, 16) === 2);
   await canvas.focus();
   await swing("Space", () => page.keyboard.press("Space"));
   await dash("Shift", () => page.keyboard.press("Shift"));
@@ -142,6 +156,6 @@ async function play(page) {
   await lose();
   await tap(attackButton);
   await frame("a fresh game after a touch", fresh);
-  console.log("Hero web smoke passed: first frame, Space and touch swings, Shift and touch dashes, " +
+  console.log("Hero web smoke passed: first frame, clean text, Space and touch swings, Shift and touch dashes, " +
     "a loss, Enter restart, and touch restart");
 }

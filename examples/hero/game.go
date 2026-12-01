@@ -13,7 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"image/draw"
 	"io/fs"
 	"log"
 	"math"
@@ -151,7 +150,7 @@ func load(root fs.FS) (*world, platform.Config, error) {
 	}
 	// Pack the ground tile, the sheets, and the built-in font into the single launch image.
 	face := font.Builtin()
-	atlas, at := pack(loaded.Ground, heroSheet.Image(), enemySheet.Image(), face.Image())
+	atlas, at := platform.Pack(loaded.Ground, heroSheet.Image(), enemySheet.Image(), face.Image())
 	w := &world{
 		board:  loaded.Level,
 		ground: image.Rectangle{Min: at[0], Max: at[0].Add(loaded.Ground.Bounds().Size())},
@@ -177,26 +176,6 @@ func load(root fs.FS) (*world, platform.Config, error) {
 		Width: width, Height: height, Image: atlas, Sounds: cues,
 	}
 	return w, config, nil
-}
-
-// pack stacks the images top to bottom in one launch image and returns where each starts.
-// A transparent gap keeps a quad drawn at a fractional scale from sampling the
-// neighboring image's edge texels.
-func pack(images ...image.Image) (*image.NRGBA, []image.Point) {
-	const gap = 2
-	at := make([]image.Point, len(images))
-	var size image.Point
-	for i, img := range images {
-		at[i] = image.Pt(0, size.Y)
-		b := img.Bounds()
-		size = image.Pt(max(size.X, b.Dx()), size.Y+b.Dy()+gap)
-	}
-	atlas := image.NewNRGBA(image.Rectangle{Max: size})
-	for i, img := range images {
-		b := img.Bounds()
-		draw.Draw(atlas, image.Rectangle{Min: at[i], Max: at[i].Add(b.Size())}, img, b.Min, draw.Src)
-	}
-	return atlas, at
 }
 
 // clip finds a named clip in a sheet and moves it to where the sheet sits in the launch image.

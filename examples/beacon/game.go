@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"image/draw"
 	"io/fs"
 	"log"
 
@@ -108,20 +107,9 @@ func launch(root fs.FS) (platform.Config, func() *scene, error) {
 	}
 	// Pack the ground tile, the sheet, and the built-in font into the single launch image.
 	face := font.Builtin()
-	ground := loaded.Ground.Bounds()
-	pixels := sheet.Image().Bounds()
-	glyphs := face.Image().Bounds()
-	offset := image.Pt(0, ground.Dy())
-	fontAt := image.Pt(0, offset.Y+pixels.Dy())
-	atlas := image.NewNRGBA(image.Rect(0, 0, max(ground.Dx(), pixels.Dx(), glyphs.Dx()),
-		fontAt.Y+glyphs.Dy()))
-	source := image.Rectangle{Max: ground.Size()}
-	draw.Draw(atlas, source, loaded.Ground, ground.Min, draw.Src)
-	draw.Draw(atlas, image.Rectangle{Min: offset, Max: offset.Add(pixels.Size())}, sheet.Image(),
-		pixels.Min, draw.Src)
-	draw.Draw(atlas, image.Rectangle{Min: fontAt, Max: fontAt.Add(glyphs.Size())}, face.Image(),
-		glyphs.Min, draw.Src)
-	idle, move, face = idle.InAtlas(offset), move.InAtlas(offset), face.InAtlas(fontAt)
+	atlas, at := platform.Pack(loaded.Ground, sheet.Image(), face.Image())
+	source := image.Rectangle{Max: loaded.Ground.Bounds().Size()}
+	idle, move, face = idle.InAtlas(at[1]), move.InAtlas(at[1]), face.InAtlas(at[2])
 	cue, err := loadToggleCue(root)
 	if err != nil {
 		return platform.Config{}, nil, err

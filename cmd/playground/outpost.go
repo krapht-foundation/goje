@@ -5,8 +5,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"image"
-	"image/draw"
 	"io/fs"
 
 	"github.com/krapht-foundation/goje/audio"
@@ -81,24 +79,6 @@ func loadOutpostLevel(root fs.FS, path, content string) (level.Board, replay.Met
 	}, nil
 }
 
-// packOutpostAtlas places the built-in font below the project's atlas, so the
-// courtyard's ground and sprite regions keep their coordinates.
-func packOutpostAtlas(base image.Image, face font.Face) (*image.NRGBA, font.Face) {
-	bounds, sheet := base.Bounds(), face.Image().Bounds()
-	offset := image.Pt(0, bounds.Dy()+1)
-	size := image.Pt(max(bounds.Dx(), sheet.Dx()), offset.Y+sheet.Dy())
-	atlas := image.NewNRGBA(image.Rectangle{Max: size})
-	draw.Draw(atlas, image.Rectangle{Max: bounds.Size()}, base, bounds.Min, draw.Src)
-	draw.Draw(
-		atlas,
-		image.Rectangle{Min: offset, Max: offset.Add(sheet.Size())},
-		face.Image(),
-		sheet.Min,
-		draw.Src,
-	)
-	return atlas, face.InAtlas(offset)
-}
-
 // newOutpost loads the level and the font for the project. The store may be nil.
 func newOutpost(
 	root fs.FS,
@@ -113,7 +93,11 @@ func newOutpost(
 	if err != nil {
 		return nil, platform.Config{}, err
 	}
-	atlas, face := packOutpostAtlas(project.atlas, font.Builtin())
+	// The font goes below the project's atlas, so the courtyard's ground and sprite regions keep
+	// their coordinates.
+	face := font.Builtin()
+	atlas, at := platform.Pack(project.atlas, face.Image())
+	face = face.InAtlas(at[1])
 	config := project.config()
 	config.Image = atlas
 	config.Title = "Goje Outpost · Drag: select · Right click: move or attack · A: attack-move · H: hold · Esc: menu"

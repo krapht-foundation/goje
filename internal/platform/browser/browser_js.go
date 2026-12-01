@@ -67,7 +67,9 @@ func webGLContext(canvas js.Value) (gl js.Value, err error) {
 			panic(failure) //nolint:forbidigo // Unexpected Go panics are not WebGL startup errors.
 		}
 	}()
-	gl = canvas.Call("getContext", "webgl2", map[string]any{"alpha": false})
+	// Multisampling shades a partly covered edge pixel at its center, outside the quad, so a
+	// glyph drawn at a fractional scale would pick up its neighbor's edge texels in the atlas.
+	gl = canvas.Call("getContext", "webgl2", map[string]any{"alpha": false, "antialias": false})
 	if !gl.Truthy() {
 		return js.Undefined(), errors.New("browser: WebGL 2 context unavailable")
 	}
