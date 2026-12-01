@@ -1,0 +1,54 @@
+# Why Goje has its own math
+
+Goje's simulation does not use Go's `float64` and the `math` package for gameplay. It uses the `engine/fixed` package instead, which holds exact integer arithmetic. This page explains why, what you gain, what it costs, and when you can use the standard library anyway.
+
+## The reason: every machine must get the same answer
+
+A replay, a saved game, and an online match all work by running the same rules from the same inputs and trusting that every machine reaches the same state. One differing bit in one calculation becomes a different position a few ticks later, and then a match that has silently split in two. See [replays](replays.md) and [online play](online.md) for the features that depend on it.
+
+Floating-point addition, subtraction, multiplication, division, and square root give the same result everywhere, because IEEE 754 fixes them. Two other things do not hold on every machine:
+
+- **A compiler may fuse a multiply and an add** into one operation with a single rounding. The Go specification allows it. The arm64 compiler fuses, and the amd64 and WebAssembly compilers do not, so the same Go source can round differently. This is the likely cause of the difference measured below, and it is not proven.
+- **The standard library's `Sin`, `Cos`, `Atan2`, `Pow`, `Exp`, and `Log`** are long chains of those operations. Each result is accurate to about one unit in the last place, and no result is wrong, but the bits depend on the target.
+
+This is not a guess. On Go 1.27.4, a test hashed the raw bits of two million `math.Sin`, `math.Cos`, and `math.Atan2` results on three targets. Native arm64 produced one hash, and WebAssembly and native amd64 produced another. `math.Pow` differed on amd64 against the other two. A simulation that depended on those values would diverge between an arm64 Mac, a browser, and an amd64 machine. Windows and Linux hardware were not tried.
+
+Integer arithmetic does not have this problem. It has no fusing and no rounding mode, so the same code gives the same bits on every desktop and browser target.
+
+## What Goje provides
+
+All of these are in `engine/fixed` and use only integer operations. Every result rounds to the nearest unit with ties away from zero, and anything that overflows saturates, so the result is the same on every target and never wraps to a different sign.
+
+| Type | What it holds | Use it for |
+| --- | --- | --- |
+| `Num` | A signed count of 1/256 units. | Positions, sizes, and anything authored in tiles. |
+| `Fine` | A signed count of 2⁻³² units. | Velocities, accelerations, damping, and anything that a `Num` would round away. |
+| `Angle` | A fraction of a turn, as an unsigned 32-bit count, so it wraps around the circle by itself. | Directions and turns. |
+| `Vec2`, `Vec3`, `Rect`, `FineVec2` | Pairs and triples of the above, and a half-open rectangle. | Ground positions, heights, and footprints. |
+
+On top of them are the scalar operations that games need: `Sqrt`, `Clamp`, `Min`, `Max`, `Mod`, `Wrap`, `Lerp`, `InverseLerp`, `Remap`, and `MulRatio`. Vectors have `Dot`, `Cross`, `Length`, `Distance`, `Normalize`, `Rotate`, and `Lerp`. Angles have `Sin`, `Cos`, `Tan`, `Atan2`, and the `Vec2` of a given direction and length. The [RFC for the fixed-point operations](../rfcs/0025-m24-fixed-point-math.md) and the [RFC for angles](../rfcs/0026-m25-angles-and-trigonometry.md) give the exact rounding rules.
+
+### Why two number types
+
+A `Num` has 1/256 of a unit of resolution. That suits a position, where a tile is 256 units. It is too coarse for a number that is multiplied every tick. A speed damped by 0.95 each tick stops shrinking once the product rounds back to the same `Num`, so the body never comes to rest. In a test with a speed of 24/256 tile per tick, a `Num` stalls at about 0.035 tile per tick, which is two tiles a second, while a `Fine` reaches zero. Use a `Fine` for the velocity and convert to a `Num` when the motion changes a position.
+
+## What it costs
+
+- **A second vocabulary.** `Angle` and `Fine` are not `float64`, and you convert at the edges. Authored data comes in through `FromFloat`, `FineFromFloat`, and `AngleFromDegrees`, and drawing goes out through `Float64` and `Radians`.
+- **Speed, measured on an Apple M-series laptop:** `Angle.SinCos` takes about 4.2 ns, the same as `math.Sincos`. `Atan2` takes about 74 ns against about 4 ns for `math.Atan2`, because it uses an iteration and not a table. A thousand calls a tick cost about 0.07 ms. A game that turns tens of thousands of units a tick should profile it.
+- **Accuracy.** Sine and cosine are within half a unit of a `Fine`, which is as close as a rounded result can be. The arctangent is within one unit of an `Angle`. Both are as good as the standard library's for any use in a game.
+
+## When to use the standard library
+
+The standard library is the right choice for anything that does not decide what happens:
+
+- Drawing: camera shake, particles, a sword slash, interface animation, and the isometric projection. `Angle.Radians` and `Num.Float64` exist for this.
+- Sound synthesis and mixing.
+- The tools and the build steps.
+- A game that has no replays, no saved games, no online play, and no second machine to agree with. It is free to use `math` everywhere, including in its own rules.
+
+Goje's own simulation packages do not call `math.Sin`, `math.Cos`, `math.Atan2`, or their relatives, and a test in `engine/fixed` fails if one does. Presentation code is not covered by that test.
+
+## If you are unsure
+
+Ask what would go wrong if two machines got different bits. If the answer is "one frame would look slightly different", use `math`. If the answer is "a replay would stop matching" or "two players would see different matches", use `engine/fixed`.

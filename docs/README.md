@@ -14,6 +14,8 @@ The [text and HUD guide](text-and-ui.md) covers fonts, menus, and the Font Edito
 
 The [audio guide](audio.md) covers overlapping sounds, positional cues, and music. The [vision guide](vision.md) explains line of sight and fog. The [building guide](building.md) covers desktop packages, installable web bundles, and signed updates.
 
+The [math guide](math.md) explains why the simulation uses its own fixed-point numbers, vectors, and trigonometry in place of `float64` and the `math` package, and when you can use the standard library instead.
+
 The [Hero guide](hero.md) covers the directly controlled action game in `examples/hero` and how it is built, tested, and packaged.
 
 The [online play guide](online.md) explains lockstep, match logs, and the relay. The [playground guide](playground.md#play-the-outpost-online) shows how to host, join, or watch an outpost match.

@@ -58,7 +58,7 @@ func (a Angle) Neg() Angle { return -a }
 func (a Angle) Signed() int32 { return int32(a) } // #nosec G115 -- the wrap is the intent.
 
 // cordicSteps is the number of CORDIC iterations. The angle left over after the last one is
-// below atan(2⁻³⁶), about 1.5×10⁻¹¹ radians, which is under 1/16 of an Angle unit.
+// below atan(2⁻³⁵), about 2.9×10⁻¹¹ radians, which is under 1/32 of an Angle unit.
 const cordicSteps = 36
 
 // cordicGain is ∏ 1/√(1+2⁻²ⁱ) for i below cordicSteps, times 2⁶⁰. Starting a rotation from
@@ -110,26 +110,86 @@ var cordicAngles = [cordicSteps]int64{
 // anglePrecision is the number of extra fractional bits in the CORDIC angle over an Angle.
 const anglePrecision = 16
 
-// SinCos returns the sine and cosine of a as Fines in [−1, 1]. Each is within a few units of
+// cordicRotate returns the sine and cosine of an offset into the first quarter turn, in units
+// of 2⁻³² turn, scaled by 2⁶⁰. It rotates (cordicGain, 0) with CORDIC, and the remaining angle
+// z shrinks toward 0. The offset 0 is exact, and the others are clamped to [0, 1], where the
+// sine and the cosine lie in the first quarter turn.
+func cordicRotate(offset int64) (sin, cos int64) {
+	if offset == 0 {
+		return 0, 1 << 60
+	}
+	x, y, z := cordicGain, int64(0), offset<<anglePrecision
+	for i, step := range cordicAngles {
+		if z >= 0 {
+			x, y, z = x-y>>i, y+x>>i, z-step
+		} else {
+			x, y, z = x+y>>i, y-x>>i, z+step
+		}
+	}
+	// The last step leaves |z| below atan(2⁻³⁵), about 3×10⁻¹¹ radians, which is larger than the
+	// 2⁻⁶⁰ the table keeps. One first-order turn by the leftover removes it, leaving z²/2, about
+	// 4×10⁻²², and z is at most about 1,600 units, so the product fits in 64 bits.
+	zr := z * int64(twoPi60>>12) >> 36 // #nosec G115 -- twoPi60>>12 is below 2^52.
+	x, y = x-mulSigned60(y, zr), y+mulSigned60(x, zr)
+	return min(max(y, 0), 1<<60), min(max(x, 0), 1<<60)
+}
+
+// mulSigned60 returns a×b÷2⁶⁰, rounded toward zero, for a not negative and a b of either sign.
+func mulSigned60(a, b int64) int64 {
+	hi, lo := bits.Mul64(uint64(a), uint64(abs(b))) // #nosec G115 -- a and abs(b) are not negative.
+	r := int64(hi<<4 | lo>>60)                      // #nosec G115 -- the result is far below 2^63.
+	if b < 0 {
+		return -r
+	}
+	return r
+}
+
+// tableBits is the base-2 logarithm of the number of table entries in a quarter turn.
+const tableBits = 10
+
+// sinTable and cosTable hold the sine and cosine of the first quarter turn at every
+// 2^(30−tableBits) units of angle, scaled by 2⁶⁰. They are built once from the CORDIC
+// rotation, whose angle table is rounded to 2⁻⁴⁸ turn, and a first-order step removes the
+// angle that 36 iterations leave, so each entry is within about 10⁻¹³ of the exact value, which
+// is the rounding of 36 table angles. That is two thousand times finer than the Fine that
+// SinCos returns.
+var sinTable, cosTable = buildTables()
+
+func buildTables() (sin, cos [1 << tableBits]int64) {
+	for i := range sin {
+		sin[i], cos[i] = cordicRotate(int64(i) << (30 - tableBits))
+	}
+	return sin, cos
+}
+
+// twoPi60 is 2π×2⁶⁰ rounded to the nearest integer. A test checks it against math.Pi.
+const twoPi60 uint64 = 7244019458077122842
+
+// SinCos returns the sine and cosine of a as Fines in [−1, 1]. Each is within one unit of
 // 2⁻³² of the exact value, and the values at multiples of a quarter turn are exact.
+//
+// It reads the nearest table entry at or below the angle, then turns by the small remainder
+// d, below 1.5×10⁻³ radians, with sin(x+d) = sin x cos d + cos x sin d. The series for sin d
+// and cos d stop at d³ and d⁴. The first omitted terms are below 10⁻¹⁶, and every product
+// is kept in 128 bits, so the only visible rounding is the last one, to a Fine, and the table's
+// 10⁻¹³.
 func (a Angle) SinCos() (sin, cos Fine) {
 	quarter := uint32(a) >> 30
-	offset := int64(a & (QuarterTurn - 1))
-	var s, c Fine
-	if offset == 0 {
-		s, c = 0, FineOne
-	} else {
-		// Rotate (cordicGain, 0) by the angle with CORDIC. The remaining angle z shrinks toward 0.
-		x, y, z := cordicGain, int64(0), offset<<anglePrecision
-		for i, step := range cordicAngles {
-			if z >= 0 {
-				x, y, z = x-y>>i, y+x>>i, z-step
-			} else {
-				x, y, z = x+y>>i, y-x>>i, z+step
-			}
-		}
-		s, c = cordicToFine(y), cordicToFine(x)
-	}
+	offset := uint64(a & (QuarterTurn - 1))
+	i, rem := offset>>(30-tableBits), offset&(1<<(30-tableBits)-1)
+	// d = rem × 2π ÷ 2³², scaled by 2⁶⁰. The product is below 2⁸³, so it needs 128 bits.
+	hi, lo := bits.Mul64(rem, twoPi60)
+	d := hi<<32 | lo>>32
+	d2 := mul60(d, d)
+	one := uint64(1) << 60
+	sinD := d - mul60(d2, d)/6
+	cosD := one - d2/2 + mul60(d2, d2)/24
+	st, ct := uint64(
+		sinTable[i],
+	), uint64(
+		cosTable[i],
+	) // #nosec G115 -- the first quarter is not negative.
+	s, c := sumToFine(st, cosD, ct, sinD, false), sumToFine(ct, cosD, st, sinD, true)
 	switch quarter {
 	case 0:
 		return s, c
@@ -141,11 +201,35 @@ func (a Angle) SinCos() (sin, cos Fine) {
 	return c.Neg(), s
 }
 
-// cordicToFine converts a value scaled by 2⁶⁰ to a Fine, rounding to the nearest unit. A
-// result in the first quarter turn is between 0 and 1, so it is clamped to that range.
-func cordicToFine(v int64) Fine {
-	const shift = 60 - FineFrac
-	return Fine(min(max((v+1<<(shift-1))>>shift, 0), int64(FineOne)))
+// mul60 returns a×b÷2⁶⁰ for two values scaled by 2⁶⁰, without overflow. The result must fit
+// in 64 bits, which holds for the small values it is used on.
+func mul60(a, b uint64) uint64 {
+	hi, lo := bits.Mul64(a, b)
+	return hi<<4 | lo>>60
+}
+
+// sumToFine returns a×b + c×d, or a×b − c×d if subtract is set, as a Fine rounded to the
+// nearest unit. All four are scaled by 2⁶⁰, so the exact result has 120 fractional bits and
+// is shifted down by 88. The result is clamped to [0, 1], which is the range of the sine and
+// the cosine in the first quarter turn.
+func sumToFine(a, b, c, d uint64, subtract bool) Fine {
+	hi1, lo1 := bits.Mul64(a, b)
+	hi2, lo2 := bits.Mul64(c, d)
+	// Only the high word survives the shift, but the low words decide the carry or borrow.
+	var hi uint64
+	if subtract {
+		_, borrow := bits.Sub64(lo1, lo2, 0)
+		var out uint64
+		hi, out = bits.Sub64(hi1, hi2, borrow)
+		if out != 0 {
+			return 0 // Rounding pushed a value that is zero in theory below it.
+		}
+	} else {
+		_, carry := bits.Add64(lo1, lo2, 0)
+		hi = hi1 + hi2 + carry
+	}
+	// 2⁸⁷ is exactly 2²³ in the high word, so adding it rounds to the nearest unit.
+	return Fine(min((hi+1<<23)>>24, uint64(FineOne))) // #nosec G115 -- the value is at most 2^32.
 }
 
 // Sin returns the sine of a. See SinCos.

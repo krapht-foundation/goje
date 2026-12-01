@@ -26,9 +26,21 @@ func TestCordicTableMatchesTheStandardLibrary(t *testing.T) {
 	if got := float64(cordicGain) / (1 << 60); math.Abs(got-gain) > 1e-15 {
 		t.Errorf("cordicGain = %v, want %v", got, gain)
 	}
+	if got := float64(twoPi60) / (1 << 60); math.Abs(got-2*math.Pi) > 1e-15 {
+		t.Errorf("twoPi60 = %v, want 2π", got)
+	}
+	// The table is two thousand times finer than a Fine, so the rounding of SinCos is all that
+	// shows.
+	for i := range sinTable {
+		r := Angle(uint32(i) << (30 - tableBits)).Radians()
+		if math.Abs(float64(sinTable[i])/(1<<60)-math.Sin(r)) > 3e-13 ||
+			math.Abs(float64(cosTable[i])/(1<<60)-math.Cos(r)) > 3e-13 {
+			t.Fatalf("table entry %d is off", i)
+		}
+	}
 }
 
-func TestSinCosAreWithinOneUnitOfTheExactValue(t *testing.T) {
+func TestSinCosAreWithinHalfAUnitOfTheExactValue(t *testing.T) {
 	t.Parallel()
 	worst := 0.0
 	for a := uint64(0); a < 1<<32; a += 4099 { // A prime step visits every kind of offset.
@@ -37,8 +49,8 @@ func TestSinCosAreWithinOneUnitOfTheExactValue(t *testing.T) {
 		r := angle.Radians()
 		worst = max(worst, math.Abs(s.Float64()-math.Sin(r)), math.Abs(c.Float64()-math.Cos(r)))
 	}
-	// Rounding to a Fine is at most half a unit off, and the iterations add less than that again.
-	if limit := 1.0 / (1 << FineFrac); worst > limit {
+	// Rounding to a Fine is at most half a unit off, and the table adds about 10⁻¹³.
+	if limit := 0.5/(1<<FineFrac) + 1e-12; worst > limit {
 		t.Errorf("worst error %.3g exceeds %.3g", worst, limit)
 	}
 	t.Logf("worst sin/cos error: %.3g (one Fine unit is %.3g)", worst, 1.0/(1<<FineFrac))
@@ -208,7 +220,7 @@ func TestTrigonometryGoldenHash(t *testing.T) {
 	for i, y := range ss {
 		mix(uint64(Atan2(y, ss[(i*7+1)%len(ss)])))
 	}
-	const want = 0xc5d42566ab2b6ca
+	const want = 0xf1ce11b7ecc8293
 	if h != want {
 		t.Errorf("golden hash = %#x, want %#x", h, uint64(want))
 	}
@@ -254,12 +266,14 @@ func TestSimulationPackagesAvoidStandardTrigonometry(t *testing.T) {
 	}
 }
 
+var sinkFine Fine
+
 func BenchmarkSinCos(b *testing.B) {
 	var s, c Fine
 	for i := range b.N {
 		s, c = Angle(uint32(i) * 2654435761).SinCos() // #nosec G115 -- the wrap is the intent.
+		sinkFine += s + c                             // Keeps the compiler from dropping the call.
 	}
-	_, _ = s, c
 }
 
 func BenchmarkAtan2(b *testing.B) {
