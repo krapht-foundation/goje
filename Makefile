@@ -315,6 +315,14 @@ smoke-mixer: ## Compare overlapping cues and looping music in the Go mixer and t
 smoke-goje-build: build-level-editor build-tile-maker ## Build and package Beacon with cmd/goje and play both outputs
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" GO="$(GO)" NODE="$(NODE)" PYTHON="$(PYTHON)" scripts/smoke-goje-build.sh
 
+.PHONY: smoke-hero
+smoke-hero: ## Play Hero natively, then its goje build web output in Chromium
+	@set -eu; tmp=$$(mktemp -d "$(BUILD_DIR)/hero.XXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
+		$(GO) build -tags goje_smoke,goje_hero_smoke -o "$$tmp/hero-smoke" ./examples/hero; \
+		$(PYTHON) -c 'import subprocess, sys; subprocess.run(sys.argv[1:], check=True, timeout=40)' "$$tmp/hero-smoke"; \
+		$(GO) run ./cmd/goje build -target web -name hero -version 0.0.0 -o "$$tmp/dist" ./examples/hero; \
+		PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-hero.mjs "$$tmp/dist/web"
+
 .PHONY: smoke-ws smoke-online benchmark-lockstep
 smoke-ws: ## Check the relay and the WebSocket subset against Chromium's own WebSocket
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" GO="$(GO)" $(NODE) scripts/smoke-ws.mjs

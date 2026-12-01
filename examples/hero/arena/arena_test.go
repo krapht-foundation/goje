@@ -2,6 +2,7 @@ package arena
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -392,5 +393,35 @@ const goldenTrace uint64 = 0x4b8b09cbd348e8e5
 func TestTraceMatchesTheRecordedValueOnEveryTarget(t *testing.T) {
 	if got := run(t, -1); got != goldenTrace {
 		t.Fatalf("trace %#x, want %#x", got, goldenTrace)
+	}
+}
+
+// TestAutopilotClearsEveryWave keeps the smokes honest: they play a whole game with the
+// autopilot, so it must be able to win one.
+func TestAutopilotClearsEveryWave(t *testing.T) {
+	t.Parallel()
+	f, err := os.Open("../assets/arena.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	board, err := level.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := New(board)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 20_000 {
+		if err := a.Step(a.Autopilot()); err != nil {
+			t.Fatal(err)
+		}
+		if a.Phase() != Fighting {
+			break
+		}
+	}
+	if a.Phase() != Won {
+		t.Fatalf("phase %d after %d ticks, want Won; hero HP %d", a.Phase(), a.Ticks(), a.Hero().HP)
 	}
 }

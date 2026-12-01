@@ -1,3 +1,5 @@
+//go:build !goje_hero_smoke
+
 package main
 
 import (
