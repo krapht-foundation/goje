@@ -13,6 +13,7 @@ The [Beacon challenge](specs/beacon-m18.md) is a small standalone game with keyb
 [Hero](docs/hero.md) is a second standalone game: a directly controlled isometric action game with keyboard, gamepad, and touch input, waves of chasing enemies, and replays. Run it with `go run ./examples/hero`.
 
 - [Contributing](CONTRIBUTING.md)
+- [Roadmap](ROADMAP.md)
 - [Gaps and uncertainties](gaps.md)
 - [Security policy](SECURITY.md)
 - [Code of conduct](CODE_OF_CONDUCTS.md)

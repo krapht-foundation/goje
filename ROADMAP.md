@@ -1,0 +1,188 @@
+# Roadmap
+
+This roadmap says where Goje is, what it still lacks, and the order in which the project proposes to build the rest. It is a plan, not a promise. A milestone becomes real when it has an [RFC](rfcs/) that the maintainers have reviewed, and the plan changes when a milestone teaches something. What the project knows it has not done, and what it believes without having checked, is tracked in the [gaps registry](gaps.md).
+
+## How to read it
+
+- A **phase** is a theme that takes several milestones. Phases 1 to 3 are done. Phases 4 onward are proposed.
+- A **milestone** is a unit of work with one outcome that can be checked, in the style of the existing RFCs. Numbers from M24 on are provisional and may be reordered, split, or dropped.
+- Each proposed milestone names what it adds, how the project will know it worked, and what it depends on. A milestone is not done until its checks run on both desktop and web, or the registry says which target is unchecked.
+- Every milestone that needs a decision lists it under [Open decisions](#open-decisions) so that the decision is made once, in an RFC or an ADR, and not by accident in code.
+
+## Principles that shape the order
+
+- **Simulation is deterministic.** Anything that decides what happens runs in exact fixed-point arithmetic at a fixed tick, so a replay, a saved game, and an online match agree on every target. Presentation may use floating point, and it never feeds back into the simulation.
+- **Desktop and web are equal targets.** Shared behavior is verified on both, and the shared engine has no desktop-only assumption.
+- **Games prove an API before the engine owns it.** M20 moved no code into the engine because no second game needed it. A system moves into the engine when a second game or an unavoidable platform detail justifies it.
+- **Tools run in the browser and write plain files.** The editors export formats the runtime already reads, and a test or smoke keeps each pair in step.
+- **Math comes before the systems that need it.** Physics, rotated drawing, steering, and animation all need vectors, angles, and transforms. Building them first avoids each system growing its own half.
+
+## Where the project is
+
+| System | State today | Gap to a general framework | Phase |
+| --- | --- | --- | --- |
+| Runtime and loop | Fixed tick, scenes, restart, headless stepping, desktop and web hosts, local diagnostics. | One active scene only; no scene stack or transitions. | 7 |
+| Fixed-point math | `fixed.Num` with 8 fractional bits, `Vec2`, `Rect`, add, subtract, multiply, divide, and length scaling. | No dot or cross product, length or normalize, lerp, clamp, angles, sine and cosine, `Vec3`, matrices, or random numbers. Only 8 fractional bits. | 4 |
+| Float math and coordinates | An isometric projection and a pan-and-zoom camera in `float64`. | No vector or matrix types, no transforms, no named coordinate spaces, no interpolation or easing, no render interpolation between ticks. | 4 |
+| Rendering | Rectangles, lines, and nearest-neighbor image regions with a tint, depth-sorted by the game, one launch image. | No rotation, flip, or scale of a drawn image, no layers, no tilemap or particle renderer, no render targets, no shadows or lighting. | 5 |
+| Animation | Sprite clips with frame durations and a player. | No events or hitboxes in clips, no state machines, no skeletal or blended animation. | 5 |
+| Text and UI | A bitmap font, a font editor, menus, and HUD text. | No wrapping, alignment, or layout system; no non-bitmap fonts; no localization. | 5, 7 |
+| Collision | Axis-aligned footprints with a vertical range, bodies with an overlap index, triggers, and level-built worlds. | No rays, sweeps, circles, capsules, rotated boxes, layers, or masks. | 6 |
+| Physics | Kinematic movement with sliding and knockback, written per game. | No velocity, force, impulse, friction, gravity, slopes, platforms, or character controller. | 6 |
+| Navigation and AI | A breadth-first router on cardinal grids, line of sight and fog, scripted enemies in each game. | No weighted or diagonal paths, flow fields, dynamic obstacles, steering, or behavior structure. | 7 |
+| Entities and state | Each game holds its own structs. Replays, saves, and match logs have versioned formats. | No shared entity model, so snapshots are written by hand per game. | 7 |
+| Input | Keyboard, pointer, touch, and gamepad state per tick. | No action map or rebinding; gamepads are checked only with synthetic state. | 7 |
+| Audio | Overlapping cues, positional sound, looping music, a mixer, a sound maker, and a music score. | No noise, filters, or buses beyond cues and one music track. | 8 |
+| Networking | Lockstep matches, a relay, live watching, rejoin, and match logs. | No rollback, no non-lockstep model, and no desync diagnostics beyond hashes. | 9 |
+| Tools | Level Builder, Tile Maker, Pixel Art Maker, Sprite Clip Editor, Sound Maker, Font Editor. Video tools are planned. | No layers, palettes, animation timelines, hitbox editing, or hot reload; no asset pipeline beyond the project file. | 8 |
+| Build and release | `goje new`, `build`, `package`, signing, signed updates, installable web apps. | No Windows or Linux hardware checks, Safari or Firefox, notarization, installers, or a published release. | 10 |
+| Mobile | Touch input works in the browser. | No native Android or iOS distribution. | 10 |
+
+## Phase 1: Foundations (done, M1 to M11)
+
+A runtime, a camera and picking, data-driven levels, and the first browser tools. The outcome was a courtyard that runs the same on desktop and web, built from files that the editors produce.
+
+| Milestone | Outcome | RFC |
+| --- | --- | --- |
+| M1 | Runtime foundation for desktop and web, with headless stepping and diagnostics. | [0002](rfcs/0002-m1-runtime-foundation.md) |
+| M2 | Camera, depth sorting, and picking in the isometric view. | [0003](rfcs/0003-m2-camera-depth-and-picking.md) |
+| M3 | Data-driven levels and unit commands. | [0004](rfcs/0004-m3-levels-and-unit-commands.md) |
+| M4 to M6 | Level Builder, custom tile art, and the Tile Maker. | [0005](rfcs/0005-m4-level-builder.md), [0006](rfcs/0006-m5-tile-art.md), [0007](rfcs/0007-m6-tile-maker.md) |
+| M7 | Game projects and reusable playgrounds. | [0008](rfcs/0008-m7-game-projects.md) |
+| M8 to M10 | Animated sprites, the Sprite Clip Editor, and the Pixel Art Maker. | [0009](rfcs/0009-m8-animated-sprites.md), [0010](rfcs/0010-m9-sprite-clip-editor.md), [0011](rfcs/0011-m10-pixel-art-maker.md) |
+| M11 | Game audio and the Sound Maker. | [0012](rfcs/0012-m11-audio-and-sound-maker.md) |
+
+## Phase 2: Simulation and play (done, M12 to M18)
+
+Deterministic movement and collision, crowds and combat, an RTS command layer with replays, vision, and online lockstep play, then packaging and signed updates.
+
+| Milestone | Outcome | RFC |
+| --- | --- | --- |
+| M12 | Movement and collision in fixed-point. | [0013](rfcs/0013-m12-movement-and-collision.md) |
+| M13 | Crowds, authored collision, and combat. | [0014](rfcs/0014-m13-crowds-authored-collision-and-combat.md) |
+| M14 | Text and HUD, RTS commands, and replays. | [0015](rfcs/0015-m14-text-rts-commands-and-replays.md) |
+| M15 | Audio mixing, vision, and platform reach. | [0016](rfcs/0016-m15-audio-mixing-vision-and-platform-reach.md) |
+| M16 | Online lockstep play. | [0017](rfcs/0017-m16-online-lockstep-play.md) |
+| M17 | Versus play, music, authored vision, a font editor, and reach. | [0018](rfcs/0018-m17-versus-music-tools-and-reach.md) |
+| M18 | Live matches and distribution. | [0019](rfcs/0019-m18-live-matches-and-distribution.md) |
+
+## Phase 3: Proof and adoption (done, M19 to M23)
+
+A rehearsal of the release path, the first directly controlled game, shared plumbing, a way to start a new game, and the browser checks for that game.
+
+| Milestone | Outcome | RFC |
+| --- | --- | --- |
+| M19 | Release rehearsal, closed early for the pre-alpha. | [0020](rfcs/0020-m19-release-rehearsal.md) |
+| M20 | Hero, a directly controlled isometric action game. | [0021](rfcs/0021-m20-action-hero.md) |
+| M21 | `platform.Pack` and the browser text fix. | [0022](rfcs/0022-m21-shared-game-plumbing.md) |
+| M22 | `goje new` and the first-game guide. | [0023](rfcs/0023-m22-start-your-own-game.md) |
+| M23 | Hero's browser checks and CI for the new smokes. | [0024](rfcs/0024-m23-hero-browser-checks.md) |
+
+## Phase 4: Math foundation (proposed)
+
+Outcome: one reviewed vocabulary of numbers, vectors, angles, and transforms, in a deterministic fixed-point form for simulation and a floating-point form for presentation, so that later systems stop writing their own.
+
+| Milestone | Adds | Evidence |
+| --- | --- | --- |
+| M24 Fixed-point scalar and vectors | A decision on precision, since 8 fractional bits are coarse for velocities and angles. Then the scalar operations the games already hand-roll: square root, clamp, sign, minimum and maximum, modulo, linear interpolation, and multiply-then-divide without overflow. For `Vec2`: dot and cross product, length and squared length, normalize, perpendicular, lerp, and distance. A `Vec3` for ground position and elevation. `Rect` containment, union, intersection, and expansion. | Property tests against a high-precision reference, saturation and rounding tests, and a golden hash that is identical natively and as WebAssembly. Hero's and the skirmish's local helpers are replaced by the new API, and their golden hashes either hold or change on purpose. |
+| M25 Angles and trigonometry | An angle type in binary units, deterministic sine, cosine, tangent, and arctangent (two-argument) from tables or integer iteration, rotation of vectors, and the direction of an angle. No call to the standard library's trigonometry in simulation code. | Error bounds measured against `math` over the full circle, identical results on every target, and a lint or test that keeps standard-library trigonometry out of simulation packages. |
+| M26 Deterministic random numbers | A small seedable generator, with a documented state that goes into replays and saves, plus shuffle, range, and choice helpers. | A replay that spends random numbers replays exactly, and a changed seed changes the hash. |
+| M27 Float vectors, matrices, and transforms | Vector types and 3 by 3 and 4 by 4 matrices for presentation, with multiply, invert, and transform of a point and a direction. A transform with position, rotation, and scale. Named coordinate spaces, so that a world, ground, projected, logical, and screen position cannot be confused: typed conversions through the camera and the isometric projection, generalized beyond the 2:1 view. Interpolation, smoothstep, easing curves, Bezier curves, and spring smoothing. Color math: lerp, premultiplied alpha, and hue-saturation-value. Render interpolation between the last two ticks. | A round-trip test for every conversion, picking checked through the new types, Hero's camera and slash drawing moved onto them, and a frame that is identical before and after on the Hero and playground smokes. |
+
+Depends on: nothing outside the repository. M25 and M26 need the decisions in M24.
+
+## Phase 5: Rendering and animation (proposed)
+
+Outcome: drawing that a 2.5D action or strategy game needs without each game writing its own tricks.
+
+| Milestone | Adds | Evidence |
+| --- | --- | --- |
+| M28 Drawing with transforms | Rotated, flipped, and scaled images in the canvas, with a pivot, using M27's matrices on both hosts. A transform stack for groups. Layers with a stable order. | Pixel checks on both hosts for each transform, and a benchmark that shows the cost of a batch of rotated sprites. |
+| M29 Tilemaps, parallax, and culling | A tilemap renderer that draws only the visible chunks, parallax layers, and a culling helper for sprite lists. | A large map keeps its frame time within a budget recorded in the benchmark docs. |
+| M30 Particles and effects | A particle system for presentation, and a rule for effects that must not feed back into the simulation. Screen shake and flash through the camera. | A scene with thousands of particles stays within budget, and a drawn effect never changes a state hash. |
+| M31 Animation systems | Events and hitboxes in sprite clips, a clip state machine with transitions, and blended or layered playback. The Sprite Clip Editor edits the new data in M45. | Hero's swing hitbox comes from its clip, and the clip format version has a spec and a migration. |
+| M32 Text and UI layout | Wrapping, alignment, and a simple layout for panels and menus, a scalable text option beyond the bitmap font, and string tables for localization. | A menu in two languages with long strings, checked on both hosts. |
+| M33 Lighting and shadows (optional) | Simple 2D lighting and shadows for a 2.5D scene, if a reference game needs them. | Decided by the first game that asks; otherwise recorded as not needed. |
+
+Depends on: Phase 4, mainly M27.
+
+## Phase 6: Physics (proposed)
+
+Outcome: deterministic physics that grows from what the games already do, without taking an external engine whose floating-point results would differ by target.
+
+| Milestone | Adds | Evidence |
+| --- | --- | --- |
+| M34 Queries and shapes | Ray casts, shape sweeps, and point queries against the existing world and bodies. Circles and capsules next to boxes. Collision layers and masks. | Hero's swing hitbox and the skirmish's bolts use the new queries, with replay hashes that hold or change on purpose. |
+| M35 Dynamics | Velocity and acceleration with a fixed integrator, forces and impulses, mass, friction, restitution, and gravity along the vertical axis. A broadphase that scales to the crowds the benchmarks already measure, and sleeping for resting bodies. | A stacking and bouncing scene replays to the same hash on every target, and a benchmark records the cost per body. |
+| M36 Slopes, platforms, and moving ground | Ramps and stairs through height data, one-way platforms, and moving platforms that carry bodies. | A scene with each, checked headless and in both smokes. |
+| M37 Character controller | A reusable controller extracted from Hero's arena and whatever a second game needs: stepping, sliding, knockback, dashes, and coyote time. Only if a second game uses it, per the principle above. | Two games use it, and each keeps its golden hash or changes it on purpose. |
+| M38 Joints and constraints (optional) | Distance joints and springs for tails, ropes, and tethers. | Decided by a reference game. |
+
+Depends on: M24 to M26 for vectors, angles, and random numbers. M34 needs M27 only for presentation of debug shapes. M35 depends on the precision decision in M24, because dynamics at 1/256 resolution may jitter.
+
+## Phase 7: Gameplay systems (proposed)
+
+Outcome: the structure that sits above movement and drawing, so that a game of a few thousand lines does not rebuild flow, input, AI, or state handling.
+
+| Milestone | Adds | Evidence |
+| --- | --- | --- |
+| M39 Entity model | A decision, in an ADR, on whether Goje wants an entity and component store or keeps plain structs, with a measured comparison on the skirmish and Hero. If it wants one: stable IDs, storage that hashes and snapshots without per-game code, and queries. | The skirmish or Hero is rewritten on it, its replay and save formats are unchanged or migrated, and the benchmarks do not regress. |
+| M40 Navigation | Weighted and diagonal routes, flow fields for crowds, dynamic obstacles, and local steering and avoidance that stay deterministic. | A crowd crossing a doorway without deadlock, replay-identical natively and as WebAssembly. |
+| M41 AI structure | State machines or behavior trees, with perception built on the vision system, and a debugging view. | Enemies in two games use it, and an AI decision can be replayed from the log. |
+| M42 Combat toolkit | Damage, status effects, cooldowns, projectiles, and abilities, extracted from the skirmish and Hero when both need them. | Both games use it, with unchanged or deliberately changed hashes. |
+| M43 Game flow and input | A scene stack and transitions, pause, an action map with rebinding that separates devices from intent, saved settings, and a title and options flow. Gamepads checked against real hardware. | A game with a pause menu, rebinding that survives a restart, and a recorded real-gamepad session replayed in a test. |
+
+Depends on: Phases 4 and 6 for steering and the combat queries. M39 should come before M41 to M43 so they share one state model.
+
+## Phase 8: Content tools and pipeline (proposed)
+
+Outcome: authoring that matches what the runtime can now do, with fewer manual steps between an editor and a game.
+
+| Milestone | Adds | Evidence |
+| --- | --- | --- |
+| M44 Pixel Art Maker and Tile Maker | Layers, palettes, onion skinning, and an animation timeline; autotiling in the Tile Maker. | Each feature has a browser smoke, and an authored sheet loads in a game with no hand edits. |
+| M45 Sprite Clip Editor and Level Builder | Hitbox and event editing for M31, elevation and height data for M36, layers, and reusable prefabs in levels. A new level format version with a spec and a migration. | A level and a clip authored only in the editors drive a game's collision and combat. |
+| M46 Sound and music tools | A noise waveform and simple filters in the Sound Maker, closing the gap that Hero's cues exposed, and buses or ducking in the mixer. | The swing and hit cues of Hero are redone with noise, and the mixer smoke covers the new behavior. |
+| M47 Asset pipeline | A versioned build step that packs images with `platform.Pack`, validates every file, and reloads a changed asset in a running game. | Editing a file in a running game shows the change without a restart, on both targets. |
+| M48 Video tools | The planned tools for capturing and cutting gameplay video for trailers and bug reports, in whatever scope an RFC finds worth the cost. | Decided by an RFC; may be dropped. |
+
+Depends on: the features each tool edits, so M44 and M45 follow Phases 5 and 6.
+
+## Phase 9: Networking and multiplayer (proposed)
+
+Outcome: online play that fits action games as well as strategy games.
+
+| Milestone | Adds | Evidence |
+| --- | --- | --- |
+| M49 Desync tools | Snapshot comparison that names the first differing field, replay bisecting, and a diagnostic report a player can send. | An injected divergence is located to a tick and a field, not only detected. |
+| M50 Rollback for action games | Snapshot and restore of a whole game and input prediction, for games where lockstep delay feels slow. Needs M39's state model and deterministic physics. | Two peers on a simulated slow link play Hero's rules without visible stalls and end in identical hashes. |
+| M51 Hosting and matchmaking | A relay that can be run by a studio, rooms, and a simple matchmaking option, with limits and abuse handling. | A load test and a security review of the relay. |
+
+Depends on: Phases 4 to 7, and the lockstep work of M16 to M18.
+
+## Phase 10: Platforms and first stable release (proposed)
+
+Outcome: the checks that the pre-alpha deferred, and the work to hand the framework to people other than its authors.
+
+| Milestone | Adds | Evidence |
+| --- | --- | --- |
+| M52 Verification on real systems | The deferred checks of the registry: Windows and Linux on hardware with their first-run prompts, Safari and Firefox, a touch device, an installed web app window, a real gamepad, and a second maintainer following the release runbook. | Gaps G1 to G4 and uncertainties U4 to U6 are closed or accepted with reasons. |
+| M53 Native mobile | Android and iOS packages, if the project decides they are in scope. Today they are out of scope. | Decided by an RFC; the touch controls of Hero are the first test. |
+| M54 Signing and installers | Notarization on macOS, Authenticode on Windows, installers, and installation of a verified update. | A clean machine installs, updates, and removes a game with no warnings that the project cannot explain. |
+| M55 API stability and release | A stability policy for the public packages, a list of what is internal, a published release version, and a production update channel. `goje new` works without `-replace`. | Gaps G13 and uncertainties U8 and U9 are closed, and a release passes the go or no-go list. |
+| M56 Docs and examples | A tutorial series that builds a small game step by step, a gallery of the reference games, and API documentation checked for completeness. | A person who has not seen the code finishes the tutorial, and the time they took is recorded. |
+
+## Open decisions
+
+| Decision | Needed by | Why it is open |
+| --- | --- | --- |
+| How many fractional bits `fixed.Num` should have, or whether to add a second, wider type. | M24 | At 1/256, a speed of one tile per second at 60 ticks is under 5 units a tick, and angles and slopes lose precision. A wider type costs range and breaks existing golden hashes, but it is cheaper to change now than after physics. |
+| Whether floating-point math lives in the engine package, in a new package, or per host. | M27 | Presentation code uses `float64` in the camera and `float32` in the canvas. One choice would remove the conversions. |
+| Whether Goje needs an entity and component model. | M39 | Three games work with plain structs. A shared model pays only if it removes per-game snapshot and hash code without a cost the benchmarks notice. |
+| Whether to build physics in-house or port a deterministic design. | M34 | A floating-point engine cannot give identical results on every target. An in-house design in fixed-point can, and it is a large piece of work. |
+| Whether Android and iOS are in scope. | M53 | Native distribution is out of scope today. The web build installed on a phone may be enough. |
+| Whether lighting, joints, and video tools are needed. | M33, M38, M48 | They are optional. A reference game should ask for each before the project builds it. |
+
+## Keeping this current
+
+When a milestone starts, its RFC replaces its row's summary with a link, as the done phases show. When one finishes, move the unresolved parts of its results into the [registry](gaps.md) and update the system table above. When a decision in the last table is made, link the ADR or RFC that made it. Reordering is expected; record why in the RFC that moves a milestone.
