@@ -30,7 +30,7 @@ func (d *Document) AddZone(z level.Zone) (uint32, error) {
 		return 0, errors.New("add zone: no zone ID is available")
 	}
 	z.ID = largest + 1
-	if err := z.Check(d.width, d.height); err != nil {
+	if err := errors.Join(z.Check(d.width, d.height), d.checkLayer(z.Layer)); err != nil {
 		return 0, fmt.Errorf("add zone: %w", err)
 	}
 	d.commitZone(&zoneEdit{index: len(d.zones), after: &z})
@@ -48,7 +48,7 @@ func (d *Document) EditZone(z level.Zone) error {
 	if i < 0 {
 		return fmt.Errorf("edit zone %d: no such zone", z.ID)
 	}
-	if err := z.Check(d.width, d.height); err != nil {
+	if err := errors.Join(z.Check(d.width, d.height), d.checkLayer(z.Layer)); err != nil {
 		return fmt.Errorf("edit zone: %w", err)
 	}
 	if d.zones[i] == z {

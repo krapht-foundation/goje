@@ -22,6 +22,8 @@ type transaction struct {
 	zone          *zoneEdit
 	placement     *placementEdit
 	sight         *[2]int // The radius before and after; zero means none.
+	objects       *objectEdit
+	prefab        *prefabEdit
 }
 
 // zoneEdit is nil-free for a replacement. Before is nil for an addition and
@@ -38,7 +40,12 @@ type placementEdit struct {
 	before, after *level.Placement
 }
 
-func (tx transaction) changes() int { return max(1, len(tx.cells)) }
+func (tx transaction) changes() int {
+	if tx.objects != nil {
+		return max(1, tx.objects.before.count())
+	}
+	return max(1, len(tx.cells))
+}
 
 // CanUndo and CanRedo report available actions outside an active stroke.
 func (d *Document) CanUndo() bool { return d.brush == 0 && d.cursor != 0 }
@@ -94,6 +101,17 @@ func (d *Document) record(tx transaction) {
 }
 
 func (d *Document) apply(tx transaction, forward bool) {
+	if tx.objects != nil {
+		d.setObjects(tx.objects.after)
+		if !forward {
+			d.setObjects(tx.objects.before)
+		}
+		return
+	}
+	if tx.prefab != nil {
+		d.applyPrefab(tx.prefab, forward)
+		return
+	}
 	if tx.sight != nil {
 		d.sight = tx.sight[1]
 		if !forward {

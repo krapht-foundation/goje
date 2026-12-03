@@ -142,6 +142,16 @@ smoke-level-editor: build-level-editor ## Verify editing and download in Chromiu
 smoke-placement-editor: build-level-editor ## Add, change, and delete placements in the Level Builder in Chromium
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-placement-editor.mjs
 
+.PHONY: smoke-level-ground smoke-level-layers smoke-level-prefabs
+smoke-level-ground: build-level-editor ## Draw, edit, and delete ground surfaces in the Level Builder and compare the exact export
+	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-level-v4.mjs ground
+
+smoke-level-layers: build-level-editor ## Add, hide, rename, and remove layers in the Level Builder and compare the exact export
+	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-level-v4.mjs layers
+
+smoke-level-prefabs: build-level-editor ## Capture a prefab, download the library, and stamp it into another level in Chromium
+	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-level-v4.mjs prefabs
+
 .PHONY: smoke-versus-editor
 smoke-versus-editor: build-level-editor ## Reauthor the versus level in Chromium and compare the exact export
 	@set -eu; tmp=$$(mktemp -d "$(BUILD_DIR)/versus-editor.XXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
@@ -199,7 +209,7 @@ serve-font-editor: build-font-editor ## Serve the Font Editor on loopback (FONT_
 smoke-font-editor: build-font-editor ## Edit a glyph in Chromium and check the export with fontcheck and font.Decode
 	GO="$(GO)" PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-font-editor.mjs
 
-.PHONY: build-sprite-editor serve-sprite-editor smoke-sprite-editor smoke-sprite-roundtrip smoke-sprite-roundtrip-clips smoke-pixel-art-roundtrip
+.PHONY: build-sprite-editor serve-sprite-editor smoke-sprite-editor smoke-sprite-clip-events smoke-sprite-roundtrip smoke-sprite-roundtrip-clips smoke-pixel-art-roundtrip
 build-sprite-editor: ## Build the standalone browser Sprite Clip Editor
 	mkdir -p "$(SPRITE_EDITOR_WEB_DIR)"
 	GOOS=js GOARCH=wasm $(GO) build -o "$(SPRITE_EDITOR_WEB_DIR)/spriteeditor.wasm" ./cmd/spriteeditor
@@ -211,6 +221,9 @@ serve-sprite-editor: build-sprite-editor ## Serve the Sprite Clip Editor on loop
 
 smoke-sprite-editor: build-sprite-editor ## Verify clip editing, playback, and JSON handoff in Chromium
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-sprite-editor.mjs
+
+smoke-sprite-clip-events: build-sprite-editor ## Verify event and hitbox editing, history, and the validated download in Chromium
+	GO="$(GO)" PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-sprite-clip-events.mjs
 
 # One scratch round trip: $(1) writes tomato.png and tomato.json into "$$tmp", and then both games play them.
 define sprite_roundtrip
@@ -303,6 +316,13 @@ smoke-zone-roundtrip: build-level-editor ## Author the yard's zones in the Level
 		$(PYTHON) -c 'import subprocess, sys; subprocess.run(sys.argv[1:], check=True, timeout=30)' "$$tmp/playground-smoke" --yard; \
 		$(NODE) scripts/smoke-web.mjs --yard "$$tmp/web"
 
+.PHONY: smoke-terrace-roundtrip
+smoke-terrace-roundtrip: build-level-editor ## Author the terrace in the Level Builder and play the export on desktop and web
+	@set -eu; tmp=$$(mktemp -d "$(BUILD_DIR)/terrace-author.XXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
+		PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-terrace-author.mjs "$$tmp/terrace.json"; \
+		PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" GO="$(GO)" NODE="$(NODE)" PYTHON="$(PYTHON)" \
+			scripts/roundtrip-m45.sh "$$tmp/terrace.json"
+
 .PHONY: smoke-outpost-roundtrip
 smoke-outpost-roundtrip: build-level-editor ## Author the outpost's placements and zones in the Level Builder and play them on desktop and web
 	@set -eu; tmp=$$(mktemp -d "$(BUILD_DIR)/outpost-roundtrip.XXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
@@ -375,6 +395,16 @@ smoke-goje-build: build-level-editor build-tile-maker ## Build and package Beaco
 .PHONY: smoke-hero
 smoke-hero: ## Build and package Hero with cmd/goje, play the desktop and web outputs, and check the release files
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" GO="$(GO)" NODE="$(NODE)" PYTHON="$(PYTHON)" scripts/smoke-hero.sh
+
+.PHONY: smoke-hero-clip-roundtrip
+smoke-hero-clip-roundtrip: build-sprite-editor ## Re-author Hero's swing hitbox and step event in the Sprite Clip Editor, and play the export on desktop and web
+	@set -eu; mkdir -p "$(BUILD_DIR)"; tmp=$$(mktemp -d "$(BUILD_DIR)/hero-clips.XXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
+		mkdir -p "$$tmp/hero"; \
+		for f in examples/hero/*.go; do case "$$f" in *_test.go) ;; *) cp "$$f" "$$tmp/hero/" ;; esac; done; \
+		cp -R examples/hero/arena examples/hero/control examples/hero/assets "$$tmp/hero/"; \
+		find "$$tmp/hero" -name '*_test.go' -delete; \
+		PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-hero-clip-roundtrip.mjs examples/hero/assets "$$tmp/hero/assets/hero.json"; \
+		PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" GO="$(GO)" NODE="$(NODE)" PYTHON="$(PYTHON)" HERO_DIR="$$tmp/hero" scripts/smoke-hero.sh
 
 .PHONY: smoke-goje-new
 smoke-goje-new: ## Create a game with goje new, build it for the web, and play it in Chromium

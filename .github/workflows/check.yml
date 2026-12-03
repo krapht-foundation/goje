@@ -162,6 +162,8 @@ jobs:
         run: xvfb-run -a make smoke-zone-roundtrip
       - name: Verify Level Builder placement editing
         run: make smoke-placement-editor
+      - name: Verify Level Builder ground, layers, and prefabs
+        run: make smoke-level-ground smoke-level-layers smoke-level-prefabs
       - name: Play the outpost authored in the Level Builder on desktop and web
         run: xvfb-run -a make smoke-outpost-roundtrip
       - name: Play the independent 2D game on desktop and web

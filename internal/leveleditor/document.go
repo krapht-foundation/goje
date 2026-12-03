@@ -26,6 +26,9 @@ type Document struct {
 	placements    []level.Placement
 	zones         []level.Zone
 	sight         int // Sight radius in cells; zero means the level sets none.
+	ground        []level.Surface
+	layers        []string
+	library       libraryState
 	brush         byte
 	stroke        []int
 	history       []transaction
@@ -50,6 +53,9 @@ func (d *Document) Open(r io.Reader) error {
 		placements: slices.Collect(board.Placements()),
 		zones:      slices.Collect(board.Zones()),
 		sight:      sight,
+		ground:     slices.Collect(board.Surfaces()),
+		layers:     board.Layers(),
+		library:    d.library, // The library belongs to the session, not to the level.
 	}
 	for y := range h {
 		for x := range w {
@@ -92,13 +98,7 @@ func (d *Document) Export() ([]byte, error) {
 	if d.width == 0 || d.brush != 0 {
 		return nil, errors.New("export requires an open level with no active stroke")
 	}
-	rows := make([]string, d.height)
-	// One immutable copy backs all the row strings for the synchronous encoder.
-	terrain := string(d.terrain)
-	for y := range rows {
-		rows[y] = terrain[y*d.width : (y+1)*d.width]
-	}
-	data, err := level.EncodeSight(rows, d.placements, d.zones, d.sight)
+	data, err := level.EncodeDocument(d.document())
 	if err != nil {
 		return nil, fmt.Errorf("export level: %w", err)
 	}
@@ -184,4 +184,19 @@ func (d *Document) Move(fromX, fromY, toX, toY int) error {
 
 func (d *Document) index(x, y int) (int, bool) {
 	return y*d.width + x, x >= 0 && x < d.width && y >= 0 && y < d.height
+}
+
+// document returns the committed state as a level document that shares the
+// document's slices. It must not outlive the next edit.
+func (d *Document) document() level.Document {
+	rows := make([]string, d.height)
+	// One immutable copy backs all the row strings for the synchronous encoder.
+	terrain := string(d.terrain)
+	for y := range rows {
+		rows[y] = terrain[y*d.width : (y+1)*d.width]
+	}
+	return level.Document{
+		Rows: rows, Placements: d.placements, Zones: d.zones, Sight: d.sight,
+		Ground: d.ground, Layers: d.layers,
+	}
 }

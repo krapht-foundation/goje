@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build Hero with cmd/goje, play the desktop smoke build and the packaged web output,
 # and check that signed packaging twice gives identical, verifiable files.
-# Usage: scripts/smoke-hero.sh. Run `make setup-web` first, and wrap it in
+# Usage: scripts/smoke-hero.sh. HERO_DIR names another copy of the game inside this module, such as the
+# scratch copy of `make smoke-hero-clip-roundtrip`. Run `make setup-web` first, and wrap it in
 # `xvfb-run -a` on Linux. Hero imports packages inside this module, so unlike
 # scripts/smoke-goje-build.sh the build runs in place.
 set -euo pipefail
@@ -11,6 +12,7 @@ cd "$repo"
 go=${GO:-go}
 node=${NODE:-node}
 python=${PYTHON:-python3}
+hero=${HERO_DIR:-./examples/hero}
 export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$repo/.build/playwright}"
 
 mkdir -p .build
@@ -22,7 +24,7 @@ goje=$tmp/goje
 goos=$("$go" env GOOS)
 host=$goos-$("$go" env GOARCH)
 
-"$goje" build -o "$tmp/smoke" -name hero -tags goje_smoke,goje_hero_smoke -target desktop ./examples/hero
+"$goje" build -o "$tmp/smoke" -name hero -tags goje_smoke,goje_hero_smoke -target desktop "$hero"
 smoke=$tmp/smoke/desktop/$host/hero
 if [[ $goos == darwin ]]; then
   smoke=$tmp/smoke/desktop/$host/hero.app/Contents/MacOS/hero
@@ -30,10 +32,10 @@ fi
 "$python" -c 'import subprocess, sys; subprocess.run(sys.argv[1:], check=True, timeout=40)' "$smoke"
 
 for run in 1 2; do
-  "$goje" package -o "$tmp/dist$run" -version 1.0.0 -sign "$tmp/signing.key" ./examples/hero
+  "$goje" package -o "$tmp/dist$run" -version 1.0.0 -sign "$tmp/signing.key" "$hero"
 done
 # The autopilot build is a smoke build of the web target, kept apart from the packaged one.
-"$goje" build -o "$tmp/autopilot" -name hero -tags goje_hero_smoke -target web ./examples/hero
+"$goje" build -o "$tmp/autopilot" -name hero -tags goje_hero_smoke -target web "$hero"
 "$node" scripts/smoke-hero.mjs "$tmp/dist1/web" "$tmp/autopilot/web"
 
 release=$tmp/dist1/release

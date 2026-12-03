@@ -1,0 +1,22 @@
+{
+  "version": 4,
+  "rows": [
+    ".........",
+    ".........",
+    ".........",
+    ".........",
+    ".........",
+    "........."
+  ],
+  "placements": [],
+  "zones": [],
+  "ground": [
+    {"id": 1, "kind": "ramp_pos_x", "x": 2, "y": 0, "w": 3, "h": 2, "low": 0, "high": 24, "one_way": false, "layer": "ramp"},
+    {"id": 2, "kind": "flat", "x": 5, "y": 0, "w": 1, "h": 2, "low": 24, "high": 24, "one_way": false, "layer": "landing"},
+    {"id": 3, "kind": "flat", "x": 2, "y": 3, "w": 1, "h": 2, "low": 8, "high": 8, "one_way": false, "layer": "stair"},
+    {"id": 4, "kind": "flat", "x": 3, "y": 3, "w": 1, "h": 2, "low": 16, "high": 16, "one_way": false, "layer": "stair"},
+    {"id": 5, "kind": "flat", "x": 4, "y": 3, "w": 1, "h": 2, "low": 24, "high": 24, "one_way": false, "layer": "stair"},
+    {"id": 6, "kind": "flat", "x": 6, "y": 3, "w": 2, "h": 2, "low": 40, "high": 40, "one_way": true, "layer": "ledge"}
+  ],
+  "layers": ["ramp", "landing", "stair", "ledge"]
+}

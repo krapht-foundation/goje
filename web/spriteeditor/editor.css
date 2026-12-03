@@ -18,3 +18,4 @@ canvas { display: block; image-rendering: pixelated; }
 }
 #sheet { cursor: crosshair; touch-action: none; }
 #preview { outline: 1px solid currentColor; max-width: 100%; }
+#event, #hitbox { min-width: 16rem; }

@@ -194,7 +194,10 @@ func (f Frame) validateData() error {
 	}
 	for _, name := range f.Events {
 		if !validName(name) {
-			return fmt.Errorf("invalid event name %q", name)
+			return fmt.Errorf(
+				"invalid event name %q: use 1–32 lowercase letters, digits, or underscores, starting with a letter",
+				name,
+			)
 		}
 	}
 	if len(f.Hitboxes) > MaxFrameHitboxes {
@@ -203,11 +206,18 @@ func (f Frame) validateData() error {
 	for _, box := range f.Hitboxes {
 		r := box.Rect
 		if !validName(box.Name) {
-			return fmt.Errorf("invalid hitbox name %q", box.Name)
+			return fmt.Errorf(
+				"invalid hitbox name %q: use 1–32 lowercase letters, digits, or underscores, starting with a letter",
+				box.Name,
+			)
 		}
 		if r.Empty() || r.Dx() > maxBox || r.Dy() > maxBox ||
 			r.Min.X < -maxBox || r.Min.X > maxBox || r.Min.Y < -maxBox || r.Min.Y > maxBox {
-			return fmt.Errorf("hitbox %q is empty or outside ±%d pixels", box.Name, maxBox)
+			return fmt.Errorf(
+				"hitbox %q needs a width and height of 1–%d and x and y within ±%[2]d",
+				box.Name,
+				maxBox,
+			)
 		}
 	}
 	return nil

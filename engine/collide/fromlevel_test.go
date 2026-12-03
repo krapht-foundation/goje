@@ -82,3 +82,53 @@ func TestFromLevelRejectsAnEmptyLevel(t *testing.T) {
 		t.Error("an empty level must not build a world")
 	}
 }
+
+func TestLevelGroundMatchesAGroundBuiltByHand(t *testing.T) {
+	t.Parallel()
+
+	board, err := level.Decode(strings.NewReader(`{"version": 4, "rows": ["....", "...."],
+  "placements": [], "zones": [], "ground": [
+  {"id": 7, "kind": "ramp_neg_y", "x": 0, "y": 0, "w": 2, "h": 2, "low": 4, "high": 20, "one_way": false},
+  {"id": 8, "kind": "flat", "x": 2, "y": 1, "w": 2, "h": 1, "low": 12, "high": 12, "one_way": true}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := collide.LevelGround(board)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := collide.NewGround(4, 2, []collide.Surface{
+		{ID: 7, Footprint: tiles(0, 0, 2, 2), Kind: collide.RampNegY, Low: 4, High: 20},
+		{ID: 8, Footprint: tiles(2, 1, 4, 2), Kind: collide.Flat, Low: 12, High: 12, OneWay: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []uint64{7, 8} {
+		a, aok := got.Surface(id)
+		b, bok := want.Surface(id)
+		if !aok || !bok || a != b {
+			t.Errorf("surface %d = %+v, %v; want %+v", id, a, aok, b)
+		}
+	}
+	probe := tiles(0, 0, 1, 1)
+	a, _ := got.Support(probe, 100*fixed.FineOne, false)
+	b, _ := want.Support(probe, 100*fixed.FineOne, false)
+	if a != b {
+		t.Errorf("support = %+v, want %+v", a, b)
+	}
+
+	none, err := collide.LevelGround(mustBoard(t, `{"version": 1, "rows": ["."], "placements": []}`))
+	if err != nil || none != nil {
+		t.Errorf("a level without surfaces gave %v, %v; want nil, nil", none, err)
+	}
+}
+
+func mustBoard(t *testing.T, text string) level.Board {
+	t.Helper()
+	board, err := level.Decode(strings.NewReader(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return board
+}

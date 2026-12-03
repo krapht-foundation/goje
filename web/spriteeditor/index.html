@@ -10,7 +10,7 @@
 <body>
   <main>
     <h1>Goje Sprite Clip Editor</h1>
-    <p>Author v1 sprite clips for an existing PNG sheet. Files stay in this browser; only the JSON sidecar is downloaded.</p>
+    <p>Author sprite clips, with their events and hitboxes, for an existing PNG sheet. Files stay in this browser; only the JSON sidecar is downloaded.</p>
 
     <fieldset id="files" disabled>
       <legend>Files</legend>
@@ -44,7 +44,7 @@
         </fieldset>
         <p id="sheet-help">Drag on the sheet to fill the rectangle fields, or type exact values. Rectangles are in sheet pixels; right and bottom edges are exclusive. Nothing changes until you press a commit button.</p>
         <div class="scroller">
-          <canvas id="sheet" width="1" height="1" role="img" aria-label="Sprite sheet; drag to select a frame rectangle" aria-describedby="sheet-help"></canvas>
+          <canvas id="sheet" width="1" height="1" role="img" tabindex="0" aria-label="Sprite sheet; drag to select a frame rectangle or hitbox" aria-describedby="sheet-help hitbox-pointer-help"></canvas>
         </div>
       </section>
 
@@ -83,6 +83,40 @@
           <button id="delete-frame" type="button">Delete frame</button>
           <button id="move-up" type="button">Move up</button>
           <button id="move-down" type="button">Move down</button>
+        </fieldset>
+
+        <fieldset id="events" disabled>
+          <legend>Events of the selected frame</legend>
+          <label for="event">Events (up to 8)</label>
+          <select id="event" size="4"></select>
+          <label for="event-name">Event name</label>
+          <input id="event-name" type="text" value="step" maxlength="32" pattern="[a-z][a-z0-9_]*" autocomplete="off" spellcheck="false" aria-describedby="event-help">
+          <p id="event-help" class="help">Lowercase letter first, then lowercase letters, digits, or underscores (up to 32). A name may repeat. Events are reported in this order when playback enters the frame.</p>
+          <button id="add-event" type="button">Add event</button>
+          <button id="rename-event" type="button">Rename event</button>
+          <button id="remove-event" type="button">Remove event</button>
+          <button id="event-up" type="button">Move event earlier</button>
+          <button id="event-down" type="button">Move event later</button>
+        </fieldset>
+
+        <fieldset id="hitboxes" disabled>
+          <legend>Hitboxes of the selected frame</legend>
+          <label for="hitbox">Hitboxes (up to 8)</label>
+          <select id="hitbox" size="4"></select>
+          <div class="fields">
+            <label for="hitbox-name">Hitbox name</label><input id="hitbox-name" type="text" value="hit" maxlength="32" pattern="[a-z][a-z0-9_]*" autocomplete="off" spellcheck="false">
+            <label for="hitbox-x">Hitbox X</label><input id="hitbox-x" type="number" min="-4096" max="4096" step="1" required>
+            <label for="hitbox-y">Hitbox Y</label><input id="hitbox-y" type="number" min="-4096" max="4096" step="1" required>
+            <label for="hitbox-width">Hitbox width</label><input id="hitbox-width" type="number" min="1" max="4096" step="1" required>
+            <label for="hitbox-height">Hitbox height</label><input id="hitbox-height" type="number" min="1" max="4096" step="1" required>
+          </div>
+          <label><input id="tool-frame" name="tool" type="radio" checked> Pointer draws frame rectangles</label>
+          <label><input id="tool-hitbox" name="tool" type="radio"> Pointer edits hitboxes</label>
+          <p id="hitbox-pointer-help" class="help">With the pointer set to hitboxes, drag on the sheet to draw a hitbox on the selected frame, drag inside the selected hitbox to move it, or drag one of its corners to resize it. Escape cancels a drag. With the sheet focused, the arrow keys move the selected hitbox by one pixel and Shift with an arrow resizes it by one pixel.</p>
+          <p class="help">A hitbox is in sheet pixels relative to the frame's pivot, with x to the right and y down. It may extend outside the frame. Add hitbox uses the name and the frame's own rectangle; Apply hitbox commits the name and the four numbers to the selected hitbox.</p>
+          <button id="add-hitbox" type="button">Add hitbox</button>
+          <button id="apply-hitbox" type="button">Apply hitbox</button>
+          <button id="remove-hitbox" type="button">Remove hitbox</button>
         </fieldset>
       </section>
 

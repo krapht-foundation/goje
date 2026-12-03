@@ -15,7 +15,7 @@ The smoke test reports edit and export timings separately for a 128 × 128 level
 
 ## Draw zones
 
-A zone is a tile-aligned rectangle with a game-defined kind, a role, and a vertical extent. A **solid** zone blocks bodies whose height overlaps its own, such as a raised deck that characters walk beneath. A **trigger** zone blocks nothing and reports when a body enters or leaves, such as a doorway or an alarm line. A level that has zones is a [version 2 level](../specs/level-v2.md). The Level Builder reads both versions, writes version 1 when a level has no zones, and keeps zones you do not touch.
+A zone is a tile-aligned rectangle with a game-defined kind, a role, and a vertical extent. A **solid** zone blocks bodies whose height overlaps its own, such as a raised deck that characters walk beneath. A **trigger** zone blocks nothing and reports when a body enters or leaves, such as a doorway or an alarm line. A level that has zones is a [version 2 level](../specs/level-v2.md). The Level Builder reads versions 1 to 4, keeps zones you do not touch, and writes the lowest version that holds what the level has, so a level you only paint on keeps its version and its bytes.
 
 1. Open a level, such as the [courtyard](../cmd/playground/levels/courtyard.json) or the [yard](../cmd/playground/levels/yard.json).
 2. In the **Zones** panel, set the kind, the role, and the **Bottom** and **Top** heights in projected pixels. A deck that characters walk under might be `deck`, solid, 24 to 32. A doorway is `door`, trigger, 0 to 32.
@@ -31,7 +31,7 @@ Run `make smoke-placement-editor` to exercise adding, rejecting, changing, delet
 
 ## Set what units can see
 
-A level can set how far units see and which cells block their sight. A level with a sight radius is a [version 3 level](../specs/level-v3.md); the Level Builder writes version 1 or 2, as before, when the radius is 0.
+A level can set how far units see and which cells block their sight. A level with a sight radius is a [version 3 level](../specs/level-v3.md); with a radius of 0 the Level Builder writes the lowest version that holds the rest of the level.
 
 1. Open a level, such as the [versus level](../cmd/playground/levels/versus.json).
 2. In the **Vision** panel, type the **Sight radius** in cells, from 1 to 181, and choose **Set sight radius**. Type 0 to remove it. Each change is one action that **Undo** and **Redo** step through, and the field follows them.
@@ -41,6 +41,39 @@ A level can set how far units see and which cells block their sight. A level wit
 A game reads the radius from `board.Sight()` and builds its blocked mask once from `board.SightBlocked(x, y)`, then adds its walls to that mask.
 
 After `make setup-web` and `make build-level-editor`, run `PLAYWRIGHT_BROWSERS_PATH=.build/playwright node scripts/smoke-versus-editor.mjs /tmp/versus.json`. It strips the shipped versus level to its terrain, sets the radius, undoes and redoes it, adds the twelve units and both hedges through the forms, and checks that the export equals the shipped file byte for byte.
+
+## Draw ground
+
+Ground gives the level height. A surface is a tile-aligned rectangle with a kind, a low and a high height in projected pixels, and a one-way flag. A `flat` surface has one height. A ramp rises from `low` to `high` toward `+X`, `-X`, `+Y`, or `-Y`, as [the terrain specification](../specs/terrain-m36.md#surfaces-and-ground) defines. A one-way surface is jumped up through and stood on. A level with ground, layers, or a layer on any object is a [version 4 level](../specs/level-v4.md). The surface is data only: a game decides what it means, and `collide.LevelGround` turns a level's surfaces into a `collide.Ground`.
+
+1. Open a level, such as the [skirmish](../cmd/playground/levels/skirmish.json).
+2. In the **Ground** panel, choose the kind and the heights. A flat surface takes one height, **Low**, and a ramp takes **Low** and **High** with **High** above **Low**. Check **One-way** for a surface that is jumped up through. Choose a **Layer** or leave it as **No layer**.
+3. Select **Draw surface**. Drag a rectangle on the grid, or click one corner and then the opposite corner. With the keyboard, press **Enter** or **Space** on one corner and again on the other. **Escape** cancels a pending corner. You can also type the column, row, width, and height and choose **Add surface**.
+4. Choose a surface in the list to see its outline and values. Change the fields and choose **Apply to selected surface**, or choose **Delete selected surface**. Every add, apply, and delete is one action that **Undo** and **Redo** step through. A surface that leaves the board, has no cells, a flat surface with two heights, or a ramp whose high height is not above its low height is rejected with a message, and nothing changes.
+5. Surfaces are tinted on the grid with text that does not depend on color: `F 8` is a flat surface at 8, and `R+X 0→24` is a ramp rising toward `+X` from 0 to 24. A ramp also shows an arrow toward its high edge, and a one-way surface has a dashed top edge and a `↥` after its kind.
+
+A level holds at most 1,024 surfaces, and surfaces may overlap each other, zones, walls, and placements. Export writes the level as version 4, and undoing every ground edit writes back the version and bytes the level had before. Run `make smoke-level-ground` to draw, reject, edit, delete, undo, redo, and export surfaces in Chromium and compare the export byte for byte. Run `make smoke-terrace-roundtrip` to author the shipped terrace from a bare floor with the Ground and Layers panels, check that the export matches the shipped level byte for byte, and play that export on desktop and web.
+
+## Use layers
+
+Layers are names that group placements, zones, and surfaces, so that a game can load or draw one group at a time. A layer name has the shape of a kind and a level holds at most 16. A layer changes nothing about how the level is read or how anything moves.
+
+1. Type a name in the **Layers** panel and choose **Add layer**. The new layer becomes the **chosen layer**: new placements, zones, and surfaces join it. Choose **No layer** to stop that. The Zones and Ground panels have their own **Layer** field, which follows the chosen layer and shows the layer of the zone or surface you select.
+2. To move a placement, select it and choose **Put selected placement on chosen layer**. Edit the layer of a zone or surface in its panel and apply it.
+3. Choose a layer and type a new name, then choose **Rename chosen layer** to rename the layer and the layer of every object that names it. **Remove chosen layer** is refused while any object names the layer, and the message names one of them.
+4. Clear **Show layer** for a layer to hide it. Hidden objects are not drawn and cannot be selected on the grid. Showing and hiding is a view: it is never exported and is not an action in the history.
+
+Every add, rename, remove, and layer change is one action that **Undo** and **Redo** step through. Run `make smoke-level-layers` to add, hide, rename, and remove layers in Chromium and compare the export byte for byte.
+
+## Reuse prefabs
+
+A prefab is a named group of placements, zones, and surfaces with positions relative to a corner, so that a guard post or a bridge can be built once and stamped many times. A set of prefabs is a [prefab library](../specs/prefab-library-v1.md), a separate authoring file that no level or game reads.
+
+1. Choose **Capture prefab**, then drag a rectangle on the grid or click its two corners, after typing the prefab's name in the **Prefabs** panel. You can also type **X**, **Y**, the capture width and height and choose **Capture at X, Y with this size**. The prefab takes every placement whose cell is inside the rectangle and every zone and surface that lies wholly inside it, with their layers. An object that is only partly inside is left out. The rectangle is at most 64 cells on each side and must hold an object, and the name must be new in the library.
+2. Choose **Download library** to save `prefabs.json`. The same content always gives the same bytes. **Open prefab library** replaces the library in the editor, and asks first when it has unsaved changes. **Remove selected prefab** takes a prefab out of the library and does not touch the level.
+3. In any level, choose a prefab in the list. Select **Stamp prefab** and click the cell for the prefab's upper-left corner, or type **X** and **Y** and choose **Stamp selected prefab at X, Y**.
+
+A stamp adds every object or none. New objects take IDs above the largest of their kind in the level, a layer the level lacks is added after the existing ones, and a stamp that would leave the board, put a placement on a wall or an occupied cell, or pass a limit is refused with the first rule it breaks. A capture and a stamp are each one action that **Undo** and **Redo** step through, and undoing a capture removes the prefab again. Run `make smoke-level-prefabs` to capture in one level, download the library, stamp it in another, and compare the export byte for byte.
 
 ## Add and remove placements
 
@@ -58,17 +91,17 @@ After `make setup-web`, run `make build-level-editor` and then `PLAYWRIGHT_BROWS
 
 ## Validate a level from the command line
 
-A Goje level is a JSON document with walkable cells, walls, named placements, from version 2, collision zones, and, from version 3, a sight radius. Edit the [authored courtyard](../cmd/playground/levels/courtyard.json) in a text editor, then validate it from the repository root:
+A Goje level is a JSON document with walkable cells, walls, named placements, from version 2, collision zones, from version 3, a sight radius, and, from version 4, ground surfaces and layers. Edit the [authored courtyard](../cmd/playground/levels/courtyard.json) in a text editor, then validate it from the repository root:
 
 ```sh
 go run ./cmd/levelcheck cmd/playground/levels/courtyard.json
 ```
 
-Replace a `#` with `.` in one of the courtyard rows to open that ground cell. `levelcheck` reports the board size, placement count, and zone count, or points to a malformed field or invalid cell. The courtyard needs one `scout` and one `lookout`; the validator checks the same rule and never rewrites the file, so it rejects the skirmish level, which lists several scouts and guards.
+Replace a `#` with `.` in one of the courtyard rows to open that ground cell. `levelcheck` reports the version, the board size, the placement count, and the zone, surface, and layer counts, or points to a malformed field or invalid cell. The courtyard needs one `scout` and one `lookout`; the validator checks the same rule and never rewrites the file, so it rejects the skirmish level, which lists several scouts and guards.
 
-Other games can use `level.Decode` with a reader they supply. The decoder validates geometry and identifier syntax; the game must decide which placement kinds it can instantiate. See the [v1](../specs/level-v1.md), [v2](../specs/level-v2.md), and [v3](../specs/level-v3.md) format specifications for coordinates, bounds, and compatibility.
+Other games can use `level.Decode` with a reader they supply. The decoder validates geometry and identifier syntax; the game must decide which placement kinds it can instantiate. See the [v1](../specs/level-v1.md), [v2](../specs/level-v2.md), [v3](../specs/level-v3.md), and [v4](../specs/level-v4.md) format specifications for coordinates, bounds, and compatibility.
 
-Tools that already hold terrain rows, placements, and zones can call `level.Encode`. It validates the same constraints as `Decode`, preserves row, placement, and zone order, writes version 1 when there are no zones and version 2 otherwise, and returns deterministic JSON bytes. `level.EncodeSight` takes a sight radius as well and writes version 3 when it is not 0. Neither opens or overwrites a file. The [Level Builder RFC](../rfcs/0005-m4-level-builder.md) describes the browser editor workflow.
+Tools that already hold terrain rows, placements, and zones can call `level.Encode`. It validates the same constraints as `Decode`, preserves row, placement, and zone order, writes version 1 when there are no zones and version 2 otherwise, and returns deterministic JSON bytes. `level.EncodeSight` takes a sight radius as well and writes version 3 when it is not 0. `level.EncodeDocument` takes a `level.Document` that also holds surfaces and layers, and writes the lowest version that holds it, which is version 4 when it has any surface, layer, or layer on an object. None of them opens or overwrites a file. The [Level Builder RFC](../rfcs/0005-m4-level-builder.md) describes the browser editor workflow.
 
 ## Validate a project from the command line
 
@@ -78,7 +111,7 @@ Put a Level Builder export and a Tile Maker PNG in the same project directory. N
 go run ./cmd/projectcheck path/to/project
 ```
 
-`projectcheck` validates the paths and both assets without rewriting them. Unlike `levelcheck`, it does not enforce the courtyard's placement rules. A Go game can call `project.Load` with a filesystem rooted at its `goje.json` and then validate the placement kinds it supports.
+`projectcheck` validates the paths and both assets without rewriting them, and reports the level's version and its surface and layer counts. Unlike `levelcheck`, it does not enforce the courtyard's placement rules. A Go game can call `project.Load` with a filesystem rooted at its `goje.json` and then validate the placement kinds it supports.
 
 ## Route a unit on the ground grid
 

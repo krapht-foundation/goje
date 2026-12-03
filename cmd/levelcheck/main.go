@@ -36,12 +36,19 @@ func check(path string) (err error) {
 	for range layout.Board.Zones() {
 		zones++
 	}
+	surfaces := 0
+	for range layout.Board.Surfaces() {
+		surfaces++
+	}
 	_, err = fmt.Printf(
-		"%s: valid level (%d × %d cells, 2 placements, %d zones)\n",
+		"%s: valid level (version %d, %d × %d cells, 2 placements, %d zones, %d surfaces, %d layers)\n",
 		path,
+		layout.Board.Version(),
 		w,
 		h,
 		zones,
+		surfaces,
+		len(layout.Board.Layers()),
 	)
 	if err != nil {
 		return fmt.Errorf("write validation result: %w", err)

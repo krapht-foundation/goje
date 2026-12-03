@@ -29,11 +29,11 @@ A prefab library is one UTF-8 JSON file of named groups of placements, zones, an
 - Every object lies inside `[0, width) × [0, height)`: a placement's cell, and the whole rectangle of a zone or surface. The other rules of an object are those of version 4: kinds, roles, heights, ramp and flat rules. Two placements of a prefab do not share a cell.
 - A prefab has at least one object.
 
-A reader returns no partial library on failure.
+A reader returns no partial library on failure. `level.DecodePrefabs` reads a library, `level.EncodePrefabs` writes it, and `Prefab.Check` and `level.CheckPrefabs` apply these rules to typed data. The encoder writes each object on its own line and an empty array as `[]`, so the same content gives the same bytes.
 
 ## Capture
 
-`Capture(name, rectangle)` makes a prefab from a level. It takes every placement whose cell is inside the rectangle and every zone and surface whose whole rectangle is inside it, in the level's order, with positions relative to the rectangle's upper-left cell and their layers. An object that is only partly inside is left out. The rectangle must be inside the board, at most 64 cells on each side, and must hold at least one object. The name must be new in the library. Capture adds the prefab to the library, as one undoable action. A level's terrain, IDs, sight radius, and the layers that no captured object names are not captured.
+`Capture(name, rectangle)` makes a prefab from a level. It takes every placement whose cell is inside the rectangle and every zone and surface whose whole rectangle is inside it, in the level's order, with positions relative to the rectangle's upper-left cell and their layers. An object that is only partly inside is left out. The rectangle must be inside the board, at most 64 cells on each side, and must hold at least one object. The name must be new in the library. Capture adds the prefab to the library, as one undoable action whose undo removes the prefab again from the library that was open when it ran. A level's terrain, IDs, sight radius, and the layers that no captured object names are not captured.
 
 ## Stamp
 
@@ -47,7 +47,7 @@ A reader returns no partial library on failure.
 
 ## The library in the editor
 
-The Level Builder opens a library file, lists its prefabs with their sizes and counts, and downloads the library with the same bytes for the same content. A library has its own dirty state. A prefab can be removed from the library, which is one action that does not touch any level. Opening a library replaces the one in the editor, with the discard prompt of the other files when it has unsaved changes.
+The Level Builder opens a library file, lists its prefabs with their sizes and counts, and downloads the library with the same bytes for the same content. A library has its own dirty state. A prefab can be removed from the library, which is one action that does not touch any level. Opening a level keeps the library of the session. Opening a library replaces the one in the editor, with the discard prompt of the other files when it has unsaved changes.
 
 ## Verification
 

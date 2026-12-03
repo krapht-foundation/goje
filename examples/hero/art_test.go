@@ -9,10 +9,12 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/krapht-foundation/goje/examples/hero/arena"
 	"github.com/krapht-foundation/goje/internal/pixelart"
 	"github.com/krapht-foundation/goje/internal/soundmaker"
 	"github.com/krapht-foundation/goje/internal/spriteeditor"
 	"github.com/krapht-foundation/goje/internal/spriteformat"
+	"github.com/krapht-foundation/goje/sprite"
 )
 
 var updateArt = flag.Bool(
@@ -430,5 +432,47 @@ func TestArtMatchesItsSource(t *testing.T) {
 		if !bytes.Equal(got, data) {
 			t.Errorf("%s differs from its source; run the test with -update-art", path)
 		}
+	}
+}
+
+// A swing clip authored with the Sprite Clip Editor's events and hitboxes gives the rules the
+// window and reach of its hitbox.
+func TestSwingFromEditedClip(t *testing.T) {
+	sheet, err := os.ReadFile("assets/hero.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc spriteeditor.Document
+	if ok, openErr := doc.Open(bytes.NewReader(sheet), nil, nil); openErr != nil || !ok {
+		t.Fatalf("open the sheet: %v", openErr)
+	}
+	frame := frame4(0, 0, 24, 20, 12, 20, 4)
+	box := image.Rect(10, -8, 34, 16)
+	for _, step := range []error{
+		doc.AddClip("swing", frame),
+		doc.AddFrame(0, frame4(0, 0, 24, 20, 12, 20, 6)),
+		doc.AddHitbox(0, 1, "hit", box),
+		doc.AddFrame(0, frame4(0, 0, 24, 20, 12, 20, 8)),
+	} {
+		if step != nil {
+			t.Fatal(step)
+		}
+	}
+	data, err := doc.Export()
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := sprite.Decode(bytes.NewReader(sheet), bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	clip, ok := decoded.Clip("swing")
+	if !ok {
+		t.Fatal("the decoded sheet has no swing clip")
+	}
+	got, err := swingOf(clip)
+	want, wantErr := arena.SwingFromClip(4, 10, box)
+	if err != nil || wantErr != nil || got != want {
+		t.Fatalf("swing %+v, %v; want %+v, %v", got, err, want, wantErr)
 	}
 }

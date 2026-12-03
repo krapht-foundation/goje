@@ -62,12 +62,12 @@ button[aria-pressed="true"] {
   font-weight: 600;
 }
 
-button:focus-visible, .group:has(#open:focus-visible) .button, #board:focus-visible {
+button:focus-visible, .group:has(#open:focus-visible) .button, .group:has(#open-library:focus-visible) .button, #board:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
-#open {
+#open, #open-library {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -75,7 +75,7 @@ button:focus-visible, .group:has(#open:focus-visible) .button, #board:focus-visi
   clip-path: inset(50%);
 }
 
-.group:has(#open:disabled) .button {
+.group:has(#open:disabled) .button, .group:has(#open-library:disabled) .button {
   opacity: 0.45;
   cursor: default;
 }
@@ -160,4 +160,21 @@ button:focus-visible, .group:has(#open:focus-visible) .button, #board:focus-visi
 .zones input,
 .zones select {
   font: inherit;
+}
+
+.zones label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+
+#layer-list {
+  flex: 1 1 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#layer-list li {
+  color: var(--muted);
 }

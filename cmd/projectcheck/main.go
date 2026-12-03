@@ -39,12 +39,19 @@ func check(directory string, out io.Writer) (err error) {
 	if loaded.Autotile != nil {
 		autotile = "autotile set"
 	}
+	surfaces := 0
+	for range loaded.Level.Surfaces() {
+		surfaces++
+	}
 	if _, err := fmt.Fprintf(
 		out,
-		"%s: valid project (level %d × %d cells, ground %d × %d pixels, %s)\n",
+		"%s: valid project (level version %d, %d × %d cells, %d surfaces, %d layers, ground %d × %d pixels, %s)\n",
 		directory,
+		loaded.Level.Version(),
 		width,
 		height,
+		surfaces,
+		len(loaded.Level.Layers()),
 		bounds.Dx(),
 		bounds.Dy(),
 		autotile,

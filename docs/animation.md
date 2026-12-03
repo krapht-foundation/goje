@@ -15,6 +15,8 @@ for _, name := range s.player.Events() { // Each event arrives once, as its fram
 
 ## Hitboxes
 
+Author events and hitboxes in the [Sprite Clip Editor](playground.md#author-sprite-clips-in-the-browser), which writes a version 2 file only when a frame has one. Open the downloaded pair with `sprite.Decode`, or check it with `go run ./cmd/spritecheck`. `make smoke-hero-clip-roundtrip` strips Hero's `step` event and `hit` hitbox, re-authors both in the editor, checks that the export is byte-identical to the shipped `hero.json`, and plays a scratch Hero built with it on desktop and web.
+
 A hitbox is a rectangle in sheet pixels relative to the frame's pivot. Hero's swing clip puts a `hit` hitbox on the frame where the blade is out. The rules read the active ticks and the reach from it when the game loads:
 
 ```go

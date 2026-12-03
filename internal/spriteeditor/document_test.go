@@ -203,7 +203,7 @@ func requireEdit(t *testing.T, err error) {
 	}
 }
 
-// The editor does not edit events and hitboxes yet, so replacing a frame must not drop them.
+// Replacing a frame's rectangle, pivot, and duration must not drop its events and hitboxes.
 func TestSetFrameKeepsEventsAndHitboxes(t *testing.T) {
 	t.Parallel()
 	png, _ := fixture(t)
@@ -222,5 +222,233 @@ func TestSetFrameKeepsEventsAndHitboxes(t *testing.T) {
 	if got.Source != moved.Source || got.Ticks != 2 || !slices.Equal(got.Events, first.Events) ||
 		!slices.Equal(got.Hitboxes, first.Hitboxes) {
 		t.Errorf("frame after the edit = %+v", got)
+	}
+}
+
+func draft(t *testing.T) *spriteeditor.Document {
+	t.Helper()
+	png, _ := fixture(t)
+	var doc spriteeditor.Document
+	if ok, err := doc.Open(bytes.NewReader(png), nil, nil); err != nil || !ok {
+		t.Fatalf("open: %v", err)
+	}
+	first := spriteformat.Frame{Source: image.Rect(2, 3, 6, 9), Pivot: image.Pt(4, 6), Ticks: 1}
+	requireEdit(t, doc.AddClip("swing", first))
+	requireEdit(t, doc.AddFrame(0, first))
+	return &doc
+}
+
+func TestEventEditsAreOneUndoableActionEach(t *testing.T) {
+	t.Parallel()
+	doc := draft(t)
+	doc.MarkSaved()
+	steps := []struct {
+		name string
+		edit func() error
+		want []string
+	}{
+		{"add", func() error { return doc.AddEvent(0, 1, "step") }, []string{"step"}},
+		{"add again", func() error { return doc.AddEvent(0, 1, "dust") }, []string{"step", "dust"}},
+		{
+			"repeat",
+			func() error { return doc.AddEvent(0, 1, "step") },
+			[]string{"step", "dust", "step"},
+		},
+		{
+			"rename",
+			func() error { return doc.RenameEvent(0, 1, 1, "puff") },
+			[]string{"step", "puff", "step"},
+		},
+		{
+			"move later",
+			func() error { return doc.MoveEvent(0, 1, 0, 2) },
+			[]string{"puff", "step", "step"},
+		},
+		{
+			"move earlier",
+			func() error { return doc.MoveEvent(0, 1, 2, 0) },
+			[]string{"step", "puff", "step"},
+		},
+		{"remove", func() error { return doc.RemoveEvent(0, 1, 0) }, []string{"puff", "step"}},
+	}
+	for _, s := range steps {
+		requireEdit(t, s.edit())
+		if got := doc.Clips()[0].Frames[1].Events; !slices.Equal(got, s.want) || !doc.Dirty() {
+			t.Fatalf("%s: events %v, want %v", s.name, got, s.want)
+		}
+	}
+	if len(doc.Clips()[0].Frames[0].Events) != 0 {
+		t.Fatal("an edit of one frame reached another")
+	}
+	for i := len(steps) - 2; i >= 0; i-- {
+		if !doc.Undo() || !slices.Equal(doc.Clips()[0].Frames[1].Events, steps[i].want) {
+			t.Fatalf("undo to %q gave %v", steps[i].name, doc.Clips()[0].Frames[1].Events)
+		}
+	}
+	if !doc.Undo() || len(doc.Clips()[0].Frames[1].Events) != 0 || doc.Dirty() {
+		t.Fatal("undoing every event edit did not restore the saved frame in as many steps")
+	}
+	for range steps {
+		if !doc.Redo() {
+			t.Fatal("redo lost an event edit")
+		}
+	}
+	if doc.Redo() || !slices.Equal(doc.Clips()[0].Frames[1].Events, steps[len(steps)-1].want) {
+		t.Fatal("redo did not return to the last event edit")
+	}
+}
+
+func TestEventRules(t *testing.T) {
+	t.Parallel()
+	doc := draft(t)
+	for _, name := range []string{"", "Step", "1step", "step-1", "a b", strings.Repeat("a", 33)} {
+		if err := doc.AddEvent(0, 0, name); err == nil || !strings.Contains(err.Error(), "lowercase") {
+			t.Errorf("event name %q gave %v, want the rule", name, err)
+		}
+	}
+	for range spriteformat.MaxFrameEvents {
+		requireEdit(t, doc.AddEvent(0, 0, "a"))
+	}
+	if err := doc.AddEvent(
+		0,
+		0,
+		"a",
+	); err == nil ||
+		!strings.Contains(err.Error(), "at most 8 events") {
+		t.Errorf("ninth event gave %v", err)
+	}
+	requireEdit(t, doc.AddEvent(0, 1, strings.Repeat("a", 32)))
+	if doc.RenameEvent(0, 0, 0, "Bad") == nil || doc.RenameEvent(0, 0, 8, "ok") == nil ||
+		doc.RemoveEvent(
+			0,
+			0,
+			-1,
+		) == nil || doc.MoveEvent(0, 0, 0, 8) == nil || doc.AddEvent(0, 2, "a") == nil ||
+		doc.AddEvent(1, 0, "a") == nil {
+		t.Error("an invalid event edit was accepted")
+	}
+	if len(doc.Clips()[0].Frames[0].Events) != 8 {
+		t.Error("a refused edit changed the frame")
+	}
+}
+
+func TestHitboxEditsAreOneUndoableActionEach(t *testing.T) {
+	t.Parallel()
+	doc := draft(t)
+	requireEdit(t, doc.AddHitbox(0, 0, "hit", image.Rect(-4, -6, 0, 3)))
+	requireEdit(t, doc.AddHitbox(0, 0, "hurt", image.Rect(0, 0, 5, 5)))
+	requireEdit(t, doc.SetHitbox(0, 0, 0, "blade", image.Rect(8, -12, 32, 12)))
+	requireEdit(t, doc.RemoveHitbox(0, 0, 1))
+	want := []spriteformat.Hitbox{{Name: "blade", Rect: image.Rect(8, -12, 32, 12)}}
+	if got := doc.Clips()[0].Frames[0].Hitboxes; !slices.Equal(got, want) ||
+		len(doc.Clips()[0].Frames[1].Hitboxes) != 0 {
+		t.Fatalf("hitboxes %v, want %v", got, want)
+	}
+	for _, n := range []int{2, 2, 1, 0} {
+		if !doc.Undo() || len(doc.Clips()[0].Frames[0].Hitboxes) != n {
+			t.Fatalf("undo did not step back to %d hitboxes", n)
+		}
+	}
+	for range 4 {
+		if !doc.Redo() {
+			t.Fatal("redo lost a hitbox edit")
+		}
+	}
+	if doc.Redo() || !slices.Equal(doc.Clips()[0].Frames[0].Hitboxes, want) {
+		t.Fatal("redo did not return to the last hitbox edit")
+	}
+}
+
+func TestHitboxLimits(t *testing.T) {
+	t.Parallel()
+	doc := draft(t)
+	requireEdit(t, doc.AddHitbox(0, 0, "a", image.Rect(-4096, -4096, 0, 0)))
+	requireEdit(t, doc.AddHitbox(0, 0, "b", image.Rect(4096, 4096, 8192, 8192)))
+	for name, c := range map[string]struct {
+		name string
+		rect image.Rectangle
+	}{
+		"bad name":        {"Hit", image.Rect(0, 0, 1, 1)},
+		"empty":           {"a", image.Rect(0, 0, 0, 1)},
+		"negative size":   {"a", image.Rectangle{Min: image.Pt(2, 2), Max: image.Pt(1, 1)}},
+		"too wide":        {"a", image.Rect(0, 0, 4097, 1)},
+		"too tall":        {"a", image.Rect(0, 0, 1, 4097)},
+		"x too far left":  {"a", image.Rect(-4097, 0, -4090, 1)},
+		"y too far down":  {"a", image.Rect(0, 4097, 1, 4100)},
+		"x too far right": {"a", image.Rect(4097, 0, 4100, 1)},
+		"y too far up":    {"a", image.Rect(0, -4097, 1, -4090)},
+	} {
+		err := doc.AddHitbox(0, 0, c.name, c.rect)
+		if err == nil ||
+			!strings.Contains(err.Error(), "invalid hitbox name") &&
+				!strings.Contains(err.Error(), "4096") {
+			t.Errorf("%s gave %v, want the rule", name, err)
+		}
+	}
+	for range spriteformat.MaxFrameHitboxes - 2 {
+		requireEdit(t, doc.AddHitbox(0, 0, "a", image.Rect(0, 0, 1, 1)))
+	}
+	if err := doc.AddHitbox(
+		0,
+		0,
+		"a",
+		image.Rect(0, 0, 1, 1),
+	); err == nil ||
+		!strings.Contains(err.Error(), "at most 8 hitboxes") {
+		t.Errorf("ninth hitbox gave %v", err)
+	}
+	if doc.SetHitbox(0, 0, 0, "a", image.Rectangle{}) == nil ||
+		doc.SetHitbox(0, 0, 8, "a", image.Rect(0, 0, 1, 1)) == nil ||
+		doc.RemoveHitbox(0, 0, 8) == nil {
+		t.Error("an invalid hitbox edit was accepted")
+	}
+	if got := doc.Clips()[0].Frames[0].Hitboxes[0].Rect; got != image.Rect(-4096, -4096, 0, 0) {
+		t.Errorf("a refused edit changed a hitbox: %v", got)
+	}
+}
+
+func TestDuplicateAndDeleteCarryEventsAndHitboxes(t *testing.T) {
+	t.Parallel()
+	doc := draft(t)
+	requireEdit(t, doc.AddEvent(0, 0, "step"))
+	requireEdit(t, doc.AddHitbox(0, 0, "hit", image.Rect(1, 1, 3, 3)))
+	requireEdit(t, doc.DuplicateFrame(0, 0))
+	frames := doc.Clips()[0].Frames
+	if !frames[1].Equal(frames[0]) || len(frames[1].Events) != 1 || len(frames[1].Hitboxes) != 1 {
+		t.Fatalf("duplicate lost data: %+v", frames[1])
+	}
+	requireEdit(t, doc.RenameEvent(0, 1, 0, "dust"))
+	requireEdit(t, doc.SetHitbox(0, 1, 0, "hit", image.Rect(2, 2, 4, 4)))
+	if f := doc.Clips()[0].Frames[0]; f.Events[0] != "step" ||
+		f.Hitboxes[0].Rect != image.Rect(1, 1, 3, 3) {
+		t.Fatalf("editing the copy changed the original: %+v", f)
+	}
+	requireEdit(t, doc.DeleteFrame(0, 0))
+	if f := doc.Clips()[0].Frames[0]; f.Events[0] != "dust" {
+		t.Fatalf("deleting a frame kept the wrong data: %+v", f)
+	}
+}
+
+func TestExportVersionFollowsEventsAndHitboxes(t *testing.T) {
+	t.Parallel()
+	png, json := fixture(t)
+	doc := opened(t, png, json)
+	if !bytes.Equal(export(t, doc), export(t, opened(t, png, export(t, doc)))) ||
+		!strings.HasPrefix(string(export(t, doc)), `{"version":1,`) {
+		t.Fatal("a version 1 file did not stay version 1")
+	}
+	before := export(t, doc)
+	requireEdit(t, doc.AddEvent(0, 0, "step"))
+	if !strings.HasPrefix(string(export(t, doc)), `{"version":2,`) {
+		t.Fatal("an event did not make version 2")
+	}
+	requireEdit(t, doc.RemoveEvent(0, 0, 0))
+	requireEdit(t, doc.AddHitbox(1, 2, "hit", image.Rect(0, 0, 4, 4)))
+	if !strings.HasPrefix(string(export(t, doc)), `{"version":2,`) {
+		t.Fatal("a hitbox did not make version 2")
+	}
+	requireEdit(t, doc.RemoveHitbox(1, 2, 0))
+	if !bytes.Equal(export(t, doc), before) {
+		t.Fatal("removing the last event and hitbox did not return to the original version 1 bytes")
 	}
 }

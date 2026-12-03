@@ -85,10 +85,22 @@ func main() {
 			for i, clip := range clips {
 				frames := make([]any, len(clip.Frames))
 				for j, f := range clip.Frames {
+					events := make([]any, len(f.Events))
+					for k, name := range f.Events {
+						events[k] = name
+					}
+					boxes := make([]any, len(f.Hitboxes))
+					for k, b := range f.Hitboxes {
+						boxes[k] = map[string]any{
+							"name": b.Name, "x": b.Rect.Min.X, "y": b.Rect.Min.Y,
+							"width": b.Rect.Dx(), "height": b.Rect.Dy(),
+						}
+					}
 					frames[j] = map[string]any{
 						"x": f.Source.Min.X, "y": f.Source.Min.Y,
 						"width": f.Source.Dx(), "height": f.Source.Dy(),
 						"pivotX": f.Pivot.X, "pivotY": f.Pivot.Y, "ticks": f.Ticks,
+						"events": events, "hitboxes": boxes,
 					}
 				}
 				list[i] = map[string]any{"name": clip.Name, "frames": frames}
@@ -265,9 +277,89 @@ func edit(doc *spriteeditor.Document, args []js.Value) error {
 			return errors.New("frame destination must be an integer")
 		}
 		return doc.MoveFrame(clip, index, to)
+	case "addEvent":
+		eventName, err := text(value)
+		if err != nil {
+			return err
+		}
+		return doc.AddEvent(clip, index, eventName)
+	case "renameEvent":
+		i, err := position(value, "index")
+		if err != nil {
+			return err
+		}
+		eventName, err := text(field(value, "name"))
+		if err != nil {
+			return err
+		}
+		return doc.RenameEvent(clip, index, i, eventName)
+	case "removeEvent":
+		i, err := position(value, "index")
+		if err != nil {
+			return err
+		}
+		return doc.RemoveEvent(clip, index, i)
+	case "moveEvent":
+		from, err := position(value, "index")
+		if err != nil {
+			return err
+		}
+		to, err := position(value, "to")
+		if err != nil {
+			return err
+		}
+		return doc.MoveEvent(clip, index, from, to)
+	case "addHitbox":
+		boxName, rect, err := hitbox(value)
+		if err != nil {
+			return err
+		}
+		return doc.AddHitbox(clip, index, boxName, rect)
+	case "setHitbox":
+		i, err := position(value, "index")
+		if err != nil {
+			return err
+		}
+		boxName, rect, err := hitbox(value)
+		if err != nil {
+			return err
+		}
+		return doc.SetHitbox(clip, index, i, boxName, rect)
+	case "removeHitbox":
+		i, err := position(value, "index")
+		if err != nil {
+			return err
+		}
+		return doc.RemoveHitbox(clip, index, i)
 	default:
 		return fmt.Errorf("unknown edit %q", name)
 	}
+}
+
+// position reads a list index; the edit model reports one outside the list.
+func position(v js.Value, key string) (int, error) {
+	i, ok := integer(field(v, key))
+	if !ok {
+		return 0, fmt.Errorf("%s must be an integer", key)
+	}
+	return i, nil
+}
+
+// hitbox builds the rectangle without image.Rect, as frame does, so validation sees a negative
+// size.
+func hitbox(v js.Value) (string, image.Rectangle, error) {
+	name, err := text(field(v, "name"))
+	if err != nil {
+		return "", image.Rectangle{}, err
+	}
+	var n [4]int
+	for i, key := range [...]string{"x", "y", "width", "height"} {
+		var ok bool
+		if n[i], ok = integer(field(v, key)); !ok {
+			return "", image.Rectangle{}, fmt.Errorf("hitbox %s must be an integer", key)
+		}
+	}
+	return name, image.Rectangle{Min: image.Pt(n[0], n[1]), Max: image.Pt(n[0]+n[2], n[1]+n[3])}, nil
 }
 
 // frame builds the rectangle without image.Rect, whose canonicalization would
@@ -296,10 +388,10 @@ func field(v js.Value, key string) js.Value {
 }
 
 // text checks the JS string length before copying it to Go. The document
-// applies the exact clip name rules after conversion.
+// applies the exact name rules after conversion.
 func text(v js.Value) (string, error) {
 	if v.Type() != js.TypeString || js.Global().Get("Object").Invoke(v).Length() > 64 {
-		return "", errors.New("invalid clip name")
+		return "", errors.New("a name must be text of at most 64 characters")
 	}
 	return v.String(), nil
 }

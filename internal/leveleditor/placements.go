@@ -32,7 +32,7 @@ func (d *Document) AddPlacement(p level.Placement) (uint32, error) {
 	} else if d.placementIndex(p.ID) >= 0 {
 		return 0, fmt.Errorf("add placement: ID %d is already in use", p.ID)
 	}
-	if err := p.Check(d.width, d.height); err != nil {
+	if err := errors.Join(p.Check(d.width, d.height), d.checkLayer(p.Layer)); err != nil {
 		return 0, fmt.Errorf("add placement: %w", err)
 	}
 	i, _ := d.index(p.X, p.Y)

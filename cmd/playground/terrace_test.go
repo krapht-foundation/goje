@@ -1,10 +1,13 @@
 package main
 
 import (
+	"image/color"
 	"math"
 	"testing"
 
 	"github.com/krapht-foundation/goje/engine"
+	"github.com/krapht-foundation/goje/engine/collide"
+	"github.com/krapht-foundation/goje/engine/fixed"
 )
 
 func terraceTick(t *testing.T, sim *terraceSim, in engine.Input) {
@@ -16,7 +19,11 @@ func terraceTick(t *testing.T, sim *terraceSim, in engine.Input) {
 
 func newTestTerrace(t *testing.T) *terraceSim {
 	t.Helper()
-	sim, err := newTerraceSim()
+	board, err := loadTerrace(authoredFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sim, err := newTerraceSim(board)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,5 +209,73 @@ func TestTerraceRestartRestoresTheSpawn(t *testing.T) {
 	}
 	if previous.sim.space.Hash() != moved {
 		t.Error("the restart tick moved the previous scene")
+	}
+}
+
+// terraceConstants is the ground that the terrace was built from before it read
+// levels/terrace.json.
+func terraceConstants() []collide.Surface {
+	return []collide.Surface{
+		{ID: 1, Footprint: yardTiles(2, 0, 5, 2), Kind: collide.RampPosX, Low: 0, High: 24},
+		{ID: 2, Footprint: yardTiles(5, 0, 6, 2), Low: 24, High: 24},
+		{ID: 3, Footprint: yardTiles(2, 3, 3, 5), Low: 8, High: 8},
+		{ID: 4, Footprint: yardTiles(3, 3, 4, 5), Low: 16, High: 16},
+		{ID: 5, Footprint: yardTiles(4, 3, 5, 5), Low: 24, High: 24},
+		{ID: 6, Footprint: yardTiles(6, 3, 8, 5), Low: 40, High: 40, OneWay: true},
+	}
+}
+
+func TestTheLevelGroundEqualsTheOriginalConstants(t *testing.T) {
+	t.Parallel()
+
+	board, err := loadTerrace(authoredFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fromLevel, err := collide.LevelGround(board)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := collide.NewGround(terraceWidth, terraceHeight, terraceConstants())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range terraceConstants() {
+		if got, ok := fromLevel.Surface(s.ID); !ok || got != s {
+			t.Errorf("surface %d: level has %+v (found %t), constants have %+v", s.ID, got, ok, s)
+		}
+	}
+	// Probe quarter-tile rectangles at heights around every surface.
+	for y := range terraceHeight * 4 {
+		for x := range terraceWidth * 4 {
+			lo := fixed.Vec2{X: fixed.FromInt(x) / 4, Y: fixed.FromInt(y) / 4}
+			rect := fixed.Rect{
+				Min: lo,
+				Max: fixed.Vec2{X: lo.X + fixed.FromInt(1)/4, Y: lo.Y + fixed.FromInt(1)/4},
+			}
+			for _, z := range []fixed.Fine{0, 8 * fixed.FineOne, 24 * fixed.FineOne, 41 * fixed.FineOne} {
+				for _, skip := range []bool{false, true} {
+					a, aok := fromLevel.Support(rect, z, skip)
+					b, bok := want.Support(rect, z, skip)
+					if a != b || aok != bok {
+						t.Fatalf("support at %v z=%v skip=%t: level %+v, constants %+v", rect, z, skip, a, b)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestTheLevelColorsEverySurfaceByItsLayer(t *testing.T) {
+	t.Parallel()
+
+	board, err := loadTerrace(authoredFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tile := range terraceTiles(board) {
+		if tile.color == (color.NRGBA{}) {
+			t.Errorf("the tile at (%.1f, %.1f) has no color", tile.x, tile.y)
+		}
 	}
 }

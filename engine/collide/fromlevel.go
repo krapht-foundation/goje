@@ -79,3 +79,35 @@ func cellRect(x, y, w, h int) fixed.Rect {
 		Max: fixed.Vec2{X: fixed.FromInt(x + w), Y: fixed.FromInt(y + h)},
 	}
 }
+
+// LevelGround returns the ground of a decoded version 4 level: one surface for
+// each of its surfaces, with the footprint of its cells and the surface's own ID,
+// which has a Kind and heights that the level checked. It returns nil, and no
+// error, for a level without surfaces, which is also what a game that wants no
+// ground passes to dynamics.NewSpace.
+func LevelGround(board level.Board) (*Ground, error) {
+	width, height := board.Size()
+	var surfaces []Surface
+	for s := range board.Surfaces() {
+		surfaces = append(surfaces, Surface{
+			ID:        uint64(s.ID),
+			Footprint: cellRect(s.X, s.Y, s.W, s.H),
+			Kind:      surfaceKinds[s.Kind],
+			Low:       int32(s.Low),  // #nosec G115 -- the decoder limits heights to 32,767.
+			High:      int32(s.High), // #nosec G115 -- the decoder limits heights to 32,767.
+			OneWay:    s.OneWay,
+		})
+	}
+	if surfaces == nil {
+		return nil, nil
+	}
+	return NewGround(width, height, surfaces)
+}
+
+var surfaceKinds = map[level.SurfaceKind]SurfaceKind{
+	level.SurfaceFlat:     Flat,
+	level.SurfaceRampPosX: RampPosX,
+	level.SurfaceRampNegX: RampNegX,
+	level.SurfaceRampPosY: RampPosY,
+	level.SurfaceRampNegY: RampNegY,
+}

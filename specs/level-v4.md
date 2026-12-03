@@ -38,6 +38,7 @@ A ramp rises from `low` at the low edge of its rectangle to `high` at the high e
 
 - `Board.Surfaces()` iterates the surfaces in file order. `level.Surface` has `ID`, `Kind`, `X`, `Y`, `W`, `H`, `Low`, `High`, `OneWay`, and `Layer`. `Board.Layers()` returns the layer names in file order. `Placement` and `Zone` gain a `Layer` string, which is empty for none.
 - `level.Document` collects the rows, placements, zones, sight radius, surfaces, and layers of a level, and `level.EncodeDocument(doc)` writes it. `Encode` and `EncodeSight` remain, and give what they gave before. `Document.Check` applies every rule of reading to typed data, so an editor refuses what a reader would.
+- `Board.Version()` returns the version field of the document that `Decode` read, so a tool can report it.
 - `collide.LevelGround(board)` returns the `collide.Ground` of the board's surfaces with the footprints of their cells, or nil when there are none. It uses the surface's ID as the ground's ID. It returns the error of `collide.NewGround` for a surface that ground refuses, which a decoded level cannot have.
 
 ## Encoder output

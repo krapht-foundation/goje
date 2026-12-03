@@ -6,6 +6,7 @@
  * @property {string} kind - Game-defined kind, treated as plain text.
  * @property {number} x - Zero-based column.
  * @property {number} y - Zero-based row.
+ * @property {string} [layer] - Layer name; absent for none.
  */
 
 /**
@@ -19,6 +20,31 @@
  * @property {number} h - Height in cells.
  * @property {number} bottom - Lowest projected pixel of the vertical extent.
  * @property {number} top - Projected pixel just above the vertical extent.
+ * @property {string} [layer] - Layer name; absent for none.
+ */
+
+/**
+ * @typedef {object} Surface
+ * @property {number} id - Stable surface ID.
+ * @property {"flat" | "ramp_pos_x" | "ramp_neg_x" | "ramp_pos_y" | "ramp_neg_y"} kind - Shape of the surface.
+ * @property {number} x - First column.
+ * @property {number} y - First row.
+ * @property {number} w - Width in cells.
+ * @property {number} h - Height in cells.
+ * @property {number} low - Height in projected pixels at the low edge.
+ * @property {number} high - Height in projected pixels at the high edge.
+ * @property {boolean} oneWay - Whether the surface is jumped up through.
+ * @property {string} layer - Layer name, or "" for none.
+ */
+
+/**
+ * @typedef {object} PrefabInfo
+ * @property {string} name - Library name.
+ * @property {number} width - Width in cells.
+ * @property {number} height - Height in cells.
+ * @property {number} placements - Placement count.
+ * @property {number} zones - Zone count.
+ * @property {number} ground - Surface count.
  */
 
 /**
@@ -29,6 +55,10 @@
  * @property {Placement[]} placements - Placements in row-major cell order.
  * @property {Zone[]} zones - Zones in file order.
  * @property {number} sight - Sight radius in cells, or 0 when the level sets none.
+ * @property {Surface[]} ground - Surfaces in file order.
+ * @property {string[]} layers - Layer names in file order.
+ * @property {PrefabInfo[]} prefabs - Prefabs of the library in file order.
+ * @property {boolean} libraryDirty - Whether the library has unexported changes.
  * @property {boolean} dirty - Whether edits have not been exported.
  * @property {boolean} canUndo - Whether undo has an action.
  * @property {boolean} canRedo - Whether redo has an action.
@@ -42,10 +72,10 @@
  * @property {(x: number, y: number) => string} paint - Paint one stroke cell.
  * @property {(commit: boolean) => void} end - Commit or roll back the stroke.
  * @property {(fromX: number, fromY: number, toX: number, toY: number) => string} move - Move a placement.
- * @property {(kind: string, role: string, x: number, y: number, w: number, h: number, bottom: number, top: number) => string} addZone - Append a zone.
- * @property {(id: number, kind: string, role: string, x: number, y: number, w: number, h: number, bottom: number, top: number) => string} editZone - Replace a zone.
+ * @property {(kind: string, role: string, x: number, y: number, w: number, h: number, bottom: number, top: number, layer: string) => string} addZone - Append a zone.
+ * @property {(id: number, kind: string, role: string, x: number, y: number, w: number, h: number, bottom: number, top: number, layer: string) => string} editZone - Replace a zone.
  * @property {(id: number) => string} deleteZone - Remove a zone.
- * @property {(kind: string, x: number, y: number, id: number) => string} addPlacement - Add a placement; ID 0 means the next free ID.
+ * @property {(kind: string, x: number, y: number, id: number, layer: string) => string} addPlacement - Add a placement; ID 0 means the next free ID.
  * @property {(id: number, kind: string) => string} setPlacementKind - Change a placement's kind.
  * @property {(id: number) => string} deletePlacement - Remove a placement.
  * @property {() => string} undo - Undo one action.
@@ -54,9 +84,26 @@
  * @property {() => Uint8Array | string} exportLevel - Encode the document or return a diagnostic.
  * @property {() => string} markExported - Mark the exported revision clean.
  * @property {(radius: number) => string} setSight - Set the sight radius; 0 removes it.
+ * @property {(id: number, layer: string) => string} setPlacementLayer - Put a placement on a layer, or none.
+ * @property {(kind: string, x: number, y: number, w: number, h: number, low: number, high: number, oneWay: boolean, layer: string) => string} addSurface - Append a surface.
+ * @property {(id: number, kind: string, x: number, y: number, w: number, h: number, low: number, high: number, oneWay: boolean, layer: string) => string} editSurface - Replace a surface.
+ * @property {(id: number) => string} deleteSurface - Remove a surface.
+ * @property {(name: string) => string} addLayer - Append a layer.
+ * @property {(name: string, to: string) => string} renameLayer - Rename a layer and every object that names it.
+ * @property {(name: string) => string} removeLayer - Remove an unused layer.
+ * @property {(bytes: Uint8Array) => string} openLibrary - Replace the prefab library.
+ * @property {() => Uint8Array | string} exportLibrary - Encode the library or return a diagnostic.
+ * @property {() => string} markLibraryExported - Mark the library clean.
+ * @property {(name: string, x: number, y: number, w: number, h: number) => string} capture - Capture a rectangle as a prefab.
+ * @property {(name: string, x: number, y: number) => string} stamp - Stamp a prefab with its upper-left cell at a cell.
+ * @property {(name: string) => string} removePrefab - Remove a prefab from the library.
  */
 
 const CELL = 24;
+/** What each rectangle tool draws, for status text. */
+const RECT_NAMES = { zone: "zone", ground: "surface", capture: "prefab rectangle" };
+const SURFACE_ABBREVIATIONS = { flat: "F", ramp_pos_x: "R+X", ramp_neg_x: "R-X", ramp_pos_y: "R+Y", ramp_neg_y: "R-Y" };
+const RAMP_ARROWS = { ramp_pos_x: "→", ramp_neg_x: "←", ramp_pos_y: "↓", ramp_neg_y: "↑" };
 const WALL = 35; // "#"
 const TILE_NAMES = { floor: ".", wall: "#" };
 
@@ -71,6 +118,9 @@ const toolButtons = {
   placement: /** @type {HTMLButtonElement} */ (document.querySelector("#placement")),
   add: /** @type {HTMLButtonElement} */ (document.querySelector("#add-placement")),
   zone: /** @type {HTMLButtonElement} */ (document.querySelector("#zone")),
+  ground: /** @type {HTMLButtonElement} */ (document.querySelector("#ground")),
+  capture: /** @type {HTMLButtonElement} */ (document.querySelector("#capture")),
+  stamp: /** @type {HTMLButtonElement} */ (document.querySelector("#stamp")),
 };
 const undoButton = /** @type {HTMLButtonElement} */ (document.querySelector("#undo"));
 const redoButton = /** @type {HTMLButtonElement} */ (document.querySelector("#redo"));
@@ -98,16 +148,48 @@ const placementY = /** @type {HTMLInputElement} */ (document.querySelector("#pla
 const placementAdd = /** @type {HTMLButtonElement} */ (document.querySelector("#placement-add"));
 const placementApply = /** @type {HTMLButtonElement} */ (document.querySelector("#placement-apply"));
 const placementDelete = /** @type {HTMLButtonElement} */ (document.querySelector("#placement-delete"));
+const q = id => document.querySelector(id);
+const groundPanel = /** @type {HTMLFieldSetElement} */ (q("#ground-panel"));
+const groundSelect = /** @type {HTMLSelectElement} */ (q("#ground-select"));
+const groundKind = /** @type {HTMLSelectElement} */ (q("#ground-kind"));
+const groundLow = /** @type {HTMLInputElement} */ (q("#ground-low"));
+const groundHigh = /** @type {HTMLInputElement} */ (q("#ground-high"));
+const groundLayer = /** @type {HTMLSelectElement} */ (q("#ground-layer"));
+const groundOneWay = /** @type {HTMLInputElement} */ (q("#ground-oneway"));
+const groundNumbers = ["x", "y", "w", "h"].map(name => /** @type {HTMLInputElement} */ (q(`#ground-${name}`)));
+const groundAdd = /** @type {HTMLButtonElement} */ (q("#ground-add"));
+const groundApply = /** @type {HTMLButtonElement} */ (q("#ground-apply"));
+const groundDelete = /** @type {HTMLButtonElement} */ (q("#ground-delete"));
+const zoneLayer = /** @type {HTMLSelectElement} */ (q("#zone-layer"));
+const layerPanel = /** @type {HTMLFieldSetElement} */ (q("#layers"));
+const layerActive = /** @type {HTMLSelectElement} */ (q("#layer-active"));
+const layerName = /** @type {HTMLInputElement} */ (q("#layer-name"));
+const layerList = /** @type {HTMLElement} */ (q("#layer-list"));
+const layerAdd = /** @type {HTMLButtonElement} */ (q("#layer-add"));
+const layerRename = /** @type {HTMLButtonElement} */ (q("#layer-rename"));
+const layerRemove = /** @type {HTMLButtonElement} */ (q("#layer-remove"));
+const layerPlacement = /** @type {HTMLButtonElement} */ (q("#layer-placement"));
+const prefabPanel = /** @type {HTMLFieldSetElement} */ (q("#prefabs"));
+const libraryInput = /** @type {HTMLInputElement} */ (q("#open-library"));
+const libraryDownload = /** @type {HTMLButtonElement} */ (q("#library-download"));
+const prefabSelect = /** @type {HTMLSelectElement} */ (q("#prefab-select"));
+const prefabName = /** @type {HTMLInputElement} */ (q("#prefab-name"));
+const prefabNumbers = ["x", "y", "w", "h"].map(name => /** @type {HTMLInputElement} */ (q(`#prefab-${name}`)));
+const prefabCapture = /** @type {HTMLButtonElement} */ (q("#prefab-capture"));
+const prefabStamp = /** @type {HTMLButtonElement} */ (q("#prefab-stamp"));
+const prefabRemove = /** @type {HTMLButtonElement} */ (q("#prefab-remove"));
 const ctx = /** @type {CanvasRenderingContext2D} */ (board.getContext("2d"));
 
 /** @type {Bridge} */
 let bridge;
 /**
  * Mirror of the Go document used for drawing; refreshed after each change.
- * @type {{width: number, height: number, terrain: Uint8Array, placements: Placement[], byIndex: Map<number, Placement>, byId: Map<number, Placement>, zones: Zone[], sight: number, dirty: boolean, canUndo: boolean, canRedo: boolean} | null}
+ * @type {{width: number, height: number, terrain: Uint8Array, placements: Placement[], byIndex: Map<number, Placement>, byId: Map<number, Placement>, zones: Zone[], ground: Surface[], layers: string[], prefabs: PrefabInfo[], libraryDirty: boolean, sight: number, dirty: boolean, canUndo: boolean, canRedo: boolean} | null}
  */
 let doc = null;
-/** @type {"floor" | "wall" | "placement" | "add" | "zone"} */
+/** @typedef {"floor" | "wall" | "placement" | "add" | "zone" | "ground" | "capture" | "stamp"} Tool */
+
+/** @type {Tool} */
 let tool = "floor";
 const cursor = { x: 0, y: 0 };
 /** @type {number | null} ID of the selected placement: the one chosen for a move, or in the Placements panel. */
@@ -121,8 +203,12 @@ let stroke = null;
 let drag = null;
 /** @type {number | null} ID of the zone shown in the form and outlined on the board. */
 let selectedZoneId = null;
-/** @type {{x: number, y: number} | null} First corner of the zone being drawn. */
-let zoneAnchor = null;
+/** @type {{x: number, y: number} | null} First corner of the zone, surface, or capture rectangle being drawn. */
+let rectAnchor = null;
+/** @type {number | null} ID of the surface shown in the form and outlined on the board. */
+let selectedSurfaceId = null;
+/** Layers hidden in the view. The set is never exported and never reaches Go. */
+const hiddenLayers = new Set();
 let openSeq = 0;
 let baseName = "level";
 let scale = 1;
@@ -161,7 +247,7 @@ function refresh(replaced = false) {
     byIndex.set(i, p);
     byId.set(p.id, p);
     const old = full ? undefined : doc.byId.get(p.id);
-    if (!old || old.x !== p.x || old.y !== p.y || old.kind !== p.kind) {
+    if (!old || old.x !== p.x || old.y !== p.y || old.kind !== p.kind || old.layer !== p.layer) {
       if (old) changed.add(old.y * s.width + old.x);
       changed.add(i);
     }
@@ -170,22 +256,29 @@ function refresh(replaced = false) {
     for (const old of doc.placements) if (!byId.has(old.id)) changed.add(old.y * s.width + old.x);
   }
   const placementsChanged = full || s.placements.length !== doc.placements.length ||
-    s.placements.some((p, n) => { const q = doc.placements[n]; return p.id !== q.id || p.kind !== q.kind || p.x !== q.x || p.y !== q.y; });
+    s.placements.some((p, n) => { const q = doc.placements[n]; return p.id !== q.id || p.kind !== q.kind || p.x !== q.x || p.y !== q.y || p.layer !== q.layer; });
   const zonesChanged = full || JSON.stringify(s.zones) !== JSON.stringify(doc.zones);
+  const groundChanged = full || JSON.stringify(s.ground) !== JSON.stringify(doc.ground);
+  const layersChanged = full || JSON.stringify(s.layers) !== JSON.stringify(doc.layers);
+  const prefabsChanged = full || JSON.stringify(s.prefabs) !== JSON.stringify(doc.prefabs);
   // Only a change from Go overwrites the field, so a refresh never discards typing.
   if (full || s.sight !== doc.sight) sightRadius.value = String(s.sight);
-  doc = { width: s.width, height: s.height, terrain, placements: s.placements, byIndex, byId, zones: s.zones, sight: s.sight, dirty: s.dirty, canUndo: s.canUndo, canRedo: s.canRedo };
+  doc = { width: s.width, height: s.height, terrain, placements: s.placements, byIndex, byId, zones: s.zones, ground: s.ground, layers: s.layers, prefabs: s.prefabs, libraryDirty: s.libraryDirty, sight: s.sight, dirty: s.dirty, canUndo: s.canUndo, canRedo: s.canRedo };
   if (selectedId !== null && !byId.has(selectedId)) selectedId = null;
   if (selectedZoneId !== null && !s.zones.some(z => z.id === selectedZoneId)) selectedZoneId = null;
+  if (selectedSurfaceId !== null && !s.ground.some(g => g.id === selectedSurfaceId)) selectedSurfaceId = null;
   if (full) resizeBoard();
-  if (zonesChanged) {
-    // A zone covers many cells, so redraw the whole board and the list together.
+  if (layersChanged || zonesChanged || groundChanged || placementsChanged) updateLayers();
+  if (zonesChanged || groundChanged || layersChanged) {
+    // A zone or surface covers many cells, so redraw the whole board and the lists together.
     drawAll();
-    updateZoneList();
+    if (zonesChanged) updateZoneList();
+    if (groundChanged) updateGroundList();
   } else {
     for (const i of changed) drawCell(i % doc.width, Math.floor(i / doc.width));
   }
-  if (placementsChanged) updatePlacementList();
+  if (placementsChanged || layersChanged) updatePlacementList();
+  if (prefabsChanged) updatePrefabList();
   updateControls();
   describeCursor();
 }
@@ -240,9 +333,10 @@ function drawCell(x, y) {
   ctx.strokeStyle = "#8c8572";
   ctx.lineWidth = 1;
   ctx.strokeRect(px + 0.5, py + 0.5, CELL - 1, CELL - 1);
+  drawGround(x, y, px, py);
   drawZones(x, y, px, py);
 
-  const p = doc.byIndex.get(i);
+  const p = placementAt(i);
   if (p) {
     ctx.fillStyle = "#2563eb";
     ctx.beginPath();
@@ -270,6 +364,26 @@ function drawCell(x, y) {
   }
 }
 
+/**
+ * Find the placement at a cell index unless its layer is hidden, so a hidden placement is neither
+ * drawn nor hit-tested.
+ * @param {number} i - Row-major cell index.
+ * @returns {Placement | undefined} The visible placement.
+ */
+function placementAt(i) {
+  const p = doc.byIndex.get(i);
+  return p && isShown(p) ? p : undefined;
+}
+
+/**
+ * Report whether an object's layer is shown in the view.
+ * @param {{layer?: string}} o - Placement, zone, or surface.
+ * @returns {boolean} Whether it is drawn and hit-tested.
+ */
+function isShown(o) {
+  return !o.layer || !hiddenLayers.has(o.layer);
+}
+
 /** Enable controls for the current document and reflect the selected tool. */
 function updateControls() {
   const open = doc !== null;
@@ -281,13 +395,23 @@ function updateControls() {
   redoButton.disabled = !open || !doc.canRedo;
   exportButton.disabled = !open;
   zonePanel.disabled = !open;
+  groundPanel.disabled = !open;
+  layerPanel.disabled = !open;
+  prefabPanel.disabled = !open;
+  groundApply.disabled = !open || selectedSurfaceId === null;
+  groundDelete.disabled = !open || selectedSurfaceId === null;
+  layerRename.disabled = !open || layerActive.value === "";
+  layerRemove.disabled = !open || layerActive.value === "";
+  layerPlacement.disabled = !open || selectedId === null;
+  prefabStamp.disabled = !open || prefabSelect.value === "";
+  prefabRemove.disabled = !open || prefabSelect.value === "";
   visionPanel.disabled = !open;
   placementPanel.disabled = !open;
   placementApply.disabled = !open || selectedId === null;
   placementDelete.disabled = !open || selectedId === null;
   zoneApply.disabled = !open || selectedZoneId === null;
   zoneDelete.disabled = !open || selectedZoneId === null;
-  document.title = open && doc.dirty ? "• Goje Level Editor" : "Goje Level Editor";
+  document.title = open && (doc.dirty || doc.libraryDirty) ? "• Goje Level Editor" : "Goje Level Editor";
 }
 
 /** Describe the cursor cell, its contents, and any pending move in text. */
@@ -295,14 +419,15 @@ function describeCursor() {
   if (!doc) return;
   const i = cursor.y * doc.width + cursor.x;
   let text = `Cell ${cursor.x}, ${cursor.y}: ${doc.terrain[i] === WALL ? "wall" : "floor"}`;
-  const p = doc.byIndex.get(i);
-  if (p) text += `, ${p.kind} #${p.id}`;
-  const zones = doc.zones.filter(z => zoneCovers(z, cursor.x, cursor.y));
+  const p = placementAt(i);
+  if (p) text += `, ${p.kind} #${p.id}${p.layer ? ` on layer ${p.layer}` : ""}`;
+  for (const g of doc.ground.filter(g => isShown(g) && zoneCovers(g, cursor.x, cursor.y))) text += `, ${surfaceLabel(g)} surface #${g.id}`;
+  const zones = doc.zones.filter(z => isShown(z) && zoneCovers(z, cursor.x, cursor.y));
   if (zones.length) text += `, inside ${zones.map(z => `${z.role} zone #${z.id} ${z.kind}`).join(" and ")}`;
   const chosen = selectedId === null ? undefined : doc.byId.get(selectedId);
   if (chosen && tool === "placement") text += `. Moving ${chosen.kind} #${chosen.id} from ${chosen.x}, ${chosen.y}`;
   else if (chosen) text += `. Selected ${chosen.kind} #${chosen.id} at ${chosen.x}, ${chosen.y}`;
-  if (zoneAnchor) text += `. Drawing a zone from ${zoneAnchor.x}, ${zoneAnchor.y}`;
+  if (rectAnchor) text += `. Drawing a ${RECT_NAMES[tool]} from ${rectAnchor.x}, ${rectAnchor.y}`;
   cursorLine.textContent = `${text}.`;
 }
 
@@ -452,7 +577,7 @@ function finishStroke(commit) {
  * @returns {boolean} Whether this choice selected a placement.
  */
 function choosePlacementCell(x, y) {
-  const p = doc.byIndex.get(y * doc.width + x);
+  const p = placementAt(y * doc.width + x);
   if (selectedId === null) {
     if (!p) {
       setStatus(`No placement at ${x}, ${y} to move.`, true);
@@ -527,7 +652,7 @@ function addPlacementAt(x, y) {
     setStatus("Placement ID must be a whole number from 1 to 4294967295, or blank for the next free ID.", true);
     return;
   }
-  const err = bridge.addPlacement(placementKind.value.trim(), x, y, id);
+  const err = bridge.addPlacement(placementKind.value.trim(), x, y, id, layerActive.value);
   if (err) {
     setStatus(err, true);
     return;
@@ -601,7 +726,7 @@ function zoneCovers(z, x, y) {
  */
 function drawZones(x, y, px, py) {
   for (const z of doc.zones) {
-    if (!zoneCovers(z, x, y)) continue;
+    if (!zoneCovers(z, x, y) || !isShown(z)) continue;
     const solid = z.role === "solid";
     ctx.fillStyle = solid ? "rgba(234, 138, 40, 0.38)" : "rgba(56, 189, 248, 0.32)";
     ctx.fillRect(px, py, CELL, CELL);
@@ -628,35 +753,97 @@ function drawZones(x, y, px, py) {
       ctx.textBaseline = "top";
       ctx.fillText(`${solid ? "S" : "T"}${z.id}`, px + 3, py + 3);
     }
-    if (z.id === selectedZoneId) {
-      ctx.strokeStyle = "#e11d48";
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      if (x === z.x) {
-        ctx.moveTo(px + 2, py);
-        ctx.lineTo(px + 2, py + CELL);
-      }
-      if (x === z.x + z.w - 1) {
-        ctx.moveTo(px + CELL - 2, py);
-        ctx.lineTo(px + CELL - 2, py + CELL);
-      }
-      if (y === z.y) {
-        ctx.moveTo(px, py + 2);
-        ctx.lineTo(px + CELL, py + 2);
-      }
-      if (y === z.y + z.h - 1) {
-        ctx.moveTo(px, py + CELL - 2);
-        ctx.lineTo(px + CELL, py + CELL - 2);
-      }
-      ctx.stroke();
-    }
+    if (z.id === selectedZoneId) outlineEdges(z, x, y, px, py);
   }
-  if (zoneAnchor && zoneAnchor.x === x && zoneAnchor.y === y) {
+  if (rectAnchor && rectAnchor.x === x && rectAnchor.y === y) {
     ctx.strokeStyle = "#c026d3";
     ctx.lineWidth = 3;
     ctx.setLineDash([4, 2]);
     ctx.strokeRect(px + 3, py + 3, CELL - 6, CELL - 6);
     ctx.setLineDash([]);
+  }
+}
+
+/**
+ * Draw the outer edges of a selected rectangle that fall on one cell.
+ * @param {{x: number, y: number, w: number, h: number}} r - Rectangle in cells.
+ * @param {number} x - Column.
+ * @param {number} y - Row.
+ * @param {number} px - Cell left edge in CSS pixels.
+ * @param {number} py - Cell top edge in CSS pixels.
+ */
+function outlineEdges(r, x, y, px, py) {
+  ctx.strokeStyle = "#e11d48";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  if (x === r.x) {
+    ctx.moveTo(px + 2, py);
+    ctx.lineTo(px + 2, py + CELL);
+  }
+  if (x === r.x + r.w - 1) {
+    ctx.moveTo(px + CELL - 2, py);
+    ctx.lineTo(px + CELL - 2, py + CELL);
+  }
+  if (y === r.y) {
+    ctx.moveTo(px, py + 2);
+    ctx.lineTo(px + CELL, py + 2);
+  }
+  if (y === r.y + r.h - 1) {
+    ctx.moveTo(px, py + CELL - 2);
+    ctx.lineTo(px + CELL, py + CELL - 2);
+  }
+  ctx.stroke();
+}
+
+/**
+ * Describe a surface as text: F and its height for a flat surface, or the ramp direction with its
+ * low and high heights, with the one-way mark spelled out.
+ * @param {Surface} g - Surface to describe.
+ * @returns {string} For example "R+X 0→24" or "F 8 one-way".
+ */
+function surfaceLabel(g) {
+  const heights = g.kind === "flat" ? `${g.low}` : `${g.low}→${g.high}`;
+  return `${SURFACE_ABBREVIATIONS[g.kind]} ${heights}${g.oneWay ? " one-way" : ""}`;
+}
+
+/**
+ * Draw surface overlays on one cell: a green tint, a dashed top edge for a one-way surface, an
+ * arrow for a ramp's rising direction, and the kind and heights as text at the first cell.
+ * @param {number} x - Column.
+ * @param {number} y - Row.
+ * @param {number} px - Cell left edge in CSS pixels.
+ * @param {number} py - Cell top edge in CSS pixels.
+ */
+function drawGround(x, y, px, py) {
+  for (const g of doc.ground) {
+    if (!zoneCovers(g, x, y) || !isShown(g)) continue;
+    ctx.fillStyle = "rgba(34, 197, 94, 0.28)";
+    ctx.fillRect(px, py, CELL, CELL);
+    if (g.oneWay) {
+      ctx.strokeStyle = "#166534";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(px, py + 1);
+      ctx.lineTo(px + CELL, py + 1);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.fillStyle = "#052e16";
+    if (g.kind !== "flat") {
+      ctx.font = "bold 10px system-ui, sans-serif";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "top";
+      ctx.fillText(RAMP_ARROWS[g.kind], px + CELL - 2, py + 3);
+    }
+    if (x === g.x && y === g.y) {
+      ctx.font = "bold 8px system-ui, sans-serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "alphabetic";
+      ctx.fillText(`${SURFACE_ABBREVIATIONS[g.kind]}${g.oneWay ? "↥" : ""}`, px + 2, py + CELL - 12);
+      ctx.fillText(g.kind === "flat" ? `${g.low}` : `${g.low}→${g.high}`, px + 2, py + CELL - 3);
+    }
+    if (g.id === selectedSurfaceId) outlineEdges(g, x, y, px, py);
   }
 }
 
@@ -673,7 +860,7 @@ function updateZoneList() {
 
 /**
  * Read the zone form as bridge arguments, or report why it cannot be used.
- * @returns {[string, string, number, number, number, number, number, number] | null} Kind, role, x, y, w, h, bottom, top.
+ * @returns {[string, string, number, number, number, number, number, number, string] | null} Kind, role, x, y, w, h, bottom, top, layer.
  */
 function readZoneForm() {
   const numbers = zoneNumbers.map(input => input.valueAsNumber);
@@ -681,7 +868,7 @@ function readZoneForm() {
     setStatus("Zone position, size, and heights must be whole numbers.", true);
     return null;
   }
-  return [zoneKind.value.trim(), zoneRole.value, numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5]];
+  return [zoneKind.value.trim(), zoneRole.value, numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5], zoneLayer.value];
 }
 
 /**
@@ -691,6 +878,7 @@ function readZoneForm() {
 function fillZoneForm(z) {
   zoneKind.value = z.kind;
   zoneRole.value = z.role;
+  zoneLayer.value = z.layer ?? "";
   [z.x, z.y, z.w, z.h, z.bottom, z.top].forEach((value, i) => {
     zoneNumbers[i].value = String(value);
   });
@@ -783,23 +971,358 @@ function deleteSelectedZone() {
  * @param {number} y - Row.
  * @returns {boolean} Whether this choice started a zone, so a drag can finish it.
  */
-function chooseZoneCell(x, y) {
-  if (!zoneAnchor) {
-    zoneAnchor = { x, y };
+function chooseRectCell(x, y) {
+  if (!rectAnchor) {
+    rectAnchor = { x, y };
     drawCell(x, y);
     describeCursor();
-    setStatus(`Zone corner at ${x}, ${y}. Choose the opposite corner, or press Escape to cancel.`);
+    setStatus(`Corner of the ${RECT_NAMES[tool]} at ${x}, ${y}. Choose the opposite corner, or press Escape to cancel.`);
     return true;
   }
-  const anchor = zoneAnchor;
-  zoneAnchor = null;
+  const anchor = rectAnchor;
+  rectAnchor = null;
   drawCell(anchor.x, anchor.y);
   const values = [Math.min(anchor.x, x), Math.min(anchor.y, y), Math.abs(anchor.x - x) + 1, Math.abs(anchor.y - y) + 1];
+  const inputs = tool === "zone" ? zoneNumbers : tool === "ground" ? groundNumbers : prefabNumbers;
   values.forEach((value, i) => {
-    zoneNumbers[i].value = String(value);
+    inputs[i].value = String(value);
   });
-  addZoneFromForm();
+  if (tool === "zone") addZoneFromForm();
+  else if (tool === "ground") addSurfaceFromForm();
+  else captureFromForm();
   return false;
+}
+
+/**
+ * Choose the layer that new objects join, and show it in the Zones and Ground forms.
+ * @param {string} name - Layer name, or "" for none.
+ */
+function chooseLayer(name) {
+  layerActive.value = name;
+  groundLayer.value = name;
+  zoneLayer.value = name;
+  updateControls();
+}
+
+/**
+ * Fill a layer select with "No layer" and the level's layers, keeping the choice when it still exists.
+ * @param {HTMLSelectElement} select - Select to fill.
+ */
+function fillLayerSelect(select) {
+  const keep = select.value;
+  select.replaceChildren(...["", ...doc.layers].map(name => {
+    const option = document.createElement("option");
+    option.value = name;
+    option.textContent = name === "" ? "No layer" : name;
+    return option;
+  }));
+  select.value = doc.layers.includes(keep) ? keep : "";
+}
+
+/** Rebuild the layer selects and the list with each layer's show checkbox and object count. */
+function updateLayers() {
+  for (const name of hiddenLayers) if (!doc.layers.includes(name)) hiddenLayers.delete(name);
+  for (const select of [layerActive, groundLayer, zoneLayer]) fillLayerSelect(select);
+  layerList.replaceChildren(...doc.layers.map(name => {
+    const used = [...doc.placements, ...doc.zones, ...doc.ground].filter(o => o.layer === name).length;
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = !hiddenLayers.has(name);
+    box.addEventListener("change", () => {
+      if (box.checked) hiddenLayers.delete(name);
+      else hiddenLayers.add(name);
+      drawAll();
+      describeCursor();
+      setStatus(`Layer ${name} is ${box.checked ? "shown" : "hidden"}. This is a view only and is not exported.`);
+    });
+    const label = document.createElement("label");
+    label.className = "check";
+    label.append(box, `Show layer ${name}, ${used} ${used === 1 ? "object" : "objects"}`);
+    const item = document.createElement("li");
+    item.append(label);
+    return item;
+  }));
+}
+
+/** Add the typed layer as one action and make it the chosen layer. */
+function addLayerFromForm() {
+  const name = layerName.value.trim();
+  if (!doc) return;
+  const err = bridge.addLayer(name);
+  if (err) {
+    setStatus(err, true);
+    return;
+  }
+  refresh();
+  chooseLayer(name);
+  setStatus(`Added layer ${name}.`);
+}
+
+/** Rename the chosen layer to the typed name, on every object that names it, as one action. */
+function renameChosenLayer() {
+  const name = layerActive.value;
+  const to = layerName.value.trim();
+  if (!doc || name === "") return;
+  const err = bridge.renameLayer(name, to);
+  if (err) {
+    setStatus(err, true);
+    return;
+  }
+  if (hiddenLayers.delete(name)) hiddenLayers.add(to);
+  const forms = [groundLayer, zoneLayer].filter(select => select.value === name);
+  refresh();
+  chooseLayer(to);
+  for (const select of forms) select.value = to;
+  setStatus(`Renamed layer ${name} to ${to}.`);
+}
+
+/** Remove the chosen layer as one action; the core refuses while an object names it. */
+function removeChosenLayer() {
+  const name = layerActive.value;
+  if (!doc || name === "") return;
+  const err = bridge.removeLayer(name);
+  if (err) {
+    setStatus(err, true);
+    return;
+  }
+  refresh();
+  setStatus(`Removed layer ${name}.`);
+}
+
+/** Put the selected placement on the chosen layer as one action. */
+function setSelectedPlacementLayer() {
+  if (!doc || selectedId === null) return;
+  const id = selectedId;
+  const err = bridge.setPlacementLayer(id, layerActive.value);
+  if (err) {
+    setStatus(err, true);
+    return;
+  }
+  refresh();
+  setStatus(layerActive.value === "" ? `Placement #${id} is on no layer.` : `Placement #${id} is on layer ${layerActive.value}.`);
+}
+
+/** Rebuild the surface list from the mirror, as text, keeping the selection. */
+function updateGroundList() {
+  groundSelect.replaceChildren(...doc.ground.map(g => {
+    const option = document.createElement("option");
+    option.value = String(g.id);
+    option.textContent = `#${g.id} ${surfaceLabel(g)} at ${g.x}, ${g.y}, ${g.w} × ${g.h} cells${g.layer ? `, layer ${g.layer}` : ""}`;
+    option.selected = g.id === selectedSurfaceId;
+    return option;
+  }));
+}
+
+/**
+ * Read the surface form as bridge arguments, or report why it cannot be used. A flat surface has one
+ * height, so its high height follows its low height.
+ * @returns {[string, number, number, number, number, number, number, boolean, string] | null} Kind, x, y, w, h, low, high, one-way, layer.
+ */
+function readGroundForm() {
+  const numbers = [...groundNumbers, groundLow, groundHigh].map(input => input.valueAsNumber);
+  if (!numbers.every(Number.isInteger)) {
+    setStatus("Surface position, size, and heights must be whole numbers.", true);
+    return null;
+  }
+  const flat = groundKind.value === "flat";
+  return [groundKind.value, numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], flat ? numbers[4] : numbers[5], groundOneWay.checked, groundLayer.value];
+}
+
+/** Disable the high height while the kind is flat, where it equals the low height. */
+function updateGroundHigh() {
+  groundHigh.disabled = groundKind.value === "flat";
+  if (groundHigh.disabled) groundHigh.value = groundLow.value;
+}
+
+/**
+ * Show a surface's values in the form.
+ * @param {Surface} g - Surface to show.
+ */
+function fillGroundForm(g) {
+  groundKind.value = g.kind;
+  [g.x, g.y, g.w, g.h].forEach((value, i) => {
+    groundNumbers[i].value = String(value);
+  });
+  groundLow.value = String(g.low);
+  groundHigh.value = String(g.high);
+  groundOneWay.checked = g.oneWay;
+  groundLayer.value = g.layer;
+  updateGroundHigh();
+}
+
+/**
+ * Choose the surface shown in the form and outlined on the board.
+ * @param {number | null} id - Surface ID, or null to clear.
+ */
+function selectSurface(id) {
+  selectedSurfaceId = id;
+  const g = id === null ? undefined : doc.ground.find(candidate => candidate.id === id);
+  if (g) fillGroundForm(g);
+  drawAll();
+  updateGroundList();
+  updateControls();
+  describeCursor();
+}
+
+/** Add a surface from the form as one action and select it. */
+function addSurfaceFromForm() {
+  const values = readGroundForm();
+  if (!doc || !values) return;
+  const err = bridge.addSurface(...values);
+  if (err) {
+    setStatus(err, true);
+    return;
+  }
+  refresh();
+  const added = doc.ground[doc.ground.length - 1];
+  selectSurface(added.id);
+  setStatus(`Added surface #${added.id}: ${surfaceLabel(added)}.`);
+}
+
+/** Replace the selected surface with the form's values as one action. */
+function applySurfaceForm() {
+  const values = readGroundForm();
+  if (!doc || selectedSurfaceId === null || !values) return;
+  const err = bridge.editSurface(selectedSurfaceId, ...values);
+  if (err) {
+    setStatus(err, true);
+    return;
+  }
+  refresh();
+  setStatus(`Updated surface #${selectedSurfaceId}.`);
+}
+
+/** Delete the selected surface as one action. */
+function deleteSelectedSurface() {
+  if (!doc || selectedSurfaceId === null) return;
+  const id = selectedSurfaceId;
+  const err = bridge.deleteSurface(id);
+  if (err) {
+    setStatus(err, true);
+    return;
+  }
+  selectedSurfaceId = null;
+  refresh();
+  setStatus(`Deleted surface #${id}.`);
+}
+
+/** Rebuild the prefab list from the mirror, as text, keeping the selection. */
+function updatePrefabList() {
+  const keep = prefabSelect.value;
+  prefabSelect.replaceChildren(...doc.prefabs.map(p => {
+    const option = document.createElement("option");
+    option.value = p.name;
+    option.textContent = `${p.name}: ${p.width} × ${p.height} cells, ${p.placements} placements, ${p.zones} zones, ${p.ground} surfaces`;
+    return option;
+  }));
+  prefabSelect.value = doc.prefabs.some(p => p.name === keep) ? keep : "";
+}
+
+/**
+ * Read the prefab panel's cell inputs, or report why they cannot be used.
+ * @returns {number[] | null} X, y, width, and height.
+ */
+function readPrefabCells() {
+  const numbers = prefabNumbers.map(input => input.valueAsNumber);
+  if (!numbers.every(Number.isInteger)) {
+    setStatus("Prefab X, Y, and size must be whole numbers.", true);
+    return null;
+  }
+  return numbers;
+}
+
+/** Capture the panel's rectangle under the panel's name as one action, and select the prefab. */
+function captureFromForm() {
+  const cells = readPrefabCells();
+  if (!doc || !cells) return;
+  const name = prefabName.value.trim();
+  const err = bridge.capture(name, cells[0], cells[1], cells[2], cells[3]);
+  if (err) {
+    setStatus(err, true);
+    return;
+  }
+  refresh();
+  prefabSelect.value = name;
+  updateControls();
+  setStatus(`Captured prefab ${name}. Download the library to keep it.`);
+}
+
+/**
+ * Stamp the selected prefab with its upper-left cell at a cell, as one action.
+ * @param {number} x - Column.
+ * @param {number} y - Row.
+ */
+function stampAt(x, y) {
+  const name = prefabSelect.value;
+  if (!doc || name === "") {
+    setStatus("Choose a prefab in the Prefabs panel to stamp.", true);
+    return;
+  }
+  const err = bridge.stamp(name, x, y);
+  if (err) {
+    setStatus(err, true);
+    return;
+  }
+  refresh();
+  setStatus(`Stamped prefab ${name} at ${x}, ${y}.`);
+}
+
+/** Stamp the selected prefab at the panel's typed cell. */
+function stampFromForm() {
+  const cells = readPrefabCells();
+  if (cells) stampAt(cells[0], cells[1]);
+}
+
+/** Remove the selected prefab from the library; the level is untouched. */
+function removeSelectedPrefab() {
+  const name = prefabSelect.value;
+  if (!doc || name === "") return;
+  const err = bridge.removePrefab(name);
+  if (err) {
+    setStatus(err, true);
+    return;
+  }
+  refresh();
+  setStatus(`Removed prefab ${name} from the library.`);
+}
+
+/** Download the library and mark it clean after handoff. */
+function downloadLibrary() {
+  if (!doc) return;
+  const data = bridge.exportLibrary();
+  if (typeof data === "string") {
+    setStatus(`Export failed: ${data}`, true);
+    return;
+  }
+  if (!download(data, "prefabs.json")) return;
+  bridge.markLibraryExported();
+  refresh();
+  setStatus(`Downloaded prefabs.json (${data.length} bytes).`);
+}
+
+/**
+ * Open a prefab library file, replacing the current one after the discard prompt.
+ * @param {File} file - File chosen in the picker.
+ * @returns {Promise<void>} Resolves once the library is opened or rejected.
+ */
+async function openLibraryFile(file) {
+  const name = file.name;
+  if (file.size > bridge.maxBytes) {
+    setStatus(`${name} is ${file.size} bytes; the limit is ${bridge.maxBytes} bytes.`, true);
+    return;
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (doc && bridge.state().libraryDirty && !window.confirm(`Replace the prefab library with ${name}? Unsaved library changes will be lost.`)) {
+    setStatus(`Kept the current library; ${name} was not opened.`);
+    return;
+  }
+  const err = bridge.openLibrary(bytes);
+  if (err) {
+    setStatus(`${name}: ${err}`, true);
+    return;
+  }
+  refresh();
+  setStatus(`Opened ${name} (${doc.prefabs.length} prefabs).`);
 }
 
 /** Cancel any in-progress gesture: a stroke rolls back, and a placement selection clears. */
@@ -808,12 +1331,12 @@ function cancelGesture() {
   drag = null;
   if (pointerId !== undefined && board.hasPointerCapture(pointerId)) board.releasePointerCapture(pointerId);
   if (stroke) finishStroke(false);
-  else if (zoneAnchor) {
-    const anchor = zoneAnchor;
-    zoneAnchor = null;
+  else if (rectAnchor) {
+    const anchor = rectAnchor;
+    rectAnchor = null;
     drawCell(anchor.x, anchor.y);
     describeCursor();
-    setStatus("Zone canceled.");
+    setStatus("Rectangle canceled.");
   } else if (selectedId !== null) {
     setSelection(null);
     setStatus("Move canceled.");
@@ -832,8 +1355,12 @@ function applyAtCursor() {
     addPlacementAt(cursor.x, cursor.y);
     return;
   }
-  if (tool === "zone") {
-    chooseZoneCell(cursor.x, cursor.y);
+  if (tool === "stamp") {
+    stampAt(cursor.x, cursor.y);
+    return;
+  }
+  if (tool in RECT_NAMES) {
+    chooseRectCell(cursor.x, cursor.y);
     return;
   }
   if (!beginStroke(null)) return;
@@ -859,14 +1386,14 @@ function history(action) {
 
 /**
  * Select an editing tool, clearing any pending placement move or zone corner.
- * @param {"floor" | "wall" | "placement" | "add" | "zone"} name - Tool to select.
+ * @param {Tool} name - Tool to select.
  */
 function selectTool(name) {
   if (stroke) finishStroke(false);
   drag = null;
-  if (zoneAnchor) {
-    const anchor = zoneAnchor;
-    zoneAnchor = null;
+  if (rectAnchor) {
+    const anchor = rectAnchor;
+    rectAnchor = null;
     drawCell(anchor.x, anchor.y);
   }
   tool = name;
@@ -876,6 +1403,9 @@ function selectTool(name) {
     placement: "Move placement: choose a placement, then a floor cell.",
     add: "Add placement: choose a free floor cell. Kind and ID come from the Placements panel.",
     zone: "Draw zone: choose one corner, then the opposite corner. Kind, role, and heights come from the Zones panel.",
+    ground: "Draw surface: choose one corner, then the opposite corner. Kind, heights, and layer come from the Ground panel.",
+    capture: "Capture prefab: choose one corner, then the opposite corner. The name comes from the Prefabs panel.",
+    stamp: "Stamp prefab: choose the cell for the upper-left corner of the selected prefab.",
     floor: "Floor brush selected.",
     wall: "Wall brush selected.",
   };
@@ -917,7 +1447,9 @@ async function openFile(file) {
   drag = null;
   selectedId = null;
   selectedZoneId = null;
-  zoneAnchor = null;
+  selectedSurfaceId = null;
+  hiddenLayers.clear();
+  rectAnchor = null;
   cursor.x = 0;
   cursor.y = 0;
   baseName = name.replace(/\.json$/i, "") || "level";
@@ -925,6 +1457,29 @@ async function openFile(file) {
   scroller.scrollTo(0, 0);
   board.focus({ preventScroll: true });
   setStatus(`Opened ${name} (${doc.width} × ${doc.height}).`);
+}
+
+/**
+ * Hand bytes to the browser as a download and report a failure in the status line.
+ * @param {Uint8Array} data - File content.
+ * @param {string} fileName - Suggested file name.
+ * @returns {boolean} Whether the browser took the download.
+ */
+function download(data, fileName) {
+  const url = URL.createObjectURL(new Blob([data], { type: "application/json" }));
+  try {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    link.click();
+  } catch (error) {
+    URL.revokeObjectURL(url);
+    setStatus(`Export failed: ${error.message}`, true);
+    return false;
+  }
+  // Revoke after the click's navigation task has taken the URL.
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+  return true;
 }
 
 /** Encode the level and hand it to the browser as a download, marking it clean only after handoff. */
@@ -936,20 +1491,8 @@ function exportLevel() {
     setStatus(`Export failed: ${data}`, true);
     return;
   }
-  const url = URL.createObjectURL(new Blob([data], { type: "application/json" }));
   const fileName = `${baseName}-edited.json`;
-  try {
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = fileName;
-    link.click();
-  } catch (error) {
-    URL.revokeObjectURL(url);
-    setStatus(`Export failed: ${error.message}`, true);
-    return;
-  }
-  // Revoke after the click's navigation task has taken the URL.
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  if (!download(data, fileName)) return;
   const err = bridge.markExported();
   refresh();
   if (err) setStatus(err, true);
@@ -1007,8 +1550,12 @@ function onPointerDown(event) {
     }
     return;
   }
-  if (tool === "zone") {
-    if (chooseZoneCell(x, y)) {
+  if (tool === "stamp") {
+    stampAt(x, y);
+    return;
+  }
+  if (tool in RECT_NAMES) {
+    if (chooseRectCell(x, y)) {
       drag = { pointerId: event.pointerId, x, y };
       board.setPointerCapture(event.pointerId);
     }
@@ -1045,11 +1592,11 @@ function onPointerUp(event) {
     const from = drag;
     drag = null;
     if (board.hasPointerCapture(event.pointerId)) board.releasePointerCapture(event.pointerId);
-    if (tool === "zone") {
+    if (tool in RECT_NAMES) {
       // Releasing on another cell finishes the rectangle; releasing in place keeps the corner for a second click.
       if ((x !== from.x || y !== from.y) && inBounds(x, y)) {
         moveCursor(x, y);
-        chooseZoneCell(x, y);
+        chooseRectCell(x, y);
       }
       return;
     }
@@ -1098,7 +1645,7 @@ async function start() {
     if (file) openFile(file).catch(error => setStatus(error.message, true));
   });
   for (const [name, button] of Object.entries(toolButtons)) {
-    button.addEventListener("click", () => selectTool(/** @type {"floor" | "wall" | "placement" | "add" | "zone"} */ (name)));
+    button.addEventListener("click", () => selectTool(/** @type {Tool} */ (name)));
   }
   undoButton.addEventListener("click", () => history("undo"));
   redoButton.addEventListener("click", () => history("redo"));
@@ -1108,6 +1655,33 @@ async function start() {
   zoneDelete.addEventListener("click", deleteSelectedZone);
   zoneSightPreset.addEventListener("click", applySightBlockPreset);
   sightApply.addEventListener("click", applySight);
+  groundAdd.addEventListener("click", addSurfaceFromForm);
+  groundApply.addEventListener("click", applySurfaceForm);
+  groundDelete.addEventListener("click", deleteSelectedSurface);
+  groundKind.addEventListener("change", updateGroundHigh);
+  groundLow.addEventListener("input", updateGroundHigh);
+  groundSelect.addEventListener("change", () => {
+    const id = Number(groundSelect.value);
+    const g = doc?.ground.find(candidate => candidate.id === id);
+    if (!g) return;
+    selectSurface(id);
+    moveCursor(g.x, g.y);
+  });
+  layerAdd.addEventListener("click", addLayerFromForm);
+  layerRename.addEventListener("click", renameChosenLayer);
+  layerRemove.addEventListener("click", removeChosenLayer);
+  layerPlacement.addEventListener("click", setSelectedPlacementLayer);
+  layerActive.addEventListener("change", () => chooseLayer(layerActive.value));
+  libraryInput.addEventListener("change", () => {
+    const file = libraryInput.files?.[0];
+    libraryInput.value = "";
+    if (file) openLibraryFile(file).catch(error => setStatus(error.message, true));
+  });
+  libraryDownload.addEventListener("click", downloadLibrary);
+  prefabCapture.addEventListener("click", captureFromForm);
+  prefabStamp.addEventListener("click", stampFromForm);
+  prefabRemove.addEventListener("click", removeSelectedPrefab);
+  prefabSelect.addEventListener("change", updateControls);
   zoneSelect.addEventListener("change", () => {
     const id = Number(zoneSelect.value);
     const z = doc?.zones.find(candidate => candidate.id === id);

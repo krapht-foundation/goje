@@ -45,7 +45,7 @@ func TestDecodeRejectsInvalidZones(t *testing.T) {
 		{"version 1 with zones", `"version":2`, `"version":1`, "zones need version 2"},
 		{"misspelled zones field", `"zones":[`, `"xzones":[`, `unknown field "xzones"`},
 		{"missing zones", validV2, head + `}`, `missing field "zones"`},
-		{"version 4", `"version":2`, `"version":4`, "unsupported level version 4 (want 1, 2, or 3)"},
+		{"version 5", `"version":2`, `"version":5`, "unsupported level version 5 (want 1, 2, 3, or 4)"},
 		{"duplicate zones field", `"zones":[`, `"zones":[],"zones":[`, `duplicate field "zones"`},
 		{"null zones", validV2, head + `,"zones":null}`, "expected"},
 		{"missing zone field", `"role":"solid",`, ``, `missing field "role"`},
@@ -221,6 +221,7 @@ func FuzzDecodeZones(f *testing.F) {
 		`{"version":2,"rows":["."],"placements":[],"zones":[{"id":1,"kind":"a","role":"trigger","x":0,"y":0,"w":1,"h":1,"bottom":0,"top":1}]}`,
 	)
 	f.Add(validV3)
+	f.Add(validV4)
 	f.Add(`{"version":3,"rows":["."],"placements":[],"zones":[],"sight":{"radius":181}}`)
 	f.Fuzz(func(t *testing.T, input string) {
 		board, err := level.Decode(strings.NewReader(input))
@@ -237,18 +238,24 @@ func FuzzDecodeZones(f *testing.F) {
 		}
 		// Anything the decoder accepts, the encoder must write and the decoder read back unchanged.
 		radius, _ := board.Sight()
-		data, err := level.EncodeSight(
-			rowsOf(board),
-			slices.Collect(board.Placements()),
-			slices.Collect(board.Zones()),
-			radius,
-		)
+		data, err := level.EncodeDocument(level.Document{
+			Rows:       rowsOf(board),
+			Placements: slices.Collect(board.Placements()),
+			Zones:      slices.Collect(board.Zones()),
+			Sight:      radius,
+			Ground:     slices.Collect(board.Surfaces()),
+			Layers:     board.Layers(),
+		})
 		if err != nil {
 			t.Fatalf("encode of an accepted level: %v", err)
 		}
 		again, err := level.Decode(bytes.NewReader(data))
 		if err != nil || !slices.Equal(slices.Collect(again.Zones()), slices.Collect(board.Zones())) {
 			t.Fatalf("round trip changed zones: %v", err)
+		}
+		if !slices.Equal(slices.Collect(again.Surfaces()), slices.Collect(board.Surfaces())) ||
+			!slices.Equal(again.Layers(), board.Layers()) {
+			t.Fatal("round trip changed ground or layers")
 		}
 		if r, ok := again.Sight(); r != radius || ok != (radius != 0) {
 			t.Fatalf("round trip changed sight %d to %d", radius, r)

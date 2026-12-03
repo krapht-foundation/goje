@@ -1,6 +1,6 @@
 # RFC 0045: M45 — Sprite Clip Editor and Level Builder
 
-**Status:** Proposed. The formats and behavior are in [the level version 4 specification](../specs/level-v4.md), [the prefab library specification](../specs/prefab-library-v1.md), and [the clip editing specification](../specs/clip-editing-m45.md).
+**Status:** Implemented. See [Results](#results). The formats and behavior are in [the level version 4 specification](../specs/level-v4.md), [the prefab library specification](../specs/prefab-library-v1.md), and [the clip editing specification](../specs/clip-editing-m45.md).
 
 ## Problem and goal
 
@@ -52,6 +52,15 @@ The goal is that a developer can add a hitbox and an event to a clip in the Spri
 - **A game.** A scratch playground built with the terrace level from the Level Builder runs the terrace's smoke: the scout climbs the ramp and the stair, reaches the one-way ledge, and rides the lift. A scratch Hero built with the swing clip from the Sprite Clip Editor swings through its authored window, and the arena's swing equals the one the clip gives. Both run on native OpenGL and in Chromium WebGL.
 - Every M1 to M44 test and pinned hash is unchanged.
 
+## Results
+
+- `level` reads and writes version 4, with `Surface`, `Document`, `EncodeDocument`, `Board.Surfaces`, `Board.Layers`, `Board.Version`, and a `Layer` on placements and zones. Tests cover each rejection of the evidence list, the byte round trip of a canonical file, the lowest-version rule, and each version 4 field in versions 2 and 3 with `version` first and last. The fuzz test covers the new fields. `collide.LevelGround` is compared with a ground built by hand.
+- `terrace` builds its ground from `cmd/playground/levels/terrace.json`. A test compares that ground with the old constants by surface and by support probes. `make smoke-terrace-roundtrip` authors the file in Chromium from bare terrain, checks that the export is byte-identical to the committed file, and plays it on desktop and web.
+- The Level Builder has **Ground**, **Layers**, and **Prefabs** panels. `make smoke-level-ground`, `smoke-level-layers`, and `smoke-level-prefabs` cover them, including a refused stamp and undo. They also check that a version 1 to 3 level keeps its bytes.
+- The Sprite Clip Editor adds, edits, and removes events and hitboxes. `make smoke-sprite-clip-events` covers keyboard, pointer, undo, and export, and `make smoke-hero-clip-roundtrip` re-authors Hero's `step` event and `hit` hitbox and plays the export, which is byte-identical to the shipped file, on desktop and web.
+- The prefab library codec is in package `level` and not in the editor, so that it reuses the strict reader. `levelcheck` and `projectcheck` report the version and the counts.
+- The shipped `courtyard.json` is not in the encoder's canonical formatting, so the byte-preservation checks use files that are.
+
 ## Risks and open questions
 
 - **The Level Builder is already the largest editor.** Three panels more means more state in one page. The cores carry the rules in Go, and each panel is a view of one core.
@@ -60,6 +69,11 @@ The goal is that a developer can add a hitbox and an event to a clip in the Spri
 - **Layers without a rule.** A layer has no effect on collision, so a hidden layer is only a view. A game that wants more writes it itself.
 - **Hitbox drawing by pointer is an interaction that browsers differ on.** Numeric fields are always available, and the smoke covers both.
 - **One terrace.** Only one game reads a version 4 ground, and its rules are M36's. A second game would show whether the format is enough.
+
+## Not checked
+
+- The pointer-drawn hitbox is clamped to sheet pixels, while the numeric fields allow the full range of the format.
+- The Level Builder was exercised in Chromium only.
 
 ## Out of scope
 

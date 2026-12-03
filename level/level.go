@@ -30,9 +30,10 @@ const (
 
 // Placement describes a game-defined object at a zero-based ground cell.
 type Placement struct {
-	Kind string
-	ID   uint32
-	X, Y int
+	Kind  string
+	ID    uint32
+	X, Y  int
+	Layer string // A name from the level's layers; empty means none.
 }
 
 // Role says whether a zone blocks movement or only reports overlaps.
@@ -54,19 +55,26 @@ type Zone struct {
 	Role        Role
 	X, Y, W, H  int
 	Bottom, Top int
+	Layer       string // A name from the level's layers; empty means none.
 }
 
 // SightBlockKind is the zone kind that blocks line of sight in a version 3
 // level. Such a zone must be a trigger, so it blocks sight but not movement.
 const SightBlockKind = "sight_block"
 
-// Board is a read-only level of version 1, 2, or 3. A zero Board is empty.
+// Board is a read-only level of version 1, 2, 3, or 4. A zero Board is empty.
 type Board struct {
 	rows       []string
 	placements []Placement
 	zones      []Zone
 	sight      int // Sight radius in cells; zero means the level sets none.
+	ground     []Surface
+	layers     []string
+	version    int // The version field of a decoded document; zero for a board not decoded.
 }
+
+// Version returns the version field of the document that Decode read.
+func (b Board) Version() int { return b.version }
 
 // Size returns the ground grid width and height in cells.
 func (b Board) Size() (width, height int) {
@@ -95,6 +103,14 @@ func (b Board) Zones() iter.Seq[Zone] { return slices.Values(b.zones) }
 // and whether the level sets one. Only a version 3 level does.
 func (b Board) Sight() (radius int, ok bool) { return b.sight, b.sight != 0 }
 
+// Surfaces yields the level's ground surfaces in document order. Only a
+// version 4 level has any. The iterator is valid for the lifetime of the board.
+func (b Board) Surfaces() iter.Seq[Surface] { return slices.Values(b.ground) }
+
+// Layers returns a copy of the layer names in document order. Only a version 4
+// level has any.
+func (b Board) Layers() []string { return slices.Clone(b.layers) }
+
 // SightBlocked reports whether a sight_block zone covers the cell. It is false
 // on a level without a sight object, where the kind has no meaning. It visits
 // every zone, so a game should build its mask once.
@@ -110,7 +126,7 @@ func (b Board) SightBlocked(x, y int) bool {
 	return false
 }
 
-// Decode reads exactly one version 1, 2, or 3 JSON document, including any
+// Decode reads exactly one version 1, 2, 3, or 4 JSON document, including any
 // trailing whitespace. It does not close r. On error the returned board is empty.
 func Decode(r io.Reader) (Board, error) {
 	data, err := io.ReadAll(io.LimitReader(r, MaxBytes+1))
@@ -127,18 +143,18 @@ func Decode(r io.Reader) (Board, error) {
 	d.UseNumber()
 	var b Board
 	var version uint64
-	zonesSeen, sightSeen := false, false
+	zonesSeen, sightSeen, groundSeen, layersSeen := false, false, false, false
 	if err := readObject(
 		d,
-		[]string{"version", "rows", "placements", "zones", "sight"},
+		[]string{"version", "rows", "placements", "zones", "sight", "ground", "layers"},
 		3,
 		func(field string) error {
 			var err error
 			switch field {
 			case "version":
 				version, err = readUint(d, 32)
-				if err == nil && (version < 1 || version > 3) {
-					err = fmt.Errorf("unsupported level version %d (want 1, 2, or 3)", version)
+				if err == nil && (version < 1 || version > 4) {
+					err = fmt.Errorf("unsupported level version %d (want 1, 2, 3, or 4)", version)
 				}
 			case "rows":
 				b.rows, err = readRows(d)
@@ -150,6 +166,12 @@ func Decode(r io.Reader) (Board, error) {
 			case "sight":
 				sightSeen = true
 				b.sight, err = readSight(d)
+			case "ground":
+				groundSeen = true
+				b.ground, err = readGround(d)
+			case "layers":
+				layersSeen = true
+				b.layers, err = readLayers(d)
 			}
 			return err
 		},
@@ -168,18 +190,26 @@ func Decode(r io.Reader) (Board, error) {
 	if version == 3 && !sightSeen {
 		return Board{}, errors.New(`level: missing field "sight"`)
 	}
+	if version < 4 {
+		switch {
+		case groundSeen:
+			return Board{}, errors.New("level: ground needs version 4")
+		case layersSeen:
+			return Board{}, errors.New("level: layers need version 4")
+		case b.hasLayerField():
+			return Board{}, errors.New("level: layer needs version 4")
+		}
+	}
 	if _, err := d.Token(); !errors.Is(err, io.EOF) {
 		if err != nil {
 			return Board{}, fmt.Errorf("level trailing data: %w", err)
 		}
 		return Board{}, errors.New("level has a second JSON value")
 	}
-	if err := b.checkPlacements(); err != nil {
+	if err := b.check(); err != nil {
 		return Board{}, err
 	}
-	if err := b.checkZones(); err != nil {
-		return Board{}, err
-	}
+	b.version = int(version) // #nosec G115 -- The version is 1 to 4.
 	return b, nil
 }
 
@@ -195,7 +225,7 @@ func readObject(
 	if err := delimiter(d, '{'); err != nil {
 		return err
 	}
-	var seen uint16 // The widest object, a zone, has nine fields.
+	var seen uint16 // The widest object, a zone, has ten fields.
 	for d.More() {
 		field, err := readString(d)
 		if err != nil {

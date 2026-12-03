@@ -9,6 +9,20 @@
  * @property {number} pivotX - Pivot X relative to the frame's left edge.
  * @property {number} pivotY - Pivot Y relative to the frame's top edge.
  * @property {number} ticks - Duration in 60 Hz simulation ticks.
+ * @property {string[]} events - Event names in order.
+ * @property {Hitbox[]} hitboxes - Hitboxes in order.
+ */
+
+/**
+ * @typedef {object} Rect
+ * @property {number} x - Left edge in sheet pixels, relative to the frame's pivot.
+ * @property {number} y - Top edge in sheet pixels, relative to the frame's pivot.
+ * @property {number} width - Width in sheet pixels.
+ * @property {number} height - Height in sheet pixels.
+ */
+
+/**
+ * @typedef {Rect & { name: string }} Hitbox
  */
 
 /**
@@ -83,6 +97,16 @@ const previewCanvas = /** @type {HTMLCanvasElement} */ (element("preview"));
 const play = /** @type {HTMLButtonElement} */ (element("play"));
 const step = /** @type {HTMLButtonElement} */ (element("step"));
 const fieldsState = element("fields-state");
+const eventSelect = /** @type {HTMLSelectElement} */ (element("event"));
+const hitboxSelect = /** @type {HTMLSelectElement} */ (element("hitbox"));
+const eventName = /** @type {HTMLInputElement} */ (element("event-name"));
+const hitboxName = /** @type {HTMLInputElement} */ (element("hitbox-name"));
+const hitboxTool = /** @type {HTMLInputElement} */ (element("tool-hitbox"));
+const hitboxNumbers = ["hitbox-x", "hitbox-y", "hitbox-width", "hitbox-height"].map(id => /** @type {HTMLInputElement} */ (element(id)));
+const rectKeys = /** @type {const} */ (["x", "y", "width", "height"]);
+const ARROWS = /** @type {Record<string, [number, number]>} */ ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] });
+// Pointer distance, in CSS pixels, within which a corner of the selected hitbox is grabbed.
+const HANDLE = 6;
 const keys = /** @type {const} */ (["x", "y", "width", "height", "pivotX", "pivotY", "ticks"]);
 const fields = ["x", "y", "width", "height", "pivot-x", "pivot-y", "ticks"].map(id => /** @type {HTMLInputElement} */ (element(id)));
 const sheetContext = sheet.getContext("2d");
@@ -99,7 +123,12 @@ let clipIndex = -1;
 let frameIndex = -1;
 let revision = 0;
 let downloadName = "sprite.json";
-/** @type {{ id: number, x: number, y: number, before: string[] } | null} */
+let eventIndex = -1;
+let hitboxIndex = -1;
+/**
+ * A frame drag fills the frame fields. A hitbox drag keeps a draft that commits as one edit.
+ * @type {{ id: number, kind: "frame" | "new" | "move" | "resize", x: number, y: number, before: string[], index: number, from: Rect | null, draft: Rect | null } | null}
+ */
 let drag = null;
 let playing = false;
 let raf = 0;
@@ -160,6 +189,14 @@ function writeFields(frame) {
   keys.forEach((key, i) => { fields[i].value = String(frame[key]); });
 }
 
+/** Show the selected hitbox in the hitbox fields. */
+function writeHitboxFields() {
+  const box = selectedFrame()?.hitboxes[hitboxIndex];
+  if (!box) return;
+  hitboxName.value = box.name;
+  rectKeys.forEach((key, i) => { hitboxNumbers[i].value = String(box[key]); });
+}
+
 /** Describe whether the fields differ from committed metadata, and refresh dependent views. */
 function fieldsChanged() {
   const ticks = fields[6].valueAsNumber;
@@ -212,9 +249,27 @@ function render(sync) {
   step.disabled = noClip || playing;
 
   const frame = selectedFrame();
+  const events = frame?.events ?? [];
+  const boxes = frame?.hitboxes ?? [];
+  eventIndex = events.length ? Math.min(Math.max(eventIndex, 0), events.length - 1) : -1;
+  hitboxIndex = boxes.length ? Math.min(Math.max(hitboxIndex, 0), boxes.length - 1) : -1;
+  eventSelect.replaceChildren(...events.map((name, i) => new Option(`${i + 1}: ${name}`, String(i))));
+  eventSelect.selectedIndex = eventIndex;
+  hitboxSelect.replaceChildren(...boxes.map((b, i) =>
+    new Option(`${i + 1}: ${b.name}, x ${b.x}, y ${b.y}, ${b.width}×${b.height}`, String(i))));
+  hitboxSelect.selectedIndex = hitboxIndex;
+  /** @type {HTMLFieldSetElement} */ (element("events")).disabled = !open;
+  /** @type {HTMLFieldSetElement} */ (element("hitboxes")).disabled = !open;
+  for (const id of ["add-event", "add-hitbox"]) /** @type {HTMLButtonElement} */ (element(id)).disabled = !frame;
+  for (const id of ["event", "rename-event", "remove-event"]) /** @type {HTMLButtonElement} */ (element(id)).disabled = eventIndex < 0;
+  /** @type {HTMLButtonElement} */ (element("event-up")).disabled = eventIndex < 1;
+  /** @type {HTMLButtonElement} */ (element("event-down")).disabled = eventIndex < 0 || eventIndex >= events.length - 1;
+  for (const id of ["hitbox", "apply-hitbox", "remove-hitbox"]) /** @type {HTMLButtonElement} */ (element(id)).disabled = hitboxIndex < 0;
   if (sync && frame) {
     writeFields(frame);
     clipName.value = clips[clipIndex].name;
+    if (eventIndex >= 0) eventName.value = events[eventIndex];
+    writeHitboxFields();
   }
   fieldsChanged();
   fitPreview();
@@ -257,6 +312,7 @@ function drawSheet() {
   if (overlay.checked) frames.forEach((f, i) => { if (i !== frameIndex) outline(f, "#7fd0ff", []); });
   const frame = selectedFrame();
   if (frame) outline(frame, "#ffd400", []);
+  if (frame) drawHitboxes(frame, z);
   const draft = readFields();
   if (draft instanceof HTMLInputElement) return;
   outline(draft, "#ff4fd8", [4, 3]);
@@ -266,6 +322,57 @@ function drawSheet() {
   sheetContext.fillStyle = "#ff4fd8";
   sheetContext.fillRect(px - 4, py, 9, 1);
   sheetContext.fillRect(px, py - 4, 1, 9);
+}
+
+/**
+ * Draw the frame's hitboxes with their names, the selected one with a handle at each corner.
+ * A hitbox being dragged shows its draft, and a new one is dashed.
+ * @param {Frame} frame - Selected frame, whose pivot is the origin of its hitboxes.
+ * @param {number} z - View scale.
+ */
+function drawHitboxes(frame, z) {
+  const c = sheetContext;
+  if (!c) return;
+  const ox = frame.x + frame.pivotX;
+  const oy = frame.y + frame.pivotY;
+  /**
+   * @param {Rect} r - Rectangle relative to the pivot.
+   * @param {string} color - Stroke color.
+   * @param {string} label - Text drawn at its top-left corner.
+   * @param {number[]} dash - Line dash pattern.
+   */
+  function box(r, color, label, dash) {
+    if (!c) return;
+    const left = (ox + r.x) * z;
+    const top = (oy + r.y) * z;
+    c.setLineDash(dash);
+    for (const [style, width] of [["#000", 3], [color, 1]]) {
+      c.strokeStyle = style;
+      c.lineWidth = /** @type {number} */ (width);
+      c.strokeRect(left + .5, top + .5, r.width * z - 1, r.height * z - 1);
+    }
+    c.setLineDash([]);
+    c.font = "12px system-ui, sans-serif";
+    c.lineWidth = 3;
+    c.strokeStyle = "#000";
+    c.fillStyle = color;
+    const y = Math.max(top - 3, 12);
+    c.strokeText(label, left, y);
+    c.fillText(label, left, y);
+  }
+  frame.hitboxes.forEach((b, i) => {
+    const r = drag?.draft && drag.index === i ? { ...b, ...drag.draft } : b;
+    box(r, i === hitboxIndex ? "#ff9f1a" : "#3ddc84", b.name, []);
+    if (i !== hitboxIndex) return;
+    c.fillStyle = "#ff9f1a";
+    c.strokeStyle = "#000";
+    c.lineWidth = 1;
+    for (const [hx, hy] of [[r.x, r.y], [r.x + r.width, r.y], [r.x, r.y + r.height], [r.x + r.width, r.y + r.height]]) {
+      c.fillRect((ox + hx) * z - 3, (oy + hy) * z - 3, 7, 7);
+      c.strokeRect((ox + hx) * z - 3.5, (oy + hy) * z - 3.5, 7, 7);
+    }
+  });
+  if (drag?.index === -1 && drag.draft) box(drag.draft, "#ff4fd8", hitboxName.value, [4, 3]);
 }
 
 /** Keep every pose in the selected clip visible at one scale around the fixed anchor. */
@@ -357,6 +464,7 @@ function edit(action, value) {
  * @param {string} text - Status describing what happened.
  */
 function select(clip, frame, text) {
+  if (clip !== clipIndex || frame !== frameIndex) eventIndex = hitboxIndex = 0;
   clipIndex = clip;
   frameIndex = frame;
   render(true);
@@ -464,10 +572,39 @@ function pixelAt(event) {
   return [Math.min(Math.max(x, 0), state.width - 1), Math.min(Math.max(y, 0), state.height - 1)];
 }
 
-/** @param {PointerEvent} event - Sample extending the active drag rectangle. */
+/**
+ * Project a pointer onto the sheet without rounding or clamping.
+ * @param {PointerEvent} event - Pointer sample.
+ * @returns {[number, number]} Fractional column and row.
+ */
+function sheetPoint(event) {
+  const rect = sheet.getBoundingClientRect();
+  return [(event.clientX - rect.left) * state.width / rect.width, (event.clientY - rect.top) * state.height / rect.height];
+}
+
+/** @param {PointerEvent} event - Sample extending the active drag. */
 function extendDrag(event) {
   if (!drag) return;
   const [x, y] = pixelAt(event);
+  if (drag.kind !== "frame") {
+    const frame = selectedFrame();
+    if (!frame) return;
+    const ox = frame.x + frame.pivotX;
+    const oy = frame.y + frame.pivotY;
+    if (drag.kind === "new") {
+      drag.draft = { x: Math.min(x, drag.x) - ox, y: Math.min(y, drag.y) - oy, width: Math.abs(x - drag.x) + 1, height: Math.abs(y - drag.y) + 1 };
+    } else if (drag.kind === "move" && drag.from) {
+      drag.draft = { ...drag.from, x: drag.from.x + x - drag.x, y: drag.from.y + y - drag.y };
+    } else if (drag.from) {
+      // The corner opposite the grabbed one stays fixed, in pivot-relative pixels held in x and y.
+      const [px, py] = sheetPoint(event);
+      const qx = Math.round(Math.min(Math.max(px, 0), state.width)) - ox;
+      const qy = Math.round(Math.min(Math.max(py, 0), state.height)) - oy;
+      drag.draft = { x: Math.min(drag.x, qx), y: Math.min(drag.y, qy), width: Math.abs(qx - drag.x), height: Math.abs(qy - drag.y) };
+    }
+    drawSheet();
+    return;
+  }
   const width = Math.abs(x - drag.x) + 1;
   const height = Math.abs(y - drag.y) + 1;
   fields[0].value = String(Math.min(x, drag.x));
@@ -483,26 +620,89 @@ function extendDrag(event) {
 }
 
 /**
+ * Commit a hitbox rectangle as one edit, or do nothing when it equals the committed one.
+ * @param {number} index - Hitbox index, or -1 to add a new hitbox named by the name field.
+ * @param {Rect} r - Rectangle relative to the pivot.
+ * @param {string} verb - Past-tense verb for the status.
+ */
+function commitHitbox(index, r, verb) {
+  const frame = selectedFrame();
+  if (!frame) return;
+  const old = frame.hitboxes[index];
+  if (old && rectKeys.every(key => old[key] === r[key])) return;
+  const name = old ? old.name : hitboxName.value;
+  const ok = old
+    ? edit("setHitbox", { index, name, ...r })
+    : edit("addHitbox", { name, ...r });
+  if (!ok) return;
+  if (!old) hitboxIndex = frame.hitboxes.length;
+  select(clipIndex, frameIndex, `${verb} hitbox ${name}: x ${r.x}, y ${r.y}, ${r.width}×${r.height}.`);
+}
+
+/**
  * Settle the active drag before releasing capture, which itself dispatches an event.
- * @param {boolean} keep - Whether to keep the dragged rectangle in the fields.
+ * @param {boolean} keep - Whether to keep the dragged rectangle in the fields, or commit the hitbox.
  */
 function finishDrag(keep) {
   if (!drag) return;
-  const { id, before } = drag;
+  const { id, before, kind, draft, index } = drag;
   drag = null;
-  if (!keep) {
-    fields.forEach((field, i) => { field.value = before[i]; });
-    fieldsChanged();
+  if (kind === "frame") {
+    if (!keep) {
+      fields.forEach((field, i) => { field.value = before[i]; });
+      fieldsChanged();
+    }
+  } else {
+    drawSheet();
   }
   if (sheet.hasPointerCapture(id)) sheet.releasePointerCapture(id);
-  if (keep) message("Rectangle copied to the frame fields. Commit it with Apply frame, Add frame, or Add clip.");
+  if (!keep) return;
+  if (kind === "frame") message("Rectangle copied to the frame fields. Commit it with Apply frame, Add frame, or Add clip.");
+  else if (draft) commitHitbox(index, draft, kind === "new" ? "Added" : kind === "move" ? "Moved" : "Resized");
+}
+
+/**
+ * Choose what a pointer press on the sheet does to the hitboxes: resize at a corner of the
+ * selected one, move inside it, or draw a new one.
+ * @param {PointerEvent} event - The press.
+ * @param {number} x - Pixel column of the press.
+ * @param {number} y - Pixel row of the press.
+ * @returns {boolean} Whether a drag started.
+ */
+function startHitboxDrag(event, x, y) {
+  const frame = selectedFrame();
+  if (!frame) {
+    message("Select a frame before drawing a hitbox.", true);
+    return false;
+  }
+  const ox = frame.x + frame.pivotX;
+  const oy = frame.y + frame.pivotY;
+  const box = frame.hitboxes[hitboxIndex];
+  drag = { id: event.pointerId, kind: "new", x, y, before: [], index: -1, from: null, draft: null };
+  if (!box) return true;
+  const [px, py] = sheetPoint(event);
+  const near = HANDLE * state.width / sheet.getBoundingClientRect().width;
+  const corners = [[box.x, box.y], [box.x + box.width, box.y], [box.x, box.y + box.height], [box.x + box.width, box.y + box.height]];
+  const hit = corners.findIndex(([cx, cy]) => Math.abs(px - ox - cx) <= near && Math.abs(py - oy - cy) <= near);
+  if (hit >= 0) {
+    const [fx, fy] = corners[3 - hit];
+    drag = { id: event.pointerId, kind: "resize", x: fx, y: fy, before: [], index: hitboxIndex, from: box, draft: null };
+  } else if (px - ox >= box.x && px - ox < box.x + box.width && py - oy >= box.y && py - oy < box.y + box.height) {
+    drag = { id: event.pointerId, kind: "move", x, y, before: [], index: hitboxIndex, from: box, draft: null };
+  }
+  return true;
 }
 
 sheet.addEventListener("pointerdown", event => {
   if (drag || event.button !== 0 || !state.width) return;
   event.preventDefault();
+  sheet.focus({ preventScroll: true }); // preventDefault suppresses the focus a press would give, which the arrow keys need.
   const [x, y] = pixelAt(event);
-  drag = { id: event.pointerId, x, y, before: fields.map(field => field.value) };
+  if (hitboxTool.checked) {
+    if (!startHitboxDrag(event, x, y)) return;
+  } else {
+    drag = { id: event.pointerId, kind: "frame", x, y, before: fields.map(field => field.value), index: -1, from: null, draft: null };
+  }
   sheet.setPointerCapture(event.pointerId);
   extendDrag(event);
 });
@@ -515,6 +715,23 @@ sheet.addEventListener("pointerup", event => {
 for (const name of ["pointercancel", "lostpointercapture"]) {
   sheet.addEventListener(name, event => { if (/** @type {PointerEvent} */ (event).pointerId === drag?.id) finishDrag(false); });
 }
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || !drag) return;
+  event.preventDefault();
+  finishDrag(false);
+  message("Drag canceled; nothing changed.");
+});
+// Arrow keys move the selected hitbox by one pixel, and with Shift resize it by one pixel.
+sheet.addEventListener("keydown", event => {
+  const step = ARROWS[event.key];
+  const box = selectedFrame()?.hitboxes[hitboxIndex];
+  if (!step || !box || drag || event.altKey || event.ctrlKey || event.metaKey) return;
+  event.preventDefault();
+  const [dx, dy] = step;
+  commitHitbox(hitboxIndex, event.shiftKey
+    ? { x: box.x, y: box.y, width: box.width + dx, height: box.height + dy }
+    : { x: box.x + dx, y: box.y + dy, width: box.width, height: box.height }, event.shiftKey ? "Resized" : "Moved");
+});
 
 for (const field of fields) field.addEventListener("input", fieldsChanged);
 pngInput.addEventListener("change", () => { revision++; });
@@ -563,6 +780,66 @@ element("move-up").addEventListener("click", () => {
 element("move-down").addEventListener("click", () => {
   if (edit("moveFrame", frameIndex + 1)) select(clipIndex, frameIndex + 1, `Moved the frame down to position ${frameIndex + 2}.`);
 });
+eventSelect.addEventListener("change", () => {
+  eventIndex = eventSelect.selectedIndex;
+  eventName.value = selectedFrame()?.events[eventIndex] ?? eventName.value;
+  message(`Selected event ${eventIndex + 1}.`);
+  render(false);
+});
+hitboxSelect.addEventListener("change", () => {
+  hitboxIndex = hitboxSelect.selectedIndex;
+  writeHitboxFields();
+  drawSheet();
+  message(`Selected hitbox ${hitboxIndex + 1}.`);
+});
+element("add-event").addEventListener("click", () => {
+  const name = eventName.value;
+  const count = selectedFrame()?.events.length ?? 0;
+  if (edit("addEvent", name)) {
+    eventIndex = count;
+    select(clipIndex, frameIndex, `Added event ${name} to frame ${frameIndex + 1}.`);
+  }
+});
+element("rename-event").addEventListener("click", () => {
+  const name = eventName.value;
+  if (edit("renameEvent", { index: eventIndex, name })) select(clipIndex, frameIndex, `Renamed event ${eventIndex + 1} to ${name}.`);
+});
+element("remove-event").addEventListener("click", () => {
+  const name = selectedFrame()?.events[eventIndex];
+  if (edit("removeEvent", { index: eventIndex })) select(clipIndex, frameIndex, `Removed event ${name}.`);
+});
+for (const [id, by, word] of /** @type {const} */ ([["event-up", -1, "earlier"], ["event-down", 1, "later"]])) {
+  element(id).addEventListener("click", () => {
+    if (edit("moveEvent", { index: eventIndex, to: eventIndex + by })) {
+      eventIndex += by;
+      select(clipIndex, frameIndex, `Moved the event ${word}, to position ${eventIndex + 1}.`);
+    }
+  });
+}
+element("add-hitbox").addEventListener("click", () => {
+  const frame = selectedFrame();
+  if (!frame) return;
+  // The default is the frame's own rectangle, relative to its pivot.
+  commitHitbox(-1, { x: -frame.pivotX, y: -frame.pivotY, width: frame.width, height: frame.height }, "Added");
+});
+element("apply-hitbox").addEventListener("click", () => {
+  const values = hitboxNumbers.map(input => input.valueAsNumber);
+  const bad = values.findIndex(value => !Number.isInteger(value));
+  if (bad >= 0) {
+    message(`${hitboxNumbers[bad].labels?.[0]?.textContent ?? "Field"} must be a whole number.`, true);
+    hitboxNumbers[bad].focus();
+    return;
+  }
+  const name = hitboxName.value;
+  if (edit("setHitbox", { index: hitboxIndex, name, x: values[0], y: values[1], width: values[2], height: values[3] })) {
+    select(clipIndex, frameIndex, `Changed hitbox ${hitboxIndex + 1} to ${name}: x ${values[0]}, y ${values[1]}, ${values[2]}×${values[3]}.`);
+  }
+});
+element("remove-hitbox").addEventListener("click", () => {
+  const name = selectedFrame()?.hitboxes[hitboxIndex]?.name;
+  if (edit("removeHitbox", { index: hitboxIndex })) select(clipIndex, frameIndex, `Removed hitbox ${name}.`);
+});
+for (const radio of [element("tool-frame"), hitboxTool]) radio.addEventListener("change", () => message(hitboxTool.checked ? "The pointer now edits hitboxes." : "The pointer now draws frame rectangles."));
 play.addEventListener("click", () => setPlaying(!playing));
 step.addEventListener("click", () => advance(1, false));
 document.addEventListener("visibilitychange", restartClock);
@@ -593,7 +870,7 @@ async function start() {
 /** @param {string} text - Diagnostic describing why editing stopped. */
 function stop(text) {
   setPlaying(false);
-  for (const id of ["files", "view", "clips", "frames"]) /** @type {HTMLFieldSetElement} */ (element(id)).disabled = true;
+  for (const id of ["files", "view", "clips", "frames", "events", "hitboxes"]) /** @type {HTMLFieldSetElement} */ (element(id)).disabled = true;
   play.disabled = step.disabled = true;
   message(text, true);
 }

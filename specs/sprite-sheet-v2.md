@@ -34,7 +34,7 @@ Version 2 adds events and hitboxes to the frames of the [version 1 sprite sheet]
 - A reader of version 2 reads version 1 and version 2. A version 1 file has no events or hitboxes.
 - A version 1 file that has an `events` or `hitboxes` field is invalid, wherever the `version` field sits in the object.
 - A writer writes the lowest version that holds the data: version 1 when no frame has an event or a hitbox, and version 2 otherwise. A version 1 file that the Sprite Clip Editor opens and saves unchanged keeps its bytes. A file that gains data becomes version 2, which is the whole migration. There is nothing to convert by hand.
-- The Sprite Clip Editor keeps a frame's events and hitboxes when it moves or resizes the frame. It does not yet add or edit them, which is planned for [M45](../ROADMAP.md).
+- The Sprite Clip Editor keeps a frame's events and hitboxes when it moves or resizes the frame. It adds, edits, and removes them as the [clip editing specification](clip-editing-m45.md) describes.
 - A reader of version 1 refuses a version 2 file. Games that must run on an older Goje keep their files at version 1 by not using the new fields.
 
 ## Using the data

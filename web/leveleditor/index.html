@@ -20,6 +20,9 @@
       <button id="placement" type="button" aria-pressed="false" disabled>Move placement</button>
       <button id="add-placement" type="button" aria-pressed="false" disabled>Add placement</button>
       <button id="zone" type="button" aria-pressed="false" disabled>Draw zone</button>
+      <button id="ground" type="button" aria-pressed="false" disabled>Draw surface</button>
+      <button id="capture" type="button" aria-pressed="false" disabled>Capture prefab</button>
+      <button id="stamp" type="button" aria-pressed="false" disabled>Stamp prefab</button>
     </div>
     <div class="group" role="group" aria-label="History">
       <button id="undo" type="button" aria-keyshortcuts="Control+Z Meta+Z" disabled>Undo</button>
@@ -58,6 +61,7 @@
       <label>Height <input id="zone-h" type="number" min="1" max="128" value="1"></label>
       <label>Bottom <input id="zone-bottom" type="number" min="0" max="1023" value="0"></label>
       <label>Top <input id="zone-top" type="number" min="1" max="1024" value="32"></label>
+      <label>Layer <select id="zone-layer"></select></label>
     </div>
     <div class="group">
       <button id="zone-add" type="button">Add zone</button>
@@ -83,12 +87,79 @@
       <button id="placement-delete" type="button" aria-keyshortcuts="Delete" disabled>Delete selected placement</button>
     </div>
   </fieldset>
+  <fieldset id="ground-panel" class="zones" disabled>
+    <legend>Ground</legend>
+    <label>Surfaces in this level
+      <select id="ground-select" size="5"></select>
+    </label>
+    <div class="zone-fields">
+      <label>Kind
+        <select id="ground-kind">
+          <option value="flat">flat</option>
+          <option value="ramp_pos_x">ramp rising toward +X</option>
+          <option value="ramp_neg_x">ramp rising toward −X</option>
+          <option value="ramp_pos_y">ramp rising toward +Y</option>
+          <option value="ramp_neg_y">ramp rising toward −Y</option>
+        </select>
+      </label>
+      <label>Low, or the one height of a flat surface <input id="ground-low" type="number" min="0" max="32767" value="0"></label>
+      <label>High <input id="ground-high" type="number" min="0" max="32767" value="0" disabled></label>
+      <label>Layer <select id="ground-layer"></select></label>
+      <label>X <input id="ground-x" type="number" min="0" max="127" value="0"></label>
+      <label>Y <input id="ground-y" type="number" min="0" max="127" value="0"></label>
+      <label>Width <input id="ground-w" type="number" min="1" max="128" value="1"></label>
+      <label>Height <input id="ground-h" type="number" min="1" max="128" value="1"></label>
+      <label class="check"><input id="ground-oneway" type="checkbox"> One-way</label>
+    </div>
+    <div class="group">
+      <button id="ground-add" type="button">Add surface</button>
+      <button id="ground-apply" type="button" disabled>Apply to selected surface</button>
+      <button id="ground-delete" type="button" disabled>Delete selected surface</button>
+    </div>
+  </fieldset>
+  <fieldset id="layers" class="zones" disabled>
+    <legend>Layers</legend>
+    <label>Chosen layer: new zones, placements, and surfaces join it
+      <select id="layer-active"></select>
+    </label>
+    <label>Layer name <input id="layer-name" type="text" maxlength="32" autocomplete="off" value="ledge"></label>
+    <ul id="layer-list" aria-label="Layers in this level"></ul>
+    <div class="group">
+      <button id="layer-add" type="button">Add layer</button>
+      <button id="layer-rename" type="button" disabled>Rename chosen layer</button>
+      <button id="layer-remove" type="button" disabled>Remove chosen layer</button>
+      <button id="layer-placement" type="button" disabled>Put selected placement on chosen layer</button>
+    </div>
+  </fieldset>
+  <fieldset id="prefabs" class="zones" disabled>
+    <legend>Prefabs</legend>
+    <div class="group">
+      <label for="open-library" class="button">Open prefab library</label>
+      <input id="open-library" type="file" accept=".json,application/json">
+      <button id="library-download" type="button">Download library</button>
+    </div>
+    <label>Prefabs in the library
+      <select id="prefab-select" size="4"></select>
+    </label>
+    <div class="zone-fields">
+      <label>Prefab name <input id="prefab-name" type="text" value="post" maxlength="32" autocomplete="off"></label>
+      <label>X <input id="prefab-x" type="number" min="0" max="127" value="0"></label>
+      <label>Y <input id="prefab-y" type="number" min="0" max="127" value="0"></label>
+      <label>Capture width <input id="prefab-w" type="number" min="1" max="64" value="1"></label>
+      <label>Capture height <input id="prefab-h" type="number" min="1" max="64" value="1"></label>
+    </div>
+    <div class="group">
+      <button id="prefab-capture" type="button">Capture at X, Y with this size</button>
+      <button id="prefab-stamp" type="button" disabled>Stamp selected prefab at X, Y</button>
+      <button id="prefab-remove" type="button" disabled>Remove selected prefab</button>
+    </div>
+  </fieldset>
   </div>
   <div id="scroller" class="scroller">
     <canvas id="board" tabindex="0" role="application" aria-label="Level grid" aria-describedby="cursor help" hidden></canvas>
   </div>
   </div>
-  <p id="help">Arrows move the cell cursor. Space or Enter applies the tool; with Move placement, choose a placement and then its target; with Add placement, choose a free floor cell for a placement of the kind and ID in the Placements panel; with Draw zone, choose one corner and then the opposite corner, using the kind, role, and heights in the Zones panel. Delete removes the selected placement. Escape cancels. Ctrl or ⌘ + Z undoes; add Shift to redo.</p>
+  <p id="help">Arrows move the cell cursor. Space or Enter applies the tool; with Move placement, choose a placement and then its target; with Add placement, choose a free floor cell for a placement of the kind and ID in the Placements panel; with Draw zone, Draw surface, or Capture prefab, choose one corner and then the opposite corner, using the Zones, Ground, or Prefabs panel; with Stamp prefab, choose the cell for the selected prefab's upper-left corner. Delete removes the selected placement. Escape cancels. Ctrl or ⌘ + Z undoes; add Shift to redo.</p>
   <script src="wasm_exec.js"></script>
   <script type="module" src="editor.mjs"></script>
 </body>

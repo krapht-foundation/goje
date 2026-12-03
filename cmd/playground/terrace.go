@@ -2,14 +2,17 @@ package main
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"image/color"
+	"io/fs"
 	"slices"
 
 	"github.com/krapht-foundation/goje/engine"
 	"github.com/krapht-foundation/goje/engine/collide"
 	"github.com/krapht-foundation/goje/engine/dynamics"
 	"github.com/krapht-foundation/goje/engine/fixed"
+	"github.com/krapht-foundation/goje/level"
 )
 
 // The terrace is the reference scene for RFC 0036. A scout, a dynamics body, walks over
@@ -53,27 +56,20 @@ var (
 	terraceShadowColor  = color.NRGBA{R: 7, G: 13, B: 22, A: 255}
 )
 
-// terraceGround is the ground, with a color for each surface. Heights are in pixels.
-var terraceGround = []struct {
-	surface collide.Surface
-	color   color.NRGBA
-}{
-	// The ramp rises 24 pixels over three tiles, along +X, to a landing of the same height.
-	{collide.Surface{
-		ID: 1, Footprint: yardTiles(2, 0, 5, 2), Kind: collide.RampPosX, Low: 0, High: 24,
-	}, terraceRampColor},
-	{
-		collide.Surface{ID: 2, Footprint: yardTiles(5, 0, 6, 2), Low: 24, High: 24},
-		terraceLandingColor,
-	},
-	// Each step of the stair is exactly the step height above the last.
-	{collide.Surface{ID: 3, Footprint: yardTiles(2, 3, 3, 5), Low: 8, High: 8}, terraceStairColor},
-	{collide.Surface{ID: 4, Footprint: yardTiles(3, 3, 4, 5), Low: 16, High: 16}, terraceStairColor},
-	{collide.Surface{ID: 5, Footprint: yardTiles(4, 3, 5, 5), Low: 24, High: 24}, terraceStairColor},
-	// The ledge is above the scout's head and one-way: it is jumped up through.
-	{collide.Surface{
-		ID: 6, Footprint: yardTiles(6, 3, 8, 5), Low: 40, High: 40, OneWay: true,
-	}, terraceLedgeColor},
+// terraceLayerColors colors each surface by the layer that levels/terrace.json gives it.
+var terraceLayerColors = map[string]color.NRGBA{
+	"ramp": terraceRampColor, "landing": terraceLandingColor,
+	"stair": terraceStairColor, "ledge": terraceLedgeColor,
+}
+
+// loadTerrace reads the terrace's ground from its level.
+func loadTerrace(root fs.FS) (level.Board, error) {
+	file, err := root.Open("levels/terrace.json")
+	if err != nil {
+		return level.Board{}, fmt.Errorf("open terrace level: %w", err)
+	}
+	board, decodeErr := level.Decode(file)
+	return board, errors.Join(decodeErr, file.Close())
 }
 
 // terraceSim is the simulation. It knows nothing about drawing.
@@ -81,16 +77,12 @@ type terraceSim struct {
 	space *dynamics.Space
 }
 
-func newTerraceSim() (*terraceSim, error) {
+func newTerraceSim(board level.Board) (*terraceSim, error) {
 	world, err := collide.New(terraceWidth, terraceHeight, nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("build terrace world: %w", err)
 	}
-	surfaces := make([]collide.Surface, len(terraceGround))
-	for i, g := range terraceGround {
-		surfaces[i] = g.surface
-	}
-	ground, err := collide.NewGround(terraceWidth, terraceHeight, surfaces)
+	ground, err := collide.LevelGround(board)
 	if err != nil {
 		return nil, fmt.Errorf("build terrace ground: %w", err)
 	}
@@ -242,18 +234,19 @@ type terraceTile struct {
 
 // terraceTiles lists each tile of the ground, far to near. Ramps are drawn from the height
 // at each tile's center, and rise along +X, as the terrace's only ramp does.
-func terraceTiles() []terraceTile {
+func terraceTiles(board level.Board) []terraceTile {
 	var tiles []terraceTile
-	for _, g := range terraceGround {
-		s := g.surface
-		for y := s.Footprint.Min.Y.Floor(); y < s.Footprint.Max.Y.Floor(); y++ {
-			for x := s.Footprint.Min.X.Floor(); x < s.Footprint.Max.X.Floor(); x++ {
+	for s := range board.Surfaces() {
+		for y := s.Y; y < s.Y+s.H; y++ {
+			for x := s.X; x < s.X+s.W; x++ {
 				z := float64(s.Low)
-				if s.Kind == collide.RampPosX {
-					run := float64(s.Footprint.Max.X.Floor() - s.Footprint.Min.X.Floor())
-					z += float64(s.High-s.Low) * (float64(x-s.Footprint.Min.X.Floor()) + 0.5) / run
+				if s.Kind == level.SurfaceRampPosX {
+					z += float64(s.High-s.Low) * (float64(x-s.X) + 0.5) / float64(s.W)
 				}
-				tiles = append(tiles, terraceTile{float64(x) + 0.5, float64(y) + 0.5, z, g.color})
+				tiles = append(
+					tiles,
+					terraceTile{float64(x) + 0.5, float64(y) + 0.5, z, terraceLayerColors[s.Layer]},
+				)
 			}
 		}
 	}
@@ -272,11 +265,15 @@ type terraceScene struct {
 func newTerraceScene() engine.Scene { return &terraceScene{} }
 
 func (s *terraceScene) Enter() error {
-	sim, err := newTerraceSim()
+	board, err := loadTerrace(authoredFiles)
 	if err != nil {
 		return err
 	}
-	s.sim, s.tiles = sim, terraceTiles()
+	sim, err := newTerraceSim(board)
+	if err != nil {
+		return err
+	}
+	s.sim, s.tiles = sim, terraceTiles(board)
 	return nil
 }
 

@@ -17,7 +17,7 @@ A sprite clip was a list of pictures. Hero's rules kept the swing's active ticks
 | Hero's swing | `arena.SwingFromClip` turns the window and the box into the swing, and `arena.NewWithSwing` uses it. The arena's constants for the window and the reach are gone. | The art decides when the swing hits and how far. A box is read as a square of its longer side, centered on the box, at 32 pixels to a tile. |
 | State machine | `sprite.Machine` has clips as states and ordered `Rule`s. The first rule whose condition holds decides, even if it keeps the state. | A game orders rules by priority, as a `switch` did. `AfterClip` makes a rule wait for the clip to play through. |
 | Blending and layers | A rule's `Blend` keeps the left frame on screen for some ticks with a weight that falls from 1 to 0. `Overlay` plays one clip once over the base. | A pixel-art game can cross-fade or flash, and a game that wants neither sets nothing. The machine returns frames and weights and draws nothing, so `sprite` still owns no renderer. |
-| Editor | The Sprite Clip Editor keeps a frame's events and hitboxes when it moves or resizes the frame. Editing them is M45. | An edit does not silently drop data. |
+| Editor | The Sprite Clip Editor keeps a frame's events and hitboxes when it moves or resizes the frame. Editing them is [M45](0045-m45-clip-editor-and-level-builder.md), which is implemented. | An edit does not silently drop data. |
 
 ## What is implemented
 
@@ -34,7 +34,7 @@ A sprite clip was a list of pictures. Hero's rules kept the swing's active ticks
 
 ## Out of scope and unchecked
 
-- The editor does not add or edit events and hitboxes yet. That is M45, and until then they are written by hand or by a generator, as Hero's art test does.
+- The editor did not add or edit events and hitboxes when M31 landed. M45 added that, and its round trip re-authors Hero's `step` event and `hit` hitbox in the editor and gets the shipped file.
 - Nothing uses `Blend` or `Overlay` in a game, so no pixel of a cross-fade or an overlay was checked on a host.
 - A hitbox is a rectangle. A rotated or polygonal one is not in the format.
 - The new hitbox data was not checked on the web build by a dedicated test. Hero's web smoke plays the version 2 clip file.

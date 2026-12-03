@@ -71,7 +71,12 @@ func readPlacements(d *json.Decoder) ([]Placement, error) {
 
 func readPlacement(d *json.Decoder) (Placement, error) {
 	var p Placement
-	err := readObject(d, []string{"id", "kind", "x", "y"}, 4, func(field string) error {
+	err := readObject(d, []string{"id", "kind", "x", "y", "layer"}, 4, func(field string) error {
+		if field == "layer" {
+			layer, err := readLayerName(d)
+			p.Layer = layer
+			return err
+		}
 		if field == "kind" {
 			kind, err := readString(d)
 			if err != nil {
@@ -174,8 +179,13 @@ func readZones(d *json.Decoder) ([]Zone, error) {
 
 func readZone(d *json.Decoder) (Zone, error) {
 	var z Zone
-	fields := []string{"id", "kind", "role", "x", "y", "w", "h", "bottom", "top"}
-	err := readObject(d, fields, len(fields), func(field string) error {
+	fields := []string{"id", "kind", "role", "x", "y", "w", "h", "bottom", "top", "layer"}
+	err := readObject(d, fields, len(fields)-1, func(field string) error {
+		if field == "layer" {
+			layer, err := readLayerName(d)
+			z.Layer = layer
+			return err
+		}
 		if field == "kind" || field == "role" {
 			text, err := readString(d)
 			if err != nil {
