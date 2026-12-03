@@ -1,18 +1,23 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
+	"regexp"
 	"testing"
 
 	"github.com/krapht-foundation/goje/engine"
+	"github.com/krapht-foundation/goje/engine/desync"
 	"github.com/krapht-foundation/goje/engine/lockstep"
+	"github.com/krapht-foundation/goje/engine/matchlog"
 	"github.com/krapht-foundation/goje/examples/skirmish"
 )
 
 // onlinePair is two players' copies of one match joined by an in-memory net.
 type onlinePair struct {
 	tb       testing.TB
+	world    *outpostWorld
 	net      *lockstep.MemoryNet
 	sessions [2]*outpostSession
 	syncs    [2]*onlineSync
@@ -21,7 +26,7 @@ type onlinePair struct {
 func newOnlinePair(tb testing.TB) *onlinePair {
 	tb.Helper()
 	world := newOutpostWorld(tb)
-	p := &onlinePair{tb: tb, net: lockstep.NewMemoryNet(2)}
+	p := &onlinePair{tb: tb, world: world, net: lockstep.NewMemoryNet(2)}
 	for i := range p.sessions {
 		lock, err := lockstep.New(lockstep.Config{
 			Game: onlineGame, Content: world.meta.Content, Players: 2, Local: i,
@@ -31,6 +36,10 @@ func newOnlinePair(tb testing.TB) *onlinePair {
 			tb.Fatal(err)
 		}
 		sync := newOnlineSync(lock, i)
+		sync.recorder, err = matchlog.New(world.matchHeader(sync.setup))
+		if err != nil {
+			tb.Fatal(err)
+		}
 		s := world.newSession(nil)
 		s.sync, s.issuer = sync, sync.issue
 		s.owns = func(id uint64) bool { return onlineOwner(id) == i }
@@ -46,6 +55,13 @@ func newOnlinePair(tb testing.TB) *onlinePair {
 func (p *onlinePair) step(in0, in1 engine.Input) (err0, err1 error) {
 	_, err0 = p.sessions[0].Update(engine.Tick{Input: in0})
 	_, err1 = p.sessions[1].Update(engine.Tick{Input: in1})
+	for i, err := range []error{err0, err1} {
+		if err == nil {
+			if keepErr := p.syncs[i].keepCheckpoint(p.sessions[i]); keepErr != nil {
+				p.tb.Fatal(keepErr)
+			}
+		}
+	}
 	return err0, err1
 }
 
@@ -189,18 +205,130 @@ func TestOnlineDivergenceStopsBothPlayers(t *testing.T) {
 		}
 	}
 	for i, err := range []error{err0, err1} {
-		desync, ok := errors.AsType[*lockstep.DesyncError](err)
+		de, ok := errors.AsType[*lockstep.DesyncError](err)
 		if !ok {
 			t.Fatalf("player %d: err = %v, want a desync", i, err)
 		}
-		if desync.Tick != 120 {
+		if de.Tick != 120 {
 			t.Errorf(
 				"player %d: desync at tick %d, want the first checkpoint after the change, 120",
 				i,
-				desync.Tick,
+				de.Tick,
 			)
 		}
 	}
+}
+
+// stateFaultPair plays two players until both end in the desync that player 1's
+// state fault at tick 100 causes, and returns the pair and the two desyncs.
+func stateFaultPair(t *testing.T) (*onlinePair, [2]*lockstep.DesyncError) {
+	t.Helper()
+	p := newOnlinePair(t)
+	p.syncs[1].stateFault = lowerOneUnitAt(100)
+	var errs [2]error
+	for i := 0; i < 400 && (errs[0] == nil || errs[1] == nil); i++ {
+		e0, e1 := p.step(engine.Input{}, engine.Input{})
+		errs[0], errs[1] = cmp.Or(errs[0], e0), cmp.Or(errs[1], e1)
+	}
+	var out [2]*lockstep.DesyncError
+	for i, err := range errs {
+		d, ok := errors.AsType[*lockstep.DesyncError](err)
+		if !ok {
+			t.Fatalf("player %d: err = %v, want a desync", i, err)
+		}
+		out[i] = d
+	}
+	return p, out
+}
+
+func decodeReport(t *testing.T, data []byte) desync.Report {
+	t.Helper()
+	r, err := desync.DecodeReport(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func TestStateFaultReportsLocateTheTickAndField(t *testing.T) {
+	p, desyncs := stateFaultPair(t)
+	var reports [2]desync.Report
+	for i := range reports {
+		data, err := p.world.desyncReport(p.syncs[i], desyncs[i])
+		if err != nil {
+			t.Fatalf("player %d: %v", i, err)
+		}
+		reports[i] = decodeReport(t, data)
+		if !reports[i].Reproduced || reports[i].Slot != i || len(reports[i].Window) == 0 {
+			t.Fatalf(
+				"player %d: reproduced %v, window %d ticks",
+				i,
+				reports[i].Reproduced,
+				len(reports[i].Window),
+			)
+		}
+	}
+	finding, err := desync.Compare(reports[0], reports[1], 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !finding.Located() || finding.Tick != 100 {
+		t.Fatalf("finding = %+v, want tick 100", finding)
+	}
+	if path := finding.Diffs[0].Path; !regexp.MustCompile(`^unit\[\d+\]\.hp$`).MatchString(path) {
+		t.Errorf("first differing field = %q, want a unit's hp", path)
+	}
+}
+
+func TestReportWithoutSnapshotIsNotReproduced(t *testing.T) {
+	p, desyncs := stateFaultPair(t)
+	var reports [2]desync.Report
+	for i := range reports {
+		p.syncs[i].saved = [3]recoverySnapshot{}
+		data, err := p.world.desyncReport(p.syncs[i], desyncs[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		reports[i] = decodeReport(t, data)
+		if reports[i].Reproduced || len(reports[i].Names) != 0 || len(reports[i].Window) != 0 {
+			t.Fatalf("player %d: report without a snapshot claims a window: %+v", i, reports[i])
+		}
+		if n := len(reports[i].Checkpoints); n == 0 || reports[i].Checkpoints[n-1].Tick != 120 {
+			t.Errorf(
+				"player %d: checkpoints %v, want them to end at the desync tick 120",
+				i,
+				reports[i].Checkpoints,
+			)
+		}
+	}
+	finding, err := desync.Compare(reports[0], reports[1], 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if finding.Located() || finding.Checkpoint != 120 {
+		t.Errorf("finding = %+v, want no tick and the first differing checkpoint 120", finding)
+	}
+}
+
+func TestMatchWithoutDesyncBuildsNoReport(t *testing.T) {
+	p := newOnlinePair(t)
+	for range 130 {
+		p.mustStep(engine.Input{}, engine.Input{})
+	}
+	app := &outpostApp{world: p.world, osync: p.syncs[0]}
+	app.buildReport(&onlineEnd{lockstep.ErrStalled})
+	if app.report != nil || app.reportLine != "" {
+		t.Errorf("a stalled match built a report: %q %q", app.report, app.reportLine)
+	}
+}
+
+func TestOutpostWalkerAgreesWithTheHash(t *testing.T) {
+	p := newOnlinePair(t)
+	a, b := p.script(0), p.script(1)
+	desync.CheckDescriber(t, len(a), func(tick int) engine.Scene {
+		p.mustStep(a[tick-1], b[tick-1])
+		return p.sessions[0]
+	})
 }
 
 func TestCleanOnlineConfigKeepsOnlyUsableValues(t *testing.T) {

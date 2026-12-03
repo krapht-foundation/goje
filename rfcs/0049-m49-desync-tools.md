@@ -1,6 +1,6 @@
 # RFC 0049: M49 — Desync tools
 
-**Status:** Proposed. The behavior and the report format are in [the desync specification](../specs/desync-m49.md).
+**Status:** Implemented. See [Results](#results). The behavior and the report format are in [the desync specification](../specs/desync-m49.md).
 
 ## Problem and goal
 
@@ -47,6 +47,20 @@ The goal is that an injected divergence is located to the tick on which it happe
 - **Comparison.** Two reports of runs that differ from tick `T` are located to `T` and to the first differing field. Two equal reports are reported as equal, reports of other games or contents are refused, and a report that was not reproduced is reported as not locatable.
 - **Online.** Two outposts play a match with a fault that changes one unit's state on one side at a chosen tick. Both end in a desync, both write a report, and `cmd/desync` names that tick and that field. The in-memory test and the existing browser and native smokes of an injected divergence cover the match, and a new smoke covers the reports.
 - Every M1 to M48 test and pinned hash is unchanged, including the outpost's and skirmish's, and a match with no desync pays no cost.
+
+## Results
+
+- `engine.Describer` and package `engine/desync` have the dump, `Diff`, `Trace`, `Window`, the report codec, `Compare`, and `CheckDescriber`, and `cmd/desync` compares two reports. The report reader has a fuzz test.
+- The skirmish and the outpost session have walkers. `CheckDescriber` passed over a scripted outpost run and three scripted skirmish runs, one with vision and one versus with tactics, and found no field that the hash covers and the walker misses, or the reverse.
+- The simulation's hash includes a digest of its whole history, so it is not a function of the current fields. The walkers list the digest last, so the first field that differs on the tick of a divergence is the state that changed.
+- An in-memory test of two outposts with a state fault at tick 100 ends both in a desync. Both reports are reproduced, and `Compare` locates tick 100 and a unit's `hp`. A missing snapshot gives a report that is not located, and a match with no desync builds nothing.
+- `make smoke-online` has a `--state-fault` run on the native host and in Chromium. Both players save a report, and `cmd/desync` names tick 100 and `unit[1].hp`.
+
+## Not checked
+
+- The browser download of the report is checked only by the Chromium smoke, and no unit test runs it.
+- Only the outpost builds a report. A desync whose cause is outside the snapshot is reported as not reproduced, by design.
+- The walkers were checked over scripted runs only, so a field that no script changes could still be missed.
 
 ## Risks and open questions
 

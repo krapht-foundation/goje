@@ -13,17 +13,17 @@ Goje owns the field interface, the dump and difference rules, the trace, the rep
 - `engine.Describer` is an optional `Scene` interface: `StateFields(visit func(path string, value uint64))`. It calls `visit` once for every piece of state that the game's `StateHash` covers, in a fixed order, and never changes the scene.
 - A `path` is 1–64 bytes of ASCII from `a-z`, `0-9`, `_`, `.`, `[`, and `]`, such as `unit[7].health`. Paths are unique in one call. A signed value is passed as its 64-bit two's complement and a float as its bits.
 - The same state gives the same paths, values, and order on every target. A walker may skip state that the hash skips, and a game documents which.
-- A game's tests call `desync.CheckDescriber` over a scripted run: at every tick it compares the dump and the hash with those of every earlier checked tick, and fails when two states have equal hashes and different dumps, or different hashes and equal dumps. A different state with a colliding hash would be reported, and is not expected.
+- A game's tests call `desync.CheckDescriber(t, ticks, scene)` over a scripted run, where `scene(tick)` returns the scene after each tick: at every tick it compares the dump and the hash with those of every earlier checked tick, and fails when two states have equal hashes and different dumps, or different hashes and equal dumps. A different state with a colliding hash would be reported, and is not expected.
 
 ## Dumps and differences
 
-- `desync.Capture(scene) (Dump, bool)` returns the fields of a scene, or false when it is not a `Describer`. A `Dump` holds `Paths []string` and `Values []uint64`, in visit order, and `Dump.Len()` is their count. At most 8,192 fields: a walker that visits more is an error.
-- `desync.Diff(a, b Dump, limit int) ([]FieldDiff, bool)` returns the fields that differ, at most `limit`, and whether it stopped at the limit. It walks `a` in order and compares each path with the value that `b` has for it, then lists the paths that only `b` has, in `b`'s order. A `FieldDiff` has the `Path`, the two values, and which side lacks the field, if either.
+- `desync.Capture(scene) (Dump, bool, error)` returns the fields of a scene, or false when it is not a `Describer`. A `Dump` holds `Paths []string` and `Values []uint64`, in visit order, and `Dump.Len()` is their count. The error is set only for a `Describer`, and means that it visited more than 8,192 fields, repeated a path, or visited a malformed path.
+- `desync.Diff(a, b Dump, limit int) ([]FieldDiff, bool)` returns the fields that differ, at most `limit`, and whether it stopped at the limit. It walks `a` in order and compares each path with the value that `b` has for it, then lists the paths that only `b` has, in `b`'s order. A `FieldDiff` has the `Path`, the two values `A` and `B`, and which side lacks the field, if either.
 - An equal dump gives an empty list.
 
 ## Traces
 
-`desync.Trace(factory, rec, meta, from, to)` plays the recording with `replay.Play`, and returns for each tick in `[from, to]` the tick number, the scene's hash after that tick, and, when the scene is a `Describer`, its dump. It stops at the first playback error and returns what it has with the error. A game that rebuilds from a snapshot and payloads, such as the outpost, gives the same result through `desync.Window`, which takes a function `step(tick int) (hash uint64, dump Dump, err error)` for each tick of the window.
+`desync.Trace(factory, rec, meta, from, to)` plays the recording with `replay.Play`, and returns for each tick in `[from, to]` the tick number, the scene's hash after that tick, and, when the scene is a `Describer`, its dump. It stops at the first playback error and returns what it has with the error, and it follows only the first scene that the factory makes. A game that rebuilds from a snapshot and payloads, such as the outpost, gives the same result through `desync.Window`, which takes a function `step(tick int) (hash uint64, dump Dump, err error)` for each tick of the window.
 
 `desync.FirstDifference(a, b []uint64) int` returns the index of the first hash that differs, or −1. With hashes for every tick, it is the tick on which two runs parted.
 
@@ -63,7 +63,7 @@ A report is one UTF-8 JSON object of at most 4 MiB. Fields are required unless a
 
 `desync.Compare(a, b Report, limit int) (Finding, error)`:
 
-- It refuses reports of another version, game, or content, with a reason that names the difference. A and B are the two reports, and the report with the lower `slot` is A.
+- It refuses reports of another version, game, or content, with a reason that names the difference. A and B are the two reports, and the report with the lower `slot` is A. The fields that differ are listed in the order of A's names, which is the order of their first appearance in A's window, then the fields that only B has.
 - If either has `reproduced` false, or an empty window, it returns a `Finding` with no tick and says why, and lists the first checkpoint on which the checkpoint hashes differ.
 - Otherwise it finds the first tick in both windows on which the hashes differ and returns it with the first `limit` fields that differ at that tick, by `Diff` over the rebuilt dumps. If every hash in the common window agrees, the finding says so, and that the divergence is not in the window.
 - A `Finding` also names the two platforms, so a divergence between `darwin/arm64` and `js/wasm` shows.
@@ -72,10 +72,10 @@ A report is one UTF-8 JSON object of at most 4 MiB. Fields are required unless a
 
 ## The outpost
 
-- When an online match ends with a `*lockstep.DesyncError`, the session builds a report. It takes the saved snapshot of the last checkpoint before the desync tick, which it already keeps for rejoin, restores it into a scratch simulation, applies the recorded payloads of each later tick up to the desync tick, and hashes and dumps after each tick. It sets `reproduced` to whether the hash at the desync tick equals the live one.
-- The outpost's walker covers the simulation's units, bolts, and counters, and the session's own state that its hash covers. It lists the simulation first.
-- The end screen offers **Save report**. In the browser it downloads `outpost-desync-SLOT.json`. On desktop it writes the file to the game's settings directory and shows its path. A game that does not build one still shows the earlier text.
-- A smoke build has a fault that changes one unit's health on one player's side at a given tick, as the simulation's own state, and so it is reproduced by re-simulation. The existing fault that changes only the compared hash stays as it is.
+- When an online match ends with a `*lockstep.DesyncError`, the session builds a report. It takes the saved snapshot of the last checkpoint before the desync tick, which it keeps for rejoin and, from M49, in an in-memory match as well, restores it into a scratch simulation, applies the recorded payloads of each later tick up to the desync tick, and hashes and dumps after each tick. It sets `reproduced` to whether the re-simulated hash at the desync tick equals the match recorder's own hash for that tick, which is not altered by a fault that changes only the compared hash. It also sets it to false when the saved snapshot is more than 60 ticks before the desync tick or is missing.
+- The outpost's walker covers the simulation's units, bolts, counters, and tick, then the history digest `trace` last, and then the session's own state that its hash covers. The skirmish's walker skips the trigger tracker's overlaps, which follow from the scouts' positions, and the level and option constants. Because the simulation's hash includes a digest of its whole history, the digest is the last field, so that the first field that differs on the tick of a divergence is the state that changed.
+- The end screen offers **Save report**. In the browser it downloads `outpost-desync-SLOT.json`. On desktop it writes the file to the directory in `GOJE_REPORT_DIR`, or to `goje/outpost` in the user's configuration directory, and shows its path. A game that does not build one still shows the earlier text.
+- A smoke build has a fault, `GOJE_ONLINE_FAULT_STATE=TICK`, that lowers the first living unit's health by one before the step at that tick on one player's side. The live run and the re-simulation both apply it after the commands, so re-simulation reproduces it, and the faulted tick's own hash differs. The existing fault that changes only the compared hash stays as it is.
 
 ## Limits and errors
 

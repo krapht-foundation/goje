@@ -18,7 +18,7 @@ The [math guide](math.md) explains why the simulation uses its own fixed-point n
 
 The [Hero guide](hero.md) covers the directly controlled action game in `examples/hero` and how it is built, tested, and packaged.
 
-The [online play guide](online.md) explains lockstep, match logs, and the relay. The [playground guide](playground.md#play-the-outpost-online) shows how to host, join, or watch an outpost match.
+The [online play guide](online.md) explains lockstep, match logs, and the relay. The [desync guide](desync.md) explains how to name your state, trace a run, and compare the reports of two players to find the tick and field on which they parted. The [playground guide](playground.md#play-the-outpost-online) shows how to host, join, or watch an outpost match.
 
 ## What Goje aims to provide
 

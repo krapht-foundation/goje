@@ -44,8 +44,13 @@ type recoverySnapshot struct {
 // stop; an existing watcher can still drain the verified prefix.
 func (o *onlineSync) canRecover() bool { return o.link != nil && o.logErr == nil }
 
+// keeping reports whether the match records its history, which its snapshots
+// and its desync report both need.
+func (o *onlineSync) keeping() bool { return o.recorder != nil && o.logErr == nil }
+
 func (o *onlineSync) keepCheckpoint(s *outpostSession) error {
-	if !o.canRecover() || o.recorder.Ticks() == 0 {
+	// The snapshots also serve the desync report, so in-memory matches keep them.
+	if !o.keeping() || o.recorder.Ticks() == 0 {
 		return nil
 	}
 	tick := o.recorder.Ticks()

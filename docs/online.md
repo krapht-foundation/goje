@@ -86,6 +86,10 @@ For a natural result, call `Done` for the last completed tick, stop stepping, an
 
 Pass `Ready`'s payloads and the resulting simulation hash to a [`matchlog.Recorder`](../engine/matchlog/matchlog.go) before `Done` releases those buffers. Save its completed prefix when the match ends, even after a connection error. To watch it later, validate the header against local content, read one tick at a time, and send the payloads through the same command checks and simulation as network play. Compare each recorded checkpoint and report the first difference. See the [match log specification](../specs/match-log-v1.md) for bounds and the wire format.
 
+## Report a desync
+
+A `DesyncError` says that the games parted but not where. The [desync tools](desync.md) can find the tick and the field, from a report that each player saves after the match. The outpost builds one when its match ends in a desync, from the snapshot of the last checkpoint before the desync tick and the recorded payloads of the ticks after it, so a match without a desync pays nothing. The end screen then offers **Save report**, also on the S key. In a browser it downloads `outpost-desync-SLOT.json`, where `SLOT` is the player's number. On desktop it writes that file to the game's settings directory, or to the directory in `GOJE_REPORT_DIR` when that is set, and shows the path. The report holds game state and inputs for at most 60 ticks, and no player name or address. When the report cannot be built, the end screen says so. Compare the two players' files with `go run ./cmd/desync A.json B.json`.
+
 ## Test without a network
 
 `lockstep.NewMemoryNet(players)` connects sessions in memory, so a test can run every player's scene in one process. It can delay messages, deliver them in bursts, and cut a player off:

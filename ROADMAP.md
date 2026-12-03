@@ -34,7 +34,7 @@ This roadmap says where Goje is, what it still lacks, and the order in which the
 | Entities and state | Each game holds its own structs. Replays, saves, and match logs have versioned formats. | No shared entity model, so snapshots are written by hand per game. | 7 |
 | Input | Keyboard, pointer, touch, and gamepad state per tick. | No action map or rebinding; gamepads are checked only with synthetic state. | 7 |
 | Audio | Overlapping cues, positional sound, looping music, a mixer, a sound maker, and a music score. | No buses or master volume, one ducking rule, and no noise in music scores. | 8 |
-| Networking | Lockstep matches, a relay, live watching, rejoin, and match logs. | No rollback, no non-lockstep model, and no desync diagnostics beyond hashes. | 9 |
+| Networking | Lockstep matches, a relay, live watching, rejoin, and match logs. | No rollback, no non-lockstep model, and desync reports only for the outpost. | 9 |
 | Tools | Level Builder, Tile Maker, Pixel Art Maker, Sprite Clip Editor, Sound Maker, Font Editor. Video tools are not built. | Hot reload covers images, sprite clips, levels, and text, not sounds or code. | 8 |
 | Build and release | `goje new`, `build`, `package`, signing, signed updates, installable web apps. | No Windows or Linux hardware checks, Safari or Firefox, notarization, installers, or a published release. | 10 |
 | Mobile | Touch input works in the browser. | No native Android or iOS distribution. | 10 |
@@ -155,7 +155,7 @@ Outcome: online play that fits action games as well as strategy games.
 
 | Milestone | Adds | Evidence |
 | --- | --- | --- |
-| M49 Desync tools ([RFC 0049](rfcs/0049-m49-desync-tools.md)) | Snapshot comparison that names the first differing field, replay bisecting, and a diagnostic report a player can send. | An injected divergence is located to a tick and a field, not only detected. |
+| M49 Desync tools ([RFC 0049](rfcs/0049-m49-desync-tools.md)) | Snapshot comparison that names the first differing field, replay bisecting, and a diagnostic report a player can send. | An injected divergence is located to a tick and a field, not only detected. Done: field walkers, a per-tick trace, a report that two players can compare, and `cmd/desync`, which located an injected divergence in the outpost to its tick and field on the native host and in Chromium. See [RFC 0049](rfcs/0049-m49-desync-tools.md). |
 | M50 Rollback for action games | Snapshot and restore of a whole game and input prediction, for games where lockstep delay feels slow. Needs M39's state model and deterministic physics. | Two peers on a simulated slow link play Hero's rules without visible stalls and end in identical hashes. |
 | M51 Hosting and matchmaking | A relay that can be run by a studio, rooms, and a simple matchmaking option, with limits and abuse handling. | A load test and a security review of the relay. |
 

@@ -11,6 +11,10 @@
  * commands the scouts while the guest commands the guards; unless a team wins first, the host leaves
  * through the menu at tick 720. Each side then watches the match log from its title menu, and the
  * replay must verify every tick that side recorded; the guest also switches the replay's fog with Tab.
+ * With `--state-fault` the host lowers one unit's health by one at tick 100, as simulation state;
+ * both sides end the match in the desync and save their desync reports (the guest downloads
+ * outpost-desync-1.json, the host writes outpost-desync-0.json into a scratch directory), and
+ * `go run ./cmd/desync` must exit 0 and name tick 100 and that unit's hp.
  * With `--live`, join from a second browser page, cut each player transport, and verify that the
  * spectator's history still matches later checkpoints, accepts a fog switch, and can leave.
  * The WebAssembly build must exist in .build/web (make build-web). The protocol is in
@@ -19,7 +23,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,8 +36,10 @@ import { servePlayground } from "./playground-server.mjs";
 const fault = process.argv.includes("--fault");
 const versus = process.argv.includes("--versus");
 const live = process.argv.includes("--live");
+const stateFault = process.argv.includes("--state-fault");
 assert.ok(!live || versus, "--live requires --versus");
 assert.ok(!(fault && versus), "--fault and --versus are separate runs");
+assert.ok(!(stateFault && (fault || versus || live)), "--state-fault is a separate run");
 const minimumCheckpoints = 10;
 const root = fileURLToPath(new URL("..", import.meta.url));
 const go = process.env.GO ?? "go";
@@ -173,6 +179,11 @@ try {
   const environment = { ...process.env, GOJE_RELAY: routes[0]?.address ?? relayAddress };
   if (fault) environment.GOJE_ONLINE_FAULT = "100";
   if (versus) environment.GOJE_ONLINE_VERSUS = "1";
+  const reports = join(directory, "reports");
+  if (stateFault) {
+    environment.GOJE_ONLINE_FAULT_STATE = "100";
+    environment.GOJE_REPORT_DIR = reports;
+  }
   const host = spawn(hostBinary, ["--online-host"], { env: environment, stdio: ["ignore", "pipe", "pipe"] });
   children.push(host);
   const hostLog = watch(host);
@@ -245,13 +256,28 @@ try {
     await guestLog(/Online match rejoined player=1 tick=0 epoch=2\b/, 25_000);
   }
 
-  if (fault) {
+  if (fault || stateFault) {
     await guestLog(/Online match ended/, 30_000);
     await hostLog.waitFor(/Online match ended/, 30_000);
     const { code: exitCode } = await hostExit;
     assert.equal(exitCode, 0, `The host exited with ${exitCode}`);
     assert.ok(guestLines.some(line => /no longer agree|desync/i.test(line)), "The guest did not report a divergence");
-    console.log("Online smoke passed: an injected divergence stopped both players.");
+    if (stateFault) {
+      // The end screen is up once the match ended; S downloads the guest's report.
+      await sleep(500);
+      const guestReport = join(directory, "guest-report.json");
+      const [download] = await Promise.all([page.waitForEvent("download", { timeout: 10_000 }), press("s")]);
+      assert.equal(download.suggestedFilename(), "outpost-desync-1.json");
+      await download.saveAs(guestReport);
+      const hostReport = join(reports, "outpost-desync-0.json");
+      assert.ok(existsSync(hostReport), "The host did not save its report");
+      const finding = execFileSync(go, ["run", "./cmd/desync", hostReport, guestReport], { cwd: root, encoding: "utf8" });
+      assert.match(finding, /differ first at tick 100\./);
+      assert.match(finding, /unit\[\d+\]\.hp:/);
+      console.log(`Online state-fault smoke passed: both players saved reports and cmd/desync located tick 100:\n${finding}`);
+    } else {
+      console.log("Online smoke passed: an injected divergence stopped both players.");
+    }
   } else {
     // Select everything, send it to the middle, then focus fire once a second.
     const [fromX, fromY] = await at(1, 13), [toX, toY] = await at(318, 178);

@@ -20,6 +20,9 @@ import (
 // state hash they compare, and the script checks that the lines agree. With
 // GOJE_ONLINE_FAULT set to a tick, this player changes its hash from that tick on,
 // and both players must end the match with the divergence. With
+// GOJE_ONLINE_FAULT_STATE set to a tick, this player instead lowers one unit's
+// health by one at that tick, as simulation state, and saves its desync report
+// from the end screen into GOJE_REPORT_DIR. With
 // GOJE_ONLINE_VERSUS=1 it hosts versus, leaves through the menu at
 // onlineSmokeLeave unless a team has already won, and then watches the match
 // log from the title.
@@ -30,8 +33,14 @@ const (
 )
 
 // injectFault reads GOJE_ONLINE_FAULT and, when it names a tick, makes this player's
-// hashes differ from that tick on.
+// hashes differ from that tick on. GOJE_ONLINE_FAULT_STATE changes a unit's health.
 func injectFault() {
+	if v := os.Getenv("GOJE_ONLINE_FAULT_STATE"); v != "" {
+		at, err := strconv.ParseUint(v, 10, 64)
+		if err == nil {
+			onlineStateFault = lowerOneUnitAt(at)
+		}
+	}
 	if v := os.Getenv("GOJE_ONLINE_FAULT"); v != "" {
 		from, err := strconv.ParseUint(v, 10, 64)
 		if err == nil {
@@ -62,6 +71,7 @@ type onlineHostSmoke struct {
 	start    map[uint64][2]float64
 	moved    [2]bool
 	fault    bool
+	saved    bool // The report was saved from the end screen.
 	finished bool
 	err      error
 }
@@ -165,11 +175,21 @@ func (k *onlineHostSmoke) input() engine.Input {
 	case stateOnlineEnded:
 		switch {
 		case len(app.endLines) == 0 || !strings.HasPrefix(app.endLines[0], "Match complete"):
-			if onlineHashFault == nil {
+			if onlineHashFault == nil && onlineStateFault == nil {
 				k.fail(errors.New("the online match ended: " + strings.Join(app.endLines, " ")))
 			}
-			k.fault = true
-			k.cancel()
+			switch {
+			case onlineStateFault == nil || k.saved && strings.HasPrefix(app.reportLine, "Saved "):
+				k.fault = true
+				k.cancel()
+			case k.saved:
+				k.fail(errors.New("the report was not saved: " + app.reportLine))
+			case app.report == nil:
+				k.fail(errors.New("the desync built no report: " + app.reportLine))
+			default:
+				k.saved = true
+				return engine.Input{Pressed: engine.KeyS}
+			}
 		case !k.versus:
 			k.finished = true // A team won before onlineSmokeTicks; the script reports the tick.
 			k.cancel()
@@ -258,7 +278,7 @@ func runOnlineHostSmoke() error {
 	if err := runtime.Stop(); err != nil {
 		return fmt.Errorf("stop online smoke: %w", err)
 	}
-	faulty := onlineHashFault != nil
+	faulty := onlineHashFault != nil || onlineStateFault != nil
 	switch {
 	case smoke.err != nil:
 		return smoke.err

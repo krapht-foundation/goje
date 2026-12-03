@@ -254,12 +254,17 @@ func (a *outpostApp) finishOnlineResult() {
 // endOnline stops the lobby or the match and shows why it ended.
 func (a *outpostApp) endOnline(err error) {
 	slog.Error("Online match ended", slog.String("reason", err.Error()))
+	a.buildReport(err)
 	a.stopMatch()
 	a.endLines = describeOnlineEnd(err)
 	a.state = stateOnlineEnded
 }
 
 func (a *outpostApp) updateOnlineEnded(in engine.Input) {
+	if a.report != nil && (in.Pressed.Has(engine.KeyS) || a.saveButton.Update(in)) {
+		a.saveReport()
+		return
+	}
 	if in.Pressed.Has(engine.KeyEscape) || in.Pressed.Has(engine.KeyEnter) || a.start ||
 		in.PrimaryPress.Valid {
 		a.toTitle()
@@ -323,6 +328,19 @@ func (a *outpostApp) drawOnlineEnded(canvas engine.Canvas, face font.Face) {
 		}
 		face.Draw(canvas, line, float32(max(8, (width-6*len(line))/2)), y, 1, colour)
 		y += 14
+	}
+	if a.report != nil {
+		a.saveButton.Draw(canvas, face)
+	}
+	if a.reportLine != "" {
+		face.Draw(
+			canvas,
+			a.reportLine,
+			float32(max(8, (width-6*len(a.reportLine))/2)),
+			112,
+			1,
+			selectionColor,
+		)
 	}
 	face.Draw(canvas, "Press Enter", 128, 160, 1, white)
 }

@@ -138,6 +138,9 @@ type onlineSync struct {
 	logErr      error
 	// fault changes a hash before it is sent. It is the package's onlineHashFault.
 	fault func(tick, hash uint64) uint64
+	// stateFault changes the simulation before a tick runs. It is the package's
+	// onlineStateFault, and a report's re-simulation applies it too.
+	stateFault func(sim *skirmish.Sim)
 }
 
 func newOnlineSync(lock *lockstep.Session, local int) *onlineSync {
@@ -145,7 +148,7 @@ func newOnlineSync(lock *lockstep.Session, local int) *onlineSync {
 		lock: lock, local: local,
 		cmds:  newMatchCommands(),
 		buf:   make([]byte, 0, skirmish.MaxCommandBytes),
-		fault: onlineHashFault,
+		fault: onlineHashFault, stateFault: onlineStateFault,
 	}
 }
 
@@ -190,6 +193,9 @@ func (o *onlineSync) before(s *outpostSession) (bool, error) {
 	o.waited = 0
 	if err := o.cmds.apply(s, payloads); err != nil {
 		return false, &onlineEnd{err}
+	}
+	if o.stateFault != nil {
+		o.stateFault(s.sim)
 	}
 	o.payloads = payloads
 	return true, nil

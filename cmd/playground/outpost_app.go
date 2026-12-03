@@ -113,6 +113,14 @@ type outpostApp struct {
 	recovery   *outpostRecovery
 	onlineMenu bool     // The menu is open over an online match.
 	endLines   []string // The lines of the end screen.
+
+	// report is the encoded desync report of an online match that ended in one, or
+	// nil. reportLine is what the end screen says about it, such as where it was
+	// saved or why there is none.
+	report     []byte
+	reportLine string
+	reportSlot int
+	saveButton ui.Button
 }
 
 func newOutpostApp(world *outpostWorld) *outpostApp {
@@ -123,6 +131,11 @@ func newOutpostApp(world *outpostWorld) *outpostApp {
 		panel:      ui.Panel{Bounds: image.Rect(0, 0, width, height), Style: style},
 		menuButton: ui.Button{Bounds: image.Rect(276, 14, 318, 26), Style: style},
 		fogButton:  ui.Button{Bounds: image.Rect(224, 14, 273, 26), Text: "Fog", Style: style},
+		saveButton: ui.Button{
+			Bounds: image.Rect(104, 126, 216, 140),
+			Text:   "Save report (S)",
+			Style:  style,
+		},
 	}
 }
 
@@ -138,6 +151,7 @@ func (a *outpostApp) Exit() { a.stopMatch() }
 
 func (a *outpostApp) toTitle() {
 	a.stopMatch()
+	a.report, a.reportLine = nil, ""
 	a.state = stateTitle
 	items := []string{
 		"Start",

@@ -26,3 +26,14 @@ type Snapshotter interface {
 func (t Transition) Replacement() (SceneFactory, bool) {
 	return t.factory, t.kind == replaceScene
 }
+
+// Describer is an optional Scene interface for finding a desync. StateFields
+// calls visit once for every piece of state that StateHash covers, in a fixed
+// order, and never changes the scene. A path is 1–64 bytes of a-z, 0-9, "_",
+// ".", "[", and "]", such as "unit[7].health", and is unique in one call. A
+// signed value is passed as its 64-bit two's complement and a float as its
+// bits. The same state gives the same paths, values, and order on every
+// target. See specs/desync-m49.md.
+type Describer interface {
+	StateFields(visit func(path string, value uint64))
+}
