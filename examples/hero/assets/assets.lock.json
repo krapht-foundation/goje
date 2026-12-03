@@ -1,0 +1,163 @@
+{
+  "version": 1,
+  "atlas": {
+    "width": 98,
+    "height": 60
+  },
+  "manifest": {
+    "path": "assets.json",
+    "sha256": "d60f3eb826ee7edaaae369f862f3bf6648fb0c0d101a6fe522c36db326974918"
+  },
+  "assets": [
+    {
+      "name": "floor",
+      "kind": "tile",
+      "at": {
+        "x": 0,
+        "y": 0
+      },
+      "files": [
+        {
+          "path": "floor.png",
+          "sha256": "1278d4f844dbb084544d7dfdc48bd77831156816c9c7a894d17fb18af7db4d68"
+        }
+      ]
+    },
+    {
+      "name": "hero",
+      "kind": "sheet",
+      "at": {
+        "x": 0,
+        "y": 18
+      },
+      "files": [
+        {
+          "path": "hero.png",
+          "sha256": "57379c797e25c54d3a56c6ad36944da45417f815b7471200432f6dab1c688ad5"
+        },
+        {
+          "path": "hero.json",
+          "sha256": "242b37a2213702e688e4f0077d4615f5e9718ffe1902130f9a604fe5de1cc0ea"
+        }
+      ]
+    },
+    {
+      "name": "enemies",
+      "kind": "sheet",
+      "at": {
+        "x": 0,
+        "y": 44
+      },
+      "files": [
+        {
+          "path": "enemies.png",
+          "sha256": "ab940ee671e9897892528def897e951dd8f62e310fd5ec1b178eb52e183c4612"
+        },
+        {
+          "path": "enemies.json",
+          "sha256": "a8276b8dc6f557d2aeb914faac3c9c27fdf47adbb9355bcdec2c5b0bd750dde6"
+        }
+      ]
+    },
+    {
+      "name": "arena",
+      "kind": "level",
+      "files": [
+        {
+          "path": "arena.json",
+          "sha256": "e0f75fe535d9ac2d166dd74195e83b03d6bb7f50f32a5dccc41304b5d45953fc"
+        }
+      ]
+    },
+    {
+      "name": "strings",
+      "kind": "strings",
+      "files": [
+        {
+          "path": "strings.json",
+          "sha256": "0354dcdda65d36467b72871fe304fdd37e19cb4aef421a73e2d2e5d8882f2117"
+        }
+      ]
+    },
+    {
+      "name": "swing",
+      "kind": "sound",
+      "files": [
+        {
+          "path": "sounds/swing.wav",
+          "sha256": "45c705f687ef8cc3d4bc563d4cc6403d5cbce8afce5d1b41bf53bb294909feac"
+        }
+      ]
+    },
+    {
+      "name": "dash",
+      "kind": "sound",
+      "files": [
+        {
+          "path": "sounds/dash.wav",
+          "sha256": "ebb2ee21943ce2c75d4ee3c2b9985f9e59c3ea766dda401a409618950330a017"
+        }
+      ]
+    },
+    {
+      "name": "hit",
+      "kind": "sound",
+      "files": [
+        {
+          "path": "sounds/hit.wav",
+          "sha256": "506081868ccba59f242fb86ff2aa7e444bfde42b2cb98b1efad7863f9e2f990b"
+        }
+      ]
+    },
+    {
+      "name": "defeated",
+      "kind": "sound",
+      "files": [
+        {
+          "path": "sounds/defeated.wav",
+          "sha256": "b6abedad4850a32b23a8acde109d672aa9a4db8b264f048095f6e6373a1d1364"
+        }
+      ]
+    },
+    {
+      "name": "hurt",
+      "kind": "sound",
+      "files": [
+        {
+          "path": "sounds/hurt.wav",
+          "sha256": "dba54209f9cfffe579cc348dd3f24b9627edcf4797463d938aac9fc688d3a983"
+        }
+      ]
+    },
+    {
+      "name": "wave",
+      "kind": "sound",
+      "files": [
+        {
+          "path": "sounds/wave.wav",
+          "sha256": "4aa8a1ebf1772602e17229a28d07d3d9e57de1b2db052ea6a5c9f1a713e0fbc1"
+        }
+      ]
+    },
+    {
+      "name": "win",
+      "kind": "sound",
+      "files": [
+        {
+          "path": "sounds/win.wav",
+          "sha256": "44a9ad80d5cbdc28543f4c33c30753b40560948f1f9ecbdcea4c3e68ba78a90a"
+        }
+      ]
+    },
+    {
+      "name": "lose",
+      "kind": "sound",
+      "files": [
+        {
+          "path": "sounds/lose.wav",
+          "sha256": "99187bf3ccdb7b49a3c0f3b7dd5dc653ce6288d87225c71b8eebe2a57afa2b5b"
+        }
+      ]
+    }
+  ]
+}

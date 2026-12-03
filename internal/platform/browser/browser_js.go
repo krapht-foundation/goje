@@ -49,6 +49,7 @@ func Run(ctx context.Context, config driver.Config, factory engine.SceneFactory)
 	// Prepare clips before the first tick; a missing backend leaves the queue disabled.
 	sounds := newWebAudio(ctx, window, config.Sound, config.Logger)
 	defer sounds.close()
+	config.MaxTexture = graphics.maxTexture
 	session, err := driver.Start(ctx, factory, config)
 	if err != nil {
 		return fmt.Errorf("browser: %w", err)
@@ -318,6 +319,9 @@ func runLoop(
 			}
 			sounds.poll()
 			submission := session.StartSubmission()
+			if img := session.TakeImage(); img != nil {
+				graphics.upload(img)
+			}
 			drawErr := graphics.present(window, canvas, batch)
 			session.FinishSubmission(submission)
 			if drawErr != nil {

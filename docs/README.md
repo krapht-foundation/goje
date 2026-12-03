@@ -12,7 +12,7 @@ The [collision guide](collision.md) explains how to move bodies against walls, t
 
 The [dynamics guide](dynamics.md) explains how to give bodies velocity, mass, gravity, friction, bounce, and sleep, with a [performance report](dynamics-performance.md). The [navigation guide](navigation.md) explains weighted routes, flow fields for crowds, and steering, with a [performance report](navigation-performance.md). The [text and HUD guide](text-and-ui.md) covers fonts, menus, and the Font Editor. The [game flow guide](game-flow.md) covers a stack of screens, rebindable actions with gamepad support, and saved settings. The [replay guide](replays.md) covers local recordings and saved games.
 
-The [audio guide](audio.md) covers overlapping sounds, positional cues, and music. The [vision guide](vision.md) explains line of sight and fog. The [building guide](building.md) covers desktop packages, installable web bundles, and signed updates.
+The [audio guide](audio.md) covers overlapping sounds, positional cues, and music. The [vision guide](vision.md) explains line of sight and fog. The [building guide](building.md) covers desktop packages, installable web bundles, and signed updates. The [asset guide](assets.md) covers declaring assets in a manifest, checking them in a build, and reloading them in a running game.
 
 The [math guide](math.md) explains why the simulation uses its own fixed-point numbers, vectors, and trigonometry in place of `float64` and the `math` package, and when you can use the standard library instead.
 

@@ -1,6 +1,6 @@
 # RFC 0047: M47 — Asset pipeline
 
-**Status:** Proposed. The formats and behavior are in [the asset pipeline specification](../specs/assets-m47.md).
+**Status:** Implemented. See [Results](#results). The formats and behavior are in [the asset pipeline specification](../specs/assets-m47.md).
 
 ## Problem and goal
 
@@ -49,6 +49,21 @@ The goal is that a game declares its assets in one file, that a build step valid
 - **Build.** `goje assets` is byte-reproducible, `goje assets -check` fails on a stale lock, and `goje build` fails on an invalid asset.
 - **Hero.** A native smoke and a Chromium smoke start a development build, change `hero.png` and then `arena.json` in a scratch copy, and observe the new sprite on the next frames without a restart. The process and the tick count continue, and the page does not reload. A damaged PNG shows an error and leaves the picture unchanged, and a repaired one recovers. The level change applies on the next restart.
 - **Release.** A release build of Hero does not read the environment or the query, and its tests, golden hash, and every pinned hash of M1 to M46 are unchanged.
+
+## Results
+
+- Package `assets` has the manifest, `Load`, the lock, the `Watcher`, and the development roots, and `goje assets`, `goje dev`, and the check in `goje build` use it. The packing code lives in `internal/atlas`, and `platform.Pack` calls it, so `cmd/goje` does not link the desktop host. A test compares a bundle's atlas with `platform.Pack`.
+- `Tick.SetImage` replaces the host's image on both hosts. A native smoke reads red and then blue across a swap. The browser path has no test of its own and is covered by Hero's smoke.
+- Hero loads from `assets.json` and its lock, with an unchanged golden hash and unchanged draw hashes. Under `goje_dev` it reloads art, clips, text, the font, and the ground in place, and applies a new level and swing at the next restart.
+- `make smoke-hot-reload` recolors the tomato in a scratch copy of Hero's assets on desktop and in Chromium and sees the change without a restart. A truncated PNG leaves the picture unchanged and is reported once. A repaired file recovers. A changed level applies after the restart key. A first run of the web smoke found a bug in the browser's file system, where a `cache` option made `fetch` throw, and it was fixed.
+- A missing lock fails `goje build`, which is stricter than the specification's first wording. The specification now says so.
+
+## Not checked
+
+- No unit test runs the browser's HTTP file system. The Hero smoke in Chromium is its only check.
+- The web smoke detects a level change by wall pixels, so it could miss a small one. The native smoke checks the level through the world.
+- The 64 MiB total limit is tested only through the single-file limit that it shares.
+- Sound reload is not implemented, as decided.
 
 ## Risks and open questions
 

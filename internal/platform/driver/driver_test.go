@@ -2,6 +2,7 @@ package driver
 
 import (
 	"errors"
+	"image"
 	"slices"
 	"testing"
 	"time"
@@ -211,5 +212,49 @@ func BenchmarkAdvanceDiagnosticsDisabled(b *testing.B) {
 	}
 	if err := session.Stop(); err != nil {
 		b.Fatal(err)
+	}
+}
+
+func solid(w, h int) *image.NRGBA { return image.NewNRGBA(image.Rect(0, 0, w, h)) }
+
+func TestSetImage(t *testing.T) {
+	session, err := Start(t.Context(), func() engine.Scene { return &testScene{} },
+		Config{ImageSize: image.Pt(2, 2), MaxTexture: 8})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub := solid(4, 4).SubImage(image.Rect(1, 1, 3, 3)).(*image.NRGBA)
+	for name, img := range map[string]*image.NRGBA{
+		"nil": nil, "empty": solid(0, 3), "too wide": solid(9, 1), "too tall": solid(1, 9),
+		"not contiguous": sub,
+	} {
+		if err := session.SetImage(img); err == nil {
+			t.Errorf("%s: SetImage succeeded", name)
+		}
+	}
+	if session.frame.imageSize != image.Pt(2, 2) || session.TakeImage() != nil {
+		t.Fatal("a rejected image changed the session")
+	}
+
+	first, second := solid(4, 4), solid(8, 2)
+	if err := session.SetImage(first); err != nil {
+		t.Fatal(err)
+	}
+	// The same tick's Draw checks source rectangles against the new size.
+	session.frame.Image(image.Rect(0, 0, 4, 4), 0, 0, 1, 1)
+	if len(session.frame.Vertices) == 0 {
+		t.Fatal("a source rectangle of the new size was dropped")
+	}
+	if err := session.SetImage(second); err != nil {
+		t.Fatal(err)
+	}
+	if got := session.TakeImage(); got != second {
+		t.Fatalf("TakeImage returned %p, want the latest image %p", got, second)
+	}
+	if session.TakeImage() != nil {
+		t.Fatal("TakeImage returned the same image twice")
+	}
+	if session.frame.imageSize != image.Pt(8, 2) {
+		t.Fatalf("image size %v, want 8×2", session.frame.imageSize)
 	}
 }

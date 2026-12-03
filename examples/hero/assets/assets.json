@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "assets": [
+    { "name": "floor", "kind": "tile", "path": "floor.png" },
+    { "name": "hero", "kind": "sheet", "path": "hero" },
+    { "name": "enemies", "kind": "sheet", "path": "enemies" },
+    { "name": "arena", "kind": "level", "path": "arena.json" },
+    { "name": "strings", "kind": "strings", "path": "strings.json" },
+    { "name": "swing", "kind": "sound", "path": "sounds/swing.wav" },
+    { "name": "dash", "kind": "sound", "path": "sounds/dash.wav" },
+    { "name": "hit", "kind": "sound", "path": "sounds/hit.wav" },
+    { "name": "defeated", "kind": "sound", "path": "sounds/defeated.wav" },
+    { "name": "hurt", "kind": "sound", "path": "sounds/hurt.wav" },
+    { "name": "wave", "kind": "sound", "path": "sounds/wave.wav" },
+    { "name": "win", "kind": "sound", "path": "sounds/win.wav" },
+    { "name": "lose", "kind": "sound", "path": "sounds/lose.wav" }
+  ]
+}

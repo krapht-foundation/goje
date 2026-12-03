@@ -51,7 +51,7 @@ lint: $(GOLANGCI) ## Run the Go lint policy in .golangci.yml
 test: ## Run headless Go tests
 	$(GO) test ./...
 
-WASM_PACKAGES := ./tile ./project ./internal/tilemaker ./engine/fixed ./engine/rng ./engine/gmath ./locale ./engine/effects ./engine/collide ./internal/collidebench ./engine/dynamics ./internal/dynamicsbench ./examples/skirmish ./examples/hero/arena ./examples/hero ./examples/hero/control ./internal/skirmishbench ./font ./ui ./engine/flow ./engine/action ./engine/replay ./engine/save ./engine ./engine/vision ./engine/lockstep ./engine/matchlog ./netlink/... ./audio ./internal/sound ./internal/soundmaker ./level ./internal/leveleditor ./internal/fonteditor ./internal/pixelproject ./cmd/playground
+WASM_PACKAGES := ./assets ./internal/atlas ./tile ./project ./internal/tilemaker ./engine/fixed ./engine/rng ./engine/gmath ./locale ./engine/effects ./engine/collide ./internal/collidebench ./engine/dynamics ./internal/dynamicsbench ./examples/skirmish ./examples/hero/arena ./examples/hero ./examples/hero/control ./internal/skirmishbench ./font ./ui ./engine/flow ./engine/action ./engine/replay ./engine/save ./engine ./engine/vision ./engine/lockstep ./engine/matchlog ./netlink/... ./audio ./internal/sound ./internal/soundmaker ./level ./internal/leveleditor ./internal/fonteditor ./internal/pixelproject ./cmd/playground
 WASM_TEST = GOOS=js GOARCH=wasm $(GO) test -exec="$$($(GO) env GOROOT)/lib/wasm/go_js_wasm_exec"
 
 test-wasm: ## Run the simulation tests as WebAssembly under Node
@@ -106,7 +106,7 @@ run-desktop: build-desktop ## Open the native playground window
 smoke-desktop: ## Check all playground fixtures in native windows
 	mkdir -p "$(BUILD_DIR)"
 	$(GO) build -tags goje_smoke -o "$(BUILD_DIR)/playground-smoke" ./cmd/playground
-	for scenario in --pickup --courtyard --authored --yard --terrace --crowd --skirmish --outpost; do \
+	for scenario in --pickup --courtyard --authored --yard --terrace --crowd --skirmish --outpost --image; do \
 		$(PYTHON) -c 'import subprocess, sys; subprocess.run(sys.argv[1:], check=True, timeout=30)' "$(BUILD_DIR)/playground-smoke" $$scenario || exit 1; \
 	done
 
@@ -396,6 +396,10 @@ smoke-goje-build: build-level-editor build-tile-maker ## Build and package Beaco
 smoke-hero: ## Build and package Hero with cmd/goje, play the desktop and web outputs, and check the release files
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" GO="$(GO)" NODE="$(NODE)" PYTHON="$(PYTHON)" scripts/smoke-hero.sh
 
+.PHONY: smoke-hot-reload
+smoke-hot-reload: ## Edit Hero's assets while it runs on desktop and in Chromium, and check that the running game follows
+	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" GO="$(GO)" NODE="$(NODE)" PYTHON="$(PYTHON)" scripts/smoke-hot-reload.sh
+
 .PHONY: smoke-hero-clip-roundtrip
 smoke-hero-clip-roundtrip: build-sprite-editor ## Re-author Hero's swing hitbox and step event in the Sprite Clip Editor, and play the export on desktop and web
 	@set -eu; mkdir -p "$(BUILD_DIR)"; tmp=$$(mktemp -d "$(BUILD_DIR)/hero-clips.XXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
@@ -404,6 +408,7 @@ smoke-hero-clip-roundtrip: build-sprite-editor ## Re-author Hero's swing hitbox 
 		cp -R examples/hero/arena examples/hero/control examples/hero/assets "$$tmp/hero/"; \
 		find "$$tmp/hero" -name '*_test.go' -delete; \
 		PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-hero-clip-roundtrip.mjs examples/hero/assets "$$tmp/hero/assets/hero.json"; \
+		$(GO) run ./cmd/goje assets "$$tmp/hero/assets" > /dev/null; \
 		PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" GO="$(GO)" NODE="$(NODE)" PYTHON="$(PYTHON)" HERO_DIR="$$tmp/hero" scripts/smoke-hero.sh
 
 .PHONY: smoke-goje-new

@@ -5,6 +5,8 @@ package driver
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"image"
 	"log/slog"
 	"time"
@@ -26,6 +28,9 @@ type Config struct {
 	Logger        *slog.Logger
 	Capture       *Capture
 	Sound         *sound.Queue
+	// MaxTexture is the host's texture size limit, read from its graphics context
+	// before Start. SetImage rejects an image wider or taller than it.
+	MaxTexture int
 }
 
 // Session owns the fixed-step policy, runtime, and reusable frame batch.
@@ -38,6 +43,9 @@ type Session struct {
 	logger  *slog.Logger
 	ctx     context.Context
 	sound   *sound.Queue
+	// pending is the image of the latest SetImage that the renderer has not uploaded.
+	pending    *image.NRGBA
+	maxTexture int
 }
 
 // Start enters the first scene after the host has initialized its resources.
@@ -49,14 +57,45 @@ func Start(ctx context.Context, factory engine.SceneFactory, config Config) (*Se
 	if config.Sound != nil {
 		r.SetSoundOutput(config.Sound)
 	}
-	return &Session{
-		runtime: r,
-		frame:   Frame{imageSize: config.ImageSize},
-		capture: config.Capture,
-		logger:  config.Logger,
-		ctx:     ctx,
-		sound:   config.Sound,
-	}, nil
+	s := &Session{
+		runtime:    r,
+		frame:      Frame{imageSize: config.ImageSize},
+		capture:    config.Capture,
+		logger:     config.Logger,
+		ctx:        ctx,
+		sound:      config.Sound,
+		maxTexture: config.MaxTexture,
+	}
+	r.SetImageOutput(s)
+	return s, nil
+}
+
+// SetImage implements engine.ImageOutput. It rejects an image that is nil,
+// empty, not contiguous, or larger than the texture limit, and changes nothing
+// then. Otherwise the image size applies to the frame at once and the pixels
+// wait for TakeImage; a later image replaces an untaken one.
+func (s *Session) SetImage(img *image.NRGBA) error {
+	if img == nil || img.Rect.Empty() {
+		return errors.New("set image: the image must not be empty")
+	}
+	size := img.Rect.Size()
+	if img.Stride != 4*size.X || len(img.Pix) < 4*size.X*size.Y {
+		return errors.New("set image: the pixels must be contiguous")
+	}
+	if size.X > s.maxTexture || size.Y > s.maxTexture {
+		return fmt.Errorf("set image: %d×%d exceeds the texture limit %d",
+			size.X, size.Y, s.maxTexture)
+	}
+	s.frame.imageSize, s.pending = size, img
+	return nil
+}
+
+// TakeImage returns the image that SetImage left to upload, once, and nil when
+// there is none. The renderer calls it before it draws a frame.
+func (s *Session) TakeImage() *image.NRGBA {
+	img := s.pending
+	s.pending = nil
+	return img
 }
 
 // SetActive applies focus and visibility changes, logging only on a transition.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"log/slog"
 )
 
@@ -12,6 +13,9 @@ var ErrRuntimeStopped = errors.New("runtime is stopped")
 
 // ErrRuntimeBusy indicates a call to Step, Draw, or Stop from a scene callback.
 var ErrRuntimeBusy = errors.New("runtime is in a lifecycle callback")
+
+// ErrNoImageOutput indicates that Tick.SetImage was called on a host without an ImageOutput.
+var ErrNoImageOutput = errors.New("host cannot replace the image")
 
 // Scene owns the mutable state for one run. Its callbacks run on the game loop.
 // If Enter fails, it must clean up its partial setup; Exit is called only after
@@ -33,6 +37,7 @@ type Tick struct {
 	Number uint64
 	Input  Input
 	sound  SoundOutput
+	image  ImageOutput
 }
 
 // PlaySound requests a prepared, zero-based cue at full gain and centered
@@ -53,6 +58,30 @@ func (t Tick) PlaySoundAt(cue int, gain, pan float32) {
 // A scene that runs a nested Runtime passes it to SetSoundOutput so that the
 // nested scenes are heard.
 func (t Tick) Sound() SoundOutput { return t.sound }
+
+// SetImage replaces the host's image with img, whose Pix must be contiguous.
+// The logical image size changes at once, so Canvas source rectangles of this
+// update's Draw are checked against the new size, and the host uploads the pixels
+// before it draws the next frame. It returns an error when the host has no
+// ImageOutput or rejects the image, and then the old image stays. The host keeps
+// img, so the caller must not change it afterward. A scene that runs a nested
+// Runtime passes the output on with SetImageOutput.
+func (t Tick) SetImage(img *image.NRGBA) error {
+	if t.image == nil {
+		return ErrNoImageOutput
+	}
+	return t.image.SetImage(img)
+}
+
+// Image returns this update's image output, or nil when the runtime has none.
+func (t Tick) Image() ImageOutput { return t.image }
+
+// ImageOutput is the optional image half of the host's output. SetImage
+// validates img, replaces the image, and returns an error without changing
+// anything when it rejects it.
+type ImageOutput interface {
+	SetImage(img *image.NRGBA) error
+}
 
 // SoundOutput is the host's nonblocking bridge from simulation to playback.
 // Play enqueues one voice; overlapping voices mix. Clear discards pending
@@ -157,6 +186,7 @@ type Runtime struct {
 	logContext context.Context
 	logger     *slog.Logger
 	sound      SoundOutput
+	image      ImageOutput
 	tick       uint64
 	busy       bool
 }
@@ -185,6 +215,9 @@ func StartWithLogger(
 // Tick.Sound before each Step. Headless callers can leave the bridge unset.
 func (r *Runtime) SetSoundOutput(output SoundOutput) { r.sound = output }
 
+// SetImageOutput installs the image bridge for later steps, like SetSoundOutput.
+func (r *Runtime) SetImageOutput(output ImageOutput) { r.image = output }
+
 // Step executes one update. A transition happens only after a successful
 // update, and the resulting scene will not update until the next call. An
 // update or transition error stops the runtime; it cannot be stepped again.
@@ -199,7 +232,9 @@ func (r *Runtime) Step(input Input) error {
 	defer func() { r.busy = false }()
 
 	r.tick++
-	transition, err := r.scene.Update(Tick{Number: r.tick, Input: input, sound: r.sound})
+	transition, err := r.scene.Update(
+		Tick{Number: r.tick, Input: input, sound: r.sound, image: r.image},
+	)
 	if err != nil {
 		r.exit()
 		return fmt.Errorf("update scene at tick %d: %w", r.tick, err)

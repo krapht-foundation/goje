@@ -132,7 +132,7 @@ func readAssetPath(decoder *json.Decoder, field, ext string, dest *string) error
 		return fmt.Errorf("%s: %w", field, err)
 	}
 	name, ok := value.(string)
-	if !ok || !validPath(name, ext) {
+	if !ok || !ValidPath(name, ext) {
 		return fmt.Errorf(
 			"%s must be a portable relative %s path of at most %d bytes",
 			field,
@@ -144,7 +144,11 @@ func readAssetPath(decoder *json.Decoder, field, ext string, dest *string) error
 	return nil
 }
 
-func validPath(name, ext string) bool {
+// ValidPath reports whether name is a portable relative path of at most 128 bytes: components
+// separated by "/", each of lowercase letters, digits, "_", and "-" and starting with a letter or
+// digit, and not a reserved Windows device name, followed by the extension ext, which may be empty.
+// Other manifests, such as the asset manifest, share these rules.
+func ValidPath(name, ext string) bool {
 	stem, ok := strings.CutSuffix(name, ext)
 	if !ok || len(name) > maxPathBytes {
 		return false

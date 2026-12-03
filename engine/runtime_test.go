@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"image"
 	"log/slog"
 	"slices"
 	"strings"
@@ -369,5 +370,55 @@ func TestTickDuckingReachesDuckOutputOnlyAndNestedRuntime(t *testing.T) {
 		want,
 	) {
 		t.Fatalf("ducking requests %q, want %q", log.soundLog, want)
+	}
+}
+
+type imageOutputLog []*image.NRGBA
+
+func (l *imageOutputLog) SetImage(img *image.NRGBA) error {
+	*l = append(*l, img)
+	return nil
+}
+
+func TestTickSetImageReachesNestedRuntime(t *testing.T) {
+	img := image.NewNRGBA(image.Rect(0, 0, 1, 1))
+	var got imageOutputLog
+	inner, err := engine.Start(func() engine.Scene {
+		return &testScene{update: func(tick engine.Tick) (engine.Transition, error) {
+			return engine.Transition{}, tick.SetImage(img)
+		}}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	outer, err := engine.Start(func() engine.Scene {
+		return &testScene{update: func(tick engine.Tick) (engine.Transition, error) {
+			inner.SetImageOutput(tick.Image())
+			return engine.Transition{}, inner.Step(engine.Input{})
+		}}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	outer.SetImageOutput(&got)
+	if err := outer.Step(engine.Input{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != img {
+		t.Fatalf("host images %v, want the scene's image once", got)
+	}
+}
+
+func TestTickSetImageWithoutOutput(t *testing.T) {
+	r, err := engine.Start(func() engine.Scene {
+		return &testScene{update: func(tick engine.Tick) (engine.Transition, error) {
+			return engine.Transition{}, tick.SetImage(image.NewNRGBA(image.Rect(0, 0, 1, 1)))
+		}}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Step(engine.Input{}); !errors.Is(err, engine.ErrNoImageOutput) {
+		t.Fatalf("Step error %v, want ErrNoImageOutput", err)
 	}
 }

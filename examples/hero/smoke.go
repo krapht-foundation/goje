@@ -1,4 +1,4 @@
-//go:build goje_hero_smoke
+//go:build goje_hero_smoke || goje_hero_reload_smoke
 
 package main
 

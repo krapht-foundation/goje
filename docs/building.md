@@ -20,7 +20,11 @@ The package is the current directory unless you name another one, such as `./cmd
 - `-target web` or `-target desktop` builds only one of the two.
 - `-tags` passes Go build tags, for example to build a smoke-test variant.
 
-If the package directory has a `goje.json`, the command checks it as `projectcheck` does before it builds.
+If the package directory has a `goje.json`, the command checks it as `projectcheck` does before it builds. If it has an `assets.json`, the command also runs `goje assets -check` on the directory and stops the build on an invalid asset or a lock that is missing or stale, as the [asset guide](assets.md#check-and-lock-the-assets) describes.
+
+## Run while you develop
+
+`goje dev [-target web|desktop] [-assets DIR] [-addr ADDRESS] [PACKAGE]` builds the package with the tag `goje_dev` and runs it with its assets read from a directory, so that a changed file reaches the running game without a restart. On the web it serves the page, `game.wasm`, and the assets directory from a loopback address, `127.0.0.1:8090` by default. On desktop it runs the game with `GOJE_ASSETS` set. `goje assets [-check] [DIR]` checks a directory's assets and writes `assets.lock.json`. The [asset guide](assets.md#reload-while-you-develop) has the details.
 
 ## What you get
 

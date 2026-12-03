@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"log"
 
+	"github.com/krapht-foundation/goje/assets"
 	"github.com/krapht-foundation/goje/audio"
 	"github.com/krapht-foundation/goje/engine"
 	"github.com/krapht-foundation/goje/engine/action"
@@ -29,7 +30,6 @@ import (
 	"github.com/krapht-foundation/goje/level"
 	"github.com/krapht-foundation/goje/locale"
 	"github.com/krapht-foundation/goje/platform"
-	"github.com/krapht-foundation/goje/project"
 	"github.com/krapht-foundation/goje/sprite"
 )
 
@@ -94,10 +94,15 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	w, config, err := load(root)
+	bundle, rel, err := openBundle(root)
 	if err != nil {
 		log.Fatal(err)
 	}
+	w, config, err := fromBundle(bundle)
+	if err != nil {
+		log.Fatal(err)
+	}
+	w.reloader = rel
 	w.title = true
 	w.openStore()
 	if err := run(config, w); err != nil {
@@ -108,6 +113,8 @@ func main() {
 // world is everything a scene needs that does not change: the level, the art, and
 // the sounds. A restart makes a new scene from it without touching the file system.
 type world struct {
+	// atlas is the launch image: the bundle's atlas with the built-in font under it.
+	atlas  *image.NRGBA
 	board  level.Board
 	ground image.Rectangle // Where the ground tile is in the launch image.
 	face   font.Face
@@ -135,6 +142,11 @@ type world struct {
 	// a restart, so a player's choice of language stays.
 	text *locale.Table
 	lang string
+	// next is a reloaded world whose level and swing the next game takes up, which is the only
+	// time they change: the rules of a game that is running never see them.
+	next *world
+	// reloader holds what a development build needs to reload, and nothing in a release build.
+	reloader reloader
 }
 
 // wall is a blocked cell and the faces of its block that a viewer can see.
@@ -145,88 +157,109 @@ type wall struct {
 	left, right bool
 }
 
+// load builds the world from the assets in root, which must pass the lock check if it has a lock.
 func load(root fs.FS) (*world, platform.Config, error) {
-	loaded, err := project.Load(root)
+	bundle, err := assets.Load(root)
 	if err != nil {
 		return nil, platform.Config{}, err
 	}
-	heroSheet, err := decodeSheet(root, "hero")
+	return fromBundle(bundle)
+}
+
+// fromBundle builds the first world from a bundle, with the default bindings, and the host's
+// config around the world's launch image and the bundle's sounds.
+func fromBundle(b *assets.Bundle) (*world, platform.Config, error) {
+	w, err := worldFrom(b)
 	if err != nil {
 		return nil, platform.Config{}, err
 	}
-	enemySheet, err := decodeSheet(root, "enemies")
-	if err != nil {
-		return nil, platform.Config{}, err
-	}
-	text, err := loadText(root)
-	if err != nil {
-		return nil, platform.Config{}, err
-	}
-	cues, err := loadCues(root)
-	if err != nil {
-		return nil, platform.Config{}, err
-	}
-	levelJSON, err := fs.ReadFile(root, "arena.json")
-	if err != nil {
-		return nil, platform.Config{}, fmt.Errorf("read the arena: %w", err)
-	}
-	// Pack the ground tile, the sheets, and the built-in font into the single launch image.
-	face := font.Builtin()
-	atlas, at := platform.Pack(loaded.Ground, heroSheet.Image(), enemySheet.Image(), face.Image())
-	w := &world{
-		board:     loaded.Level,
-		ground:    image.Rectangle{Min: at[0], Max: at[0].Add(loaded.Ground.Bounds().Size())},
-		face:      face.InAtlas(at[3]),
-		enemy:     map[string]sprite.Clip{},
-		levelJSON: levelJSON,
-		text:      text, lang: text.Default(),
+	cues := make([]audio.Clip, 0, cueCount)
+	for _, name := range cueNames {
+		cue, cueErr := need(name, b.Sound)
+		if cueErr != nil {
+			return nil, platform.Config{}, cueErr
+		}
+		cues = append(cues, cue)
 	}
 	if w.binds, err = control.NewBindings(nil); err != nil {
 		return nil, platform.Config{}, err
 	}
 	w.updateMeta()
-	for name, dst := range map[string]*sprite.Clip{
-		"idle": &w.idle, "move": &w.move, "swing": &w.swingClip, "dash": &w.dash,
-	} {
-		if *dst, err = clip(heroSheet, "hero", name, at[1]); err != nil {
-			return nil, platform.Config{}, err
-		}
-	}
-	for _, name := range [...]string{"grunt", "grunt_flash", "runner", "runner_flash"} {
-		if w.enemy[name], err = clip(enemySheet, "enemies", name, at[2]); err != nil {
-			return nil, platform.Config{}, err
-		}
-	}
-	if w.swing, err = swingOf(w.swingClip); err != nil {
-		return nil, platform.Config{}, err
-	}
-	if _, newErr := arena.NewWithSwing(loaded.Level, w.swing); newErr != nil {
-		return nil, platform.Config{}, newErr
-	}
-	w.measure()
 	config := platform.Config{
 		Title: "Goje Hero · Arrows / WASD: move · Space: swing · Shift: dash · R: restart",
-		Width: width, Height: height, Image: atlas, Sounds: cues,
+		Width: width, Height: height, Image: w.atlas, Sounds: cues,
 	}
 	return w, config, nil
 }
 
-// loadText reads the strings of every language and checks that each has every word.
-func loadText(root fs.FS) (*locale.Table, error) {
-	file, err := root.Open("strings.json")
+// need returns the named asset of one kind, or an error that names it.
+func need[T any](name string, get func(string) (T, bool)) (T, error) {
+	v, ok := get(name)
+	if !ok {
+		return v, fmt.Errorf("the assets have no %q of the kind that Hero needs", name)
+	}
+	return v, nil
+}
+
+// worldFrom builds everything a bundle gives the world: the art, the clips, the words, and the
+// level. The bindings, the store, and the language are the caller's. The built-in font is not an
+// asset, so it
+// is packed under the bundle's atlas to make the launch image.
+func worldFrom(b *assets.Bundle) (*world, error) {
+	ground, err := need("floor", b.Rect)
 	if err != nil {
-		return nil, fmt.Errorf("open the strings: %w", err)
+		return nil, err
 	}
-	table, decodeErr := locale.Decode(file)
-	if err := errors.Join(decodeErr, file.Close()); err != nil {
-		return nil, fmt.Errorf("strings: %w", err)
+	board, err := need("arena", b.Level)
+	if err != nil {
+		return nil, err
 	}
-	for _, tag := range table.Locales() {
-		if missing := table.Missing(tag); len(missing) > 0 {
-			return nil, fmt.Errorf("the %s strings lack %v", tag, missing)
+	text, err := need("strings", b.Strings)
+	if err != nil {
+		return nil, err
+	}
+	levelJSON, ok := b.File("arena", ".json")
+	if !ok {
+		return nil, errors.New("the assets have no arena file")
+	}
+	heroSheet, err := need("hero", b.Sheet)
+	if err != nil {
+		return nil, err
+	}
+	enemySheet, err := need("enemies", b.Sheet)
+	if err != nil {
+		return nil, err
+	}
+	heroAt, _ := b.At("hero")
+	enemyAt, _ := b.At("enemies")
+	face := font.Builtin()
+	atlas, at := platform.Pack(b.Image(), face.Image())
+	w := &world{
+		atlas: atlas, board: board, ground: ground, face: face.InAtlas(at[1]),
+		enemy:     map[string]sprite.Clip{},
+		levelJSON: levelJSON,
+		text:      text, lang: text.Default(),
+	}
+	for name, dst := range map[string]*sprite.Clip{
+		"idle": &w.idle, "move": &w.move, "swing": &w.swingClip, "dash": &w.dash,
+	} {
+		if *dst, err = clip(heroSheet, "hero", name, heroAt); err != nil {
+			return nil, err
 		}
 	}
-	return table, nil
+	for _, name := range [...]string{"grunt", "grunt_flash", "runner", "runner_flash"} {
+		if w.enemy[name], err = clip(enemySheet, "enemies", name, enemyAt); err != nil {
+			return nil, err
+		}
+	}
+	if w.swing, err = swingOf(w.swingClip); err != nil {
+		return nil, err
+	}
+	if _, err = arena.NewWithSwing(board, w.swing); err != nil {
+		return nil, err
+	}
+	w.measure()
+	return w, nil
 }
 
 // swingOf reads the rules' swing off the swing clip: the ticks in which its "hit" hitbox shows, and
@@ -280,40 +313,6 @@ func (w *world) measure() {
 	w.maxY = float64(cols+rows) * projection.HalfTileHeight
 }
 
-func decodeSheet(root fs.FS, name string) (_ *sprite.Sheet, err error) {
-	pixels, err := root.Open(name + ".png")
-	if err != nil {
-		return nil, fmt.Errorf("open the %s sheet: %w", name, err)
-	}
-	defer func() { err = errors.Join(err, pixels.Close()) }()
-	clips, err := root.Open(name + ".json")
-	if err != nil {
-		return nil, fmt.Errorf("open the %s clips: %w", name, err)
-	}
-	defer func() { err = errors.Join(err, clips.Close()) }()
-	sheet, err := sprite.Decode(pixels, clips)
-	if err != nil {
-		return nil, fmt.Errorf("the %s sheet: %w", name, err)
-	}
-	return sheet, nil
-}
-
-func loadCues(root fs.FS) ([]audio.Clip, error) {
-	clips := make([]audio.Clip, 0, cueCount)
-	for _, name := range cueNames {
-		file, err := root.Open("sounds/" + name + ".wav")
-		if err != nil {
-			return nil, fmt.Errorf("open sound %s: %w", name, err)
-		}
-		clip, decodeErr := audio.DecodeWAV(file)
-		if err := errors.Join(decodeErr, file.Close()); err != nil {
-			return nil, fmt.Errorf("sound %s: %w", name, err)
-		}
-		clips = append(clips, clip)
-	}
-	return clips, nil
-}
-
 // scene is one game, from the first tick to a restart.
 type scene struct {
 	w        *world
@@ -351,6 +350,7 @@ func (w *world) newGame() *scene {
 }
 
 func (s *scene) Enter() error {
+	s.w.takeNext()
 	var err error
 	if s.game, err = arena.NewWithSwing(s.w.board, s.w.swing); err != nil {
 		return err

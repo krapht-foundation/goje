@@ -61,6 +61,7 @@ func Run(ctx context.Context, config driver.Config, factory engine.SceneFactory)
 		defer openSpeaker(ctx, config.Logger, config.Sound).close()
 	}
 
+	config.MaxTexture = graphics.maxTexture
 	session, err := driver.Start(ctx, factory, config)
 	if err != nil {
 		return err
@@ -244,6 +245,9 @@ func runWindow(
 			return err
 		}
 		submission := session.StartSubmission()
+		if img := session.TakeImage(); img != nil {
+			uploadAtlas(img)
+		}
 		drawErr := graphics.draw(frame, viewport)
 		session.FinishSubmission(submission)
 		if drawErr != nil {

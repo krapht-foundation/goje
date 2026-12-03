@@ -43,12 +43,12 @@ A game declares its assets in `assets.json`. The `assets` package loads them, a 
 - The images are the `image` and `tile` PNGs, and each `sheet`'s PNG, in manifest order. `platform.Pack` stacks them into the atlas, and the bundle records where each starts.
 - `Bundle.Image()` is the atlas. `Bundle.At(name)` is the offset of an image asset in the atlas, and `Bundle.Rect(name)` is its rectangle in the atlas. A sheet's clips are in the sheet's own coordinates, and the game moves them with `Clip.InAtlas(bundle.At(name))`.
 - `Bundle.Sheet(name)`, `Bundle.Level(name)`, `Bundle.Strings(name)`, and `Bundle.Sound(name)` return the decoded asset, and `Bundle.File(name, ext)` the bytes of a file. An unknown name or a wrong kind is a false second result, not a panic.
-- `Bundle.Version()` is the 64-bit FNV-1a hash of the file digests and the manifest bytes, which changes when anything in the set changes and is equal for equal sets.
+- `Bundle.Entries()`, `Bundle.Lock()`, and `Bundle.VerifyLock()` list the assets, build the lock, and check it. `Bundle.Version()` is the 64-bit FNV-1a hash of the file digests and the manifest bytes, which changes when anything in the set changes and is equal for equal sets.
 - A bundle is read-only and safe for concurrent reads.
 
 ## The lock
 
-`assets.lock.json` is written by `goje assets` next to the manifest. It is deterministic, one UTF-8 JSON object with `version` `1`, the `atlas` width and height, and one entry for each asset, in manifest order, with `name`, `kind`, `at` (the `x` and `y` in the atlas, for images), and `files`, a list of `path` and `sha256` (lowercase hexadecimal) of each file. The manifest itself is listed as `assets.json`.
+`assets.lock.json` is written by `goje assets` next to the manifest. It is deterministic, one UTF-8 JSON object with `version` `1`, the `atlas` width and height, and one entry for each asset, in manifest order, with `name`, `kind`, `at` (the `x` and `y` in the atlas, for images), and `files`, a list of `path` and `sha256` (lowercase hexadecimal) of each file. The manifest's own path and digest are in a top-level `manifest` object with `path` and `sha256`.
 
 - `Load` compares every file digest, the manifest digest, and the layout with the lock when one exists, and fails with the first difference by name. With no lock, it does not check.
 - The lock is not read by the watcher.
@@ -63,11 +63,11 @@ A game declares its assets in `assets.json`. The `assets` package loads them, a 
 
 ## Development roots
 
-A build with the tag `goje_dev` can read its assets from outside the binary: `assets.DevRoot() (fs.FS, bool)` returns, on desktop, `os.DirFS` of the directory in the environment variable `GOJE_ASSETS`, and, in the browser, a read-only file system over HTTP for the same-origin path in the page's `assets` query parameter. A path must match `/[A-Za-z0-9._/-]*` with no `..` segment. The HTTP file system opens a file with a GET and answers `Stat` with a HEAD, using `Content-Length` and `Last-Modified`. Without the tag, `DevRoot` returns `nil, false` whatever the environment or the page says.
+A build with the tag `goje_dev` can read its assets from outside the binary: `assets.DevRoot() (fs.FS, bool)` returns, on desktop, `os.DirFS` of the directory in the environment variable `GOJE_ASSETS`, and, in the browser, a read-only file system over HTTP for the same-origin path in the page's `assets` query parameter. A path must match `/[A-Za-z0-9._/-]*`, with no `..` segment and no leading `//`, which would name another origin. The HTTP file system opens a file with a GET and answers `Stat` with a HEAD, using `Content-Length` and `Last-Modified`. Without the tag, `DevRoot` returns `nil, false` whatever the environment or the page says.
 
 ## Replacing the image
 
-`engine.ImageOutput` is an optional interface of the host's `SoundOutput`-style output with `SetImage(img *image.NRGBA) error`, and `Tick.SetImage(img *image.NRGBA) error` calls it, returning an error when the output does not implement it. A host rejects an empty image and one wider or taller than its texture limit and keeps the old image. On success, the logical image size changes at once, so `Canvas` source rectangles of the same tick's `Draw` are checked against the new size, and the new pixels are uploaded before the frame is drawn. A host does nothing else with the call, and the game's rectangles are the game's to move.
+`engine.ImageOutput` is an optional interface of the host's `SoundOutput`-style output with `SetImage(img *image.NRGBA) error`, and `Tick.SetImage(img *image.NRGBA) error` calls it, returning `engine.ErrNoImageOutput` when the output does not implement it. `Tick.Image()` returns the output so that a scene can pass it to a nested runtime, as `Tick.Sound()` does for sound. The image must have a contiguous `Pix`, and the host refuses any other. A host rejects an empty image and one wider or taller than its texture limit and keeps the old image. On success, the logical image size changes at once, so `Canvas` source rectangles of the same tick's `Draw` are checked against the new size, and the new pixels are uploaded before the frame is drawn. A host does nothing else with the call, and the game's rectangles are the game's to move.
 
 ## Commands
 
@@ -77,16 +77,16 @@ goje dev    [-target web|desktop] [-assets DIR] [-addr ADDRESS] [PACKAGE]
 ```
 
 - `goje assets` loads `DIR/assets.json` (default `.`) with `assets.Load` ignoring the lock, and writes `assets.lock.json`. With `-check` it writes nothing and fails if the lock is missing or differs. It prints one line for each asset and the atlas size. An invalid asset exits with status 1, an argument error with status 2.
-- `goje build` runs the check when the package directory has `assets.json`, and fails the build on an invalid asset or a stale lock. A package without `assets.json` builds as before.
-- `goje dev` builds the package with the tag `goje_dev`. `-assets` is the directory to read, default the package directory's `assets`, or `.` if it has `assets.json`. With `-target desktop` it runs the game with `GOJE_ASSETS` set to the absolute directory and forwards its exit status. With `-target web`, the default, it serves the generic page of [`goje build`](build-m15.md), `game.wasm`, and the assets directory at `/assets/` on `-addr`, default `127.0.0.1:8090`, and the page adds `assets=/assets/` to its own query. The address must be a loopback address, or the command exits with status 2. The server answers `HEAD` and `GET` only and sends `Cache-Control: no-store`. It ends on interrupt.
+- `goje build` and `goje package` run the check when the package directory has `assets.json`, and fail on an invalid asset, a stale lock, or a missing lock. A package without `assets.json` builds as before.
+- `goje dev` builds the package with the tag `goje_dev`. `-assets` is the directory to read, default the package directory's `assets`, or `.` if it has `assets.json`. With `-target desktop` it runs the game with `GOJE_ASSETS` set to the absolute directory and forwards its exit status. With `-target web`, the default, it serves the generic page of [`goje build`](build-m15.md), `game.wasm`, and the assets directory at `/assets/` on `-addr`, default `127.0.0.1:8090`, and the page adds `assets=/assets/` to its own query. The address must be a loopback IP literal, so `localhost` is refused, or the command exits with status 2. A request for `/` without an `assets` query is redirected to `/?assets=/assets/`, so the generic page needs no change, and the server does not serve `sw.js`, because a service worker would cache an old `game.wasm`. The server answers `HEAD` and `GET` only and sends `Cache-Control: no-store`. It ends on interrupt.
 
 ## Hero
 
-Hero's assets directory has an `assets.json` naming its ground tile, two sheets, level, strings, and eight sounds, and a lock, and `loadWorld` builds from a `Bundle`. In a development build, Hero polls the watcher in its update. When a bundle arrives, it replaces its world's art, clips, text, and level in place, calls `Tick.SetImage` with the new atlas, and keeps the running arena. A new level applies on the next restart. A bundle that fails any step leaves the old world and the old image. Hero's rules read nothing from the atlas, so its state and golden hash do not depend on a reload. A release build has no watcher.
+Hero's assets directory has an `assets.json` naming its ground tile, two sheets, level, strings, and eight sounds, and a lock, and `loadWorld` builds from a `Bundle`. In a development build, Hero polls the watcher in its root game screen's update, so a reload waits while the title or the pause menu is open. When a bundle arrives, it replaces its world's art, clips, text, and level in place, calls `Tick.SetImage` with the new atlas, and keeps the running arena. Hero rebuilds its animation machine, so the hero's animation restarts at a reload. A new level applies on the next restart. A bundle that fails any step leaves the old world and the old image. Hero's rules read nothing from the atlas, so its state and golden hash do not depend on a reload. A release build has no watcher.
 
 ## Limits and errors
 
-The limits are those named above. `Load` errors wrap the decoder's error and name the asset. The watcher's goroutine and the HTTP file system allocate outside the game loop, and `Poll` allocates nothing.
+The limits are those named above. `Load` errors wrap the decoder's error and name the asset. The watcher takes its first signature right after the first load, so a write between the two is noticed at the next change. The watcher's goroutine and the HTTP file system allocate outside the game loop, and `Poll` allocates nothing.
 
 ## Verification
 

@@ -22,6 +22,8 @@ type renderer struct {
 	atlas    uint32
 	capacity int
 	viewport image.Rectangle
+	// maxTexture is GL_MAX_TEXTURE_SIZE of the context.
+	maxTexture int
 }
 
 func newRenderer(config driver.Config) (*renderer, error) {
@@ -38,7 +40,7 @@ func newRenderer(config driver.Config) (*renderer, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &renderer{program: program}
+	r := &renderer{program: program, maxTexture: int(limit)}
 	gl.UseProgram(r.program)
 	gl.Uniform2f(gl.GetUniformLocation(r.program, gl.Str("logicalSize\x00")),
 		float32(config.Width), float32(config.Height))
@@ -62,11 +64,7 @@ func newRenderer(config driver.Config) (*renderer, error) {
 	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
 	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
 	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-	uploadStart := driver.BenchUploadStart()
-	//nolint:gosec // G115: texture dimensions were checked against the GL int32 limit above.
-	gl.TexImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, int32(width), int32(height), 0,
-		gl.RGBA, gl.UNSIGNED_BYTE, gl.Ptr(&texture.Pix[0]))
-	driver.BenchUploadEnd(uploadStart)
+	uploadAtlas(texture)
 
 	gl.Enable(gl.BLEND)
 	gl.BlendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
@@ -75,6 +73,17 @@ func newRenderer(config driver.Config) (*renderer, error) {
 		return nil, err
 	}
 	return r, nil
+}
+
+// uploadAtlas replaces the contents of the bound atlas texture. Callers have
+// checked the size against the texture limit, which fits int32.
+func uploadAtlas(texture *image.NRGBA) {
+	width, height := texture.Rect.Dx(), texture.Rect.Dy()
+	uploadStart := driver.BenchUploadStart()
+	//nolint:gosec // G115: texture dimensions were checked against the GL int32 limit.
+	gl.TexImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, int32(width), int32(height), 0,
+		gl.RGBA, gl.UNSIGNED_BYTE, gl.Ptr(&texture.Pix[0]))
+	driver.BenchUploadEnd(uploadStart)
 }
 
 func (r *renderer) close() {

@@ -89,6 +89,7 @@ func smokeCases() []smokeCase {
 			runOutpostSmoke,
 			"outpost text, drag selection, orders, hold, pause, save, load, victory, and replay",
 		},
+		{"--image", runImageSmoke, "atlas replaced mid-run, drawn from a rectangle of the new size"},
 	}
 }
 

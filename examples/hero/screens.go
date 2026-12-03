@@ -55,6 +55,7 @@ func (g *gameScreen) Draw(canvas engine.Canvas) { g.scene.Draw(canvas) }
 func (g *gameScreen) StateHash() uint64 { return g.scene.StateHash() }
 
 func (g *gameScreen) Update(tick engine.Tick) (flow.Result, error) {
+	g.poll(tick)
 	if g.title {
 		g.title = false
 		return flow.Push(func() flow.Scene { return newTitle(g.w, g.scene) }), nil

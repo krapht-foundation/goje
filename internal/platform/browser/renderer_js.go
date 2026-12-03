@@ -29,6 +29,7 @@ type renderer struct {
 	backingW, backingH                int
 	framebuffer                       image.Point
 	viewport                          image.Rectangle
+	maxTexture                        int
 }
 
 func newRenderer(gl js.Value, config driver.Config) (_ *renderer, err error) {
@@ -111,7 +112,8 @@ func newRenderer(gl js.Value, config driver.Config) (_ *renderer, err error) {
 	if !maxTextureSize.Truthy() {
 		return nil, graphicsError(gl, "read texture size limit")
 	}
-	if limit := maxTextureSize.Int(); w > limit || h > limit {
+	r.maxTexture = maxTextureSize.Int()
+	if limit := r.maxTexture; w > limit || h > limit {
 		return nil, fmt.Errorf(
 			"browser: image %d×%d exceeds the WebGL 2 texture size limit of %d",
 			w,
@@ -131,13 +133,29 @@ func newRenderer(gl js.Value, config driver.Config) (_ *renderer, err error) {
 	gl.Call("texParameteri", target, gl.Get("TEXTURE_MAG_FILTER"), nearest)
 	gl.Call("texParameteri", target, gl.Get("TEXTURE_WRAP_S"), clamp)
 	gl.Call("texParameteri", target, gl.Get("TEXTURE_WRAP_T"), clamp)
+	r.upload(img)
+	gl.Call("enable", gl.Get("BLEND"))
+	gl.Call("blendFunc", gl.Get("SRC_ALPHA"), gl.Get("ONE_MINUS_SRC_ALPHA"))
+	if code := gl.Call("getError").Int(); code != 0 {
+		return nil, webGLError("initialize renderer", code)
+	}
+	return r, nil
+}
+
+// upload replaces the contents of the atlas texture, keeping its parameters.
+// Callers have checked the size against the texture limit.
+func (r *renderer) upload(img *image.NRGBA) {
+	gl := r.gl
+	w, h := img.Rect.Dx(), img.Rect.Dy()
 	uploadStart := driver.BenchUploadStart()
 	pixels := img.Pix[:4*w*h]
 	upload := r.byteArray.New(len(pixels))
 	js.CopyBytesToJS(upload, pixels)
+	gl.Call("activeTexture", gl.Get("TEXTURE0"))
+	gl.Call("bindTexture", gl.Get("TEXTURE_2D"), r.texture)
 	gl.Call(
 		"texImage2D",
-		target,
+		gl.Get("TEXTURE_2D"),
 		0,
 		gl.Get("RGBA8"),
 		w,
@@ -148,12 +166,6 @@ func newRenderer(gl js.Value, config driver.Config) (_ *renderer, err error) {
 		upload,
 	)
 	driver.BenchUploadEnd(uploadStart)
-	gl.Call("enable", gl.Get("BLEND"))
-	gl.Call("blendFunc", gl.Get("SRC_ALPHA"), gl.Get("ONE_MINUS_SRC_ALPHA"))
-	if code := gl.Call("getError").Int(); code != 0 {
-		return nil, webGLError("initialize renderer", code)
-	}
-	return r, nil
 }
 
 func compile(gl js.Value, stage string, kind js.Value, source string) (js.Value, error) {

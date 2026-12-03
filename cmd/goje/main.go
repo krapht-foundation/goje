@@ -1,6 +1,6 @@
 // Command goje builds a Goje game for the web and the host desktop and packages
 // release archives, optionally signed. The commands and their outputs are
-// specified in specs/build-m15.md and specs/update-m17.md.
+// specified in specs/build-m15.md, specs/update-m17.md, and specs/assets-m47.md.
 package main
 
 import (
@@ -20,6 +20,8 @@ import (
 const usageText = `usage: goje new [-module PATH] [-replace DIR] NAME
        goje build|package [-o DIR] [-name NAME] [-version V] [-id BUNDLE_ID]
 	[-tags TAGS] [-icon PNG] [-target web|desktop|all] [-sign KEYFILE] [PACKAGE]
+       goje assets [-check] [DIR]
+       goje dev [-target web|desktop] [-assets DIR] [-addr ADDRESS] [PACKAGE]
        goje keygen [-o PREFIX]
        goje manifest -name NAME -version V -sign KEYFILE -pub PUBFILE [-platforms LIST] [-o FILE] ARCHIVE...
        goje update -manifest URL -artifacts URL_PATTERN -key PUBFILE -name NAME -current V [-file NAME -o DIR]
@@ -47,6 +49,9 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	err := run(ctx, os.Args[1:], os.Stderr)
 	stop()
+	if status, ok := errors.AsType[exitStatus](err); ok {
+		os.Exit(int(status)) // The game has said what it had to.
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "goje: %v\n", err)
 		if errors.Is(err, errUsage) {
@@ -68,6 +73,10 @@ func run(ctx context.Context, args []string, log io.Writer) error {
 			return manifest(args[1:])
 		case "update":
 			return checkUpdate(ctx, args[1:], log)
+		case "assets":
+			return assetsCommand(args[1:], log)
+		case "dev":
+			return dev(ctx, args[1:], log)
 		}
 	}
 	opts, err := parse(args, runtime.GOOS, log)
@@ -104,7 +113,7 @@ func run(ctx context.Context, args []string, log io.Writer) error {
 func parse(args []string, goos string, log io.Writer) (options, error) {
 	if len(args) == 0 || (args[0] != "build" && args[0] != "package") {
 		return options{}, fmt.Errorf(
-			"%w: the first argument must be new, build, package, keygen, manifest, or update",
+			"%w: the first argument must be new, build, package, assets, dev, keygen, manifest, or update",
 			errUsage,
 		)
 	}

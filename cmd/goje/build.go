@@ -129,6 +129,9 @@ func checkIcon(data []byte) error {
 }
 
 func (g *game) build(ctx context.Context) error {
+	if err := checkAssets(g.dir); err != nil {
+		return err
+	}
 	if g.web {
 		if err := g.buildWeb(ctx); err != nil {
 			return err
