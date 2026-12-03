@@ -18,6 +18,7 @@
             <option value="sine">sine</option>
             <option value="triangle">triangle</option>
             <option value="square">square</option>
+            <option value="noise">noise</option>
           </select>
         </label>
         <label>Start pitch (Hz) <input id="start-hz" type="number" step="1" required></label>
@@ -25,6 +26,17 @@
         <label>Duration (ms) <input id="duration" type="number" step="1" required></label>
         <label>Attack (ms) <input id="attack" type="number" step="1" required></label>
         <label>Release (ms) <input id="release" type="number" step="1" required></label>
+        <label>Filter
+          <select id="filter">
+            <option value="">none</option>
+            <option value="lowpass">low-pass</option>
+            <option value="highpass">high-pass</option>
+            <option value="bandpass">band-pass</option>
+          </select>
+        </label>
+        <label>Start cutoff (Hz, 20-12000) <input id="cutoff-start" type="number" step="1" required></label>
+        <label>End cutoff (Hz, 20-12000) <input id="cutoff-end" type="number" step="1" required></label>
+        <label>Resonance (tenths of Q, 5-100) <input id="resonance" type="number" step="1" required></label>
         <button id="apply" type="submit">Apply</button>
       </fieldset>
     </form>

@@ -97,6 +97,35 @@ func (t Tick) SetMusicGain(gain float32, fadeMS int) {
 	}
 }
 
+// DuckOutput is the optional ducking half of a SoundOutput; the host's output
+// implements it. SetDucking sets the gain the music is multiplied by while a
+// sound from PlayDucking plays, and the milliseconds it takes to fall and to
+// return. See specs/audio-ducking-m46.md.
+type DuckOutput interface {
+	SetDucking(amount float32, attackMS, releaseMS int)
+	PlayDucking(cue int, gain, pan float32)
+}
+
+// SetDucking sets the music's ducking rule: while a sound from PlaySoundDucking
+// plays, the music is multiplied by amount, from 0 to 1 with NaN as 1, falling
+// over attackMS and returning over releaseMS, each up to 10 seconds. It does
+// nothing when the output does not implement DuckOutput. Set the rule when it
+// should change, not on every update.
+func (t Tick) SetDucking(amount float32, attackMS, releaseMS int) {
+	if d, ok := t.sound.(DuckOutput); ok {
+		d.SetDucking(amount, attackMS, releaseMS)
+	}
+}
+
+// PlaySoundDucking is PlaySoundAt for a sound that ducks the music under the
+// rule from SetDucking. It does nothing when the output does not implement
+// DuckOutput.
+func (t Tick) PlaySoundDucking(cue int, gain, pan float32) {
+	if d, ok := t.sound.(DuckOutput); ok {
+		d.PlayDucking(cue, gain, pan)
+	}
+}
+
 type transitionKind uint8
 
 const (

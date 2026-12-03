@@ -2,10 +2,12 @@
  * @file Compare the Go mixer with the browser host's Web Audio graphs in Chromium.
  *
  * `go run ./cmd/mixerref` prints a fixed script of overlapping sound requests and
- * one of music requests, and what `audio.Mixer` renders for each. This script
- * renders the same requests offline in Chromium and requires each to agree within
- * 2% RMS. The graphs mirror `webAudio.start` in internal/platform/browser/audio_js.go
- * and `webMusic` in internal/platform/browser/music_js.go; keep them in step.
+ * one of music requests, one of marked and unmarked cues over music under a ducking
+ * rule, and what `audio.Mixer` renders for each. This script renders the same requests
+ * offline in Chromium and requires each to agree within 2% RMS. The graphs mirror
+ * `webAudio.start` in internal/platform/browser/audio_js.go,
+ * `webMusic` in internal/platform/browser/music_js.go, and `webDuck` in
+ * internal/platform/browser/duck_js.go; keep them in step.
  */
 
 import assert from "node:assert/strict";
@@ -134,6 +136,80 @@ async function renderMusic({ sampleRate, music: { frames, tracks, requests } }) 
 }
 
 /**
+ * Render a ducking script with the browser host's graph: a looping music source → gain → duck
+ * node → destination, and one source → gain → stereo panner → destination per cue. A marked cue
+ * schedules the duck node as `webDuck` does. Runs in the page.
+ * @param {{sampleRate: number, ducking: {frames: number, track: number[], clips: number[][],
+ *   amount: number, attackMS: number, releaseMS: number,
+ *   requests: {frame: number, cue: number, gain: number, pan: number, duck: boolean}[]}}} script - Ducking script.
+ * @returns {Promise<number[]>} Interleaved stereo frames, left first.
+ */
+async function renderDucking({ sampleRate, ducking: { frames, track, clips, amount, attackMS, releaseMS, requests } }) {
+  const context = new OfflineAudioContext({ numberOfChannels: 2, length: frames, sampleRate });
+  const buffer = samples => {
+    const b = new AudioBuffer({ length: samples.length, numberOfChannels: 1, sampleRate });
+    b.copyToChannel(Float32Array.from(samples, sample => sample / 32768), 0);
+    return b;
+  };
+  const duckNode = context.createGain();
+  duckNode.connect(context.destination);
+  const musicGain = context.createGain();
+  musicGain.gain.value = 0.8;
+  const music = context.createBufferSource();
+  music.buffer = buffer(track);
+  music.loop = true;
+  music.connect(musicGain);
+  musicGain.connect(duckNode);
+  music.start(0);
+
+  const attack = attackMS / 1000;
+  const release = releaseMS / 1000;
+  const at = ({ from, to, start, stop }, t) => (t <= start ? from : t >= stop ? to : from + (to - from) * (t - start) / (stop - start));
+  const state = { end: 0, fall: { from: 1, to: 1, start: 0, stop: 0 }, rise: { from: 1, to: 1, start: Infinity, stop: Infinity } };
+  const value = t => (t >= state.rise.start ? at(state.rise, t) : at(state.fall, t));
+  const param = duckNode.gain;
+  const play = ({ from, to, start, stop }) => {
+    if (stop > start) param.linearRampToValueAtTime(to, stop);
+    else if (to !== from) param.setValueAtTime(to, start);
+  };
+  const duck = (t, length) => {
+    if (amount === 1) return;
+    const end = Math.max(state.end, t + length);
+    const current = value(t);
+    if (current === amount && end === state.end) return;
+    state.end = end;
+    state.fall = { from: current, to: amount, start: t, stop: t + Math.max(0, attack * (current - amount) / (1 - amount)) };
+    const held = at(state.fall, end);
+    if (state.fall.stop > end) state.fall = { from: current, to: held, start: t, stop: end };
+    param.cancelScheduledValues(t);
+    param.setValueAtTime(current, t);
+    play(state.fall);
+    state.rise = { from: held, to: 1, start: end, stop: end + release * (1 - held) / (1 - amount) };
+    param.setValueAtTime(held, end);
+    play(state.rise);
+  };
+  const buffers = clips.map(buffer);
+  for (const { frame, cue, gain: level, pan, duck: marked } of requests) {
+    const source = context.createBufferSource();
+    source.buffer = buffers[cue];
+    const gain = context.createGain();
+    gain.gain.value = level;
+    const panner = context.createStereoPanner();
+    panner.pan.value = pan;
+    source.connect(gain);
+    gain.connect(panner);
+    panner.connect(context.destination);
+    const t = frame / sampleRate;
+    source.start(t);
+    if (marked) duck(t, source.buffer.duration);
+  }
+  const rendered = await context.startRendering();
+  const left = rendered.getChannelData(0);
+  const right = rendered.getChannelData(1);
+  return Array.from({ length: 2 * frames }, (_, i) => (i & 1 ? right : left)[i >> 1]);
+}
+
+/**
  * Relative RMS error of rendered output against a reference.
  * @param {number[]} actual - Interleaved frames to check.
  * @param {number[]} expected - Interleaved reference frames.
@@ -175,9 +251,21 @@ try {
   assert.ok(played.slice(-2 * 1000).every(sample => Math.abs(sample) < 1e-6), "the Web Audio music did not stop");
   const late = music.mixed.map((_, i) => music.mixed[i - 2 * 4800] ?? 0);
   assert.ok(relativeError(played, late) >= 0.02, "the music comparison does not detect a late switch");
+
+  const ducked = reference.ducking;
+  const duckedAudio = await page.evaluate(renderDucking, reference);
+  assert.equal(duckedAudio.length, ducked.mixed.length);
+  const duckError = relativeError(duckedAudio, ducked.mixed);
+  assert.ok(duckError < 0.02, `Web Audio ducking differs from the Go mixer by ${(100 * duckError).toFixed(3)}% RMS`);
+  // Music at full gain throughout must fail, so the check cannot pass on music that never ducks.
+  const plain = await page.evaluate(renderDucking, {
+    ...reference, ducking: { ...ducked, amount: 1 },
+  });
+  assert.ok(relativeError(plain, ducked.mixed) >= 0.02, "the ducking comparison does not detect missing ducking");
   console.log(`Mixer parity passed: ${reference.requests.length} overlapping voices within `
     + `${(100 * error).toExponential(1)}% RMS and ${music.requests.length} music requests within `
-    + `${(100 * musicError).toExponential(1)}% RMS of the Go mixer in Chromium ${browser.version()}`);
+    + `${(100 * musicError).toExponential(1)}% RMS, and ${ducked.requests.length} ducking cues within `
+    + `${(100 * duckError).toExponential(1)}% RMS of the Go mixer in Chromium ${browser.version()}`);
 } finally {
   await browser.close();
 }

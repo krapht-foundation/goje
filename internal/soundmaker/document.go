@@ -20,6 +20,17 @@ const (
 	Sine     = audio.Sine
 	Triangle = audio.Triangle
 	Square   = audio.Square
+	Noise    = audio.Noise
+)
+
+// Filter selects the state-variable filter output; the zero value is none.
+type Filter string
+
+// The supported filters.
+const (
+	Lowpass  Filter = "lowpass"
+	Highpass Filter = "highpass"
+	Bandpass Filter = "bandpass"
 )
 
 // Bounds on every control. Pitch stays well under the 24 kHz Nyquist limit.
@@ -28,6 +39,13 @@ const (
 	MaxHz         = 10000
 	MinDurationMS = 10
 	MaxDurationMS = 3000 // Matches the three-second clip limit.
+	MinCutoffHz   = 20
+	MaxCutoffHz   = 12000
+	MinResonance  = 5   // A filter Q of 0.5, in tenths.
+	MaxResonance  = 100 // A filter Q of 10.
+
+	// noiseSeed is the generator state at the first sample of every render.
+	noiseSeed = 0x9E3779B9
 
 	samplesPerMS = audio.SampleRate / 1000
 	// Square waves at full scale are harsh and clip easily when mixed later.
@@ -36,13 +54,19 @@ const (
 
 // Settings describe one effect. Pitch glides linearly from StartHz to EndHz
 // over the clip; attack and release are linear fades measured in milliseconds.
+// A noise effect ignores the pitches. A Filter glides its cutoff the same way;
+// Resonance is the filter's Q in tenths. See specs/sound-effects-m46.md.
 type Settings struct {
-	Waveform   Waveform
-	StartHz    int
-	EndHz      int
-	DurationMS int
-	AttackMS   int
-	ReleaseMS  int
+	Waveform      Waveform
+	StartHz       int
+	EndHz         int
+	DurationMS    int
+	AttackMS      int
+	ReleaseMS     int
+	Filter        Filter
+	CutoffStartHz int
+	CutoffEndHz   int
+	Resonance     int
 }
 
 // Default is the effect a new document starts with.
@@ -54,13 +78,17 @@ func Default() Settings {
 		DurationMS: 150,
 		AttackMS:   5,
 		ReleaseMS:  60,
+		// Unused until a filter is chosen; they seed the page's fields.
+		CutoffStartHz: 1000,
+		CutoffEndHz:   1000,
+		Resonance:     7,
 	}
 }
 
 // Validate reports the first control outside its bounds.
 func (s Settings) Validate() error {
 	if !s.Waveform.Valid() {
-		return fmt.Errorf("waveform %q is not sine, triangle, or square", s.Waveform)
+		return fmt.Errorf("waveform %q is not sine, triangle, square, or noise", s.Waveform)
 	}
 	for _, pitch := range []struct {
 		name string
@@ -80,6 +108,24 @@ func (s Settings) Validate() error {
 	if s.AttackMS > s.DurationMS-s.ReleaseMS {
 		return errors.New("attack and release must fit within the duration")
 	}
+	switch s.Filter {
+	case "":
+		return nil
+	case Lowpass, Highpass, Bandpass:
+	default:
+		return fmt.Errorf("filter %q is not lowpass, highpass, or bandpass", s.Filter)
+	}
+	for _, cutoff := range []struct {
+		name string
+		hz   int
+	}{{"start cutoff", s.CutoffStartHz}, {"end cutoff", s.CutoffEndHz}} {
+		if cutoff.hz < MinCutoffHz || cutoff.hz > MaxCutoffHz {
+			return fmt.Errorf("%s must be %d-%d Hz", cutoff.name, MinCutoffHz, MaxCutoffHz)
+		}
+	}
+	if s.Resonance < MinResonance || s.Resonance > MaxResonance {
+		return fmt.Errorf("resonance must be %d-%d tenths", MinResonance, MaxResonance)
+	}
 	return nil
 }
 
@@ -98,6 +144,9 @@ func render(s Settings) []byte {
 	attack, release := s.AttackMS*samplesPerMS, s.ReleaseMS*samplesPerMS
 	pcm := make([]byte, 2*n)
 	var phase float64 // Cycles; integrating frequency keeps the glide continuous.
+	rng := uint32(noiseSeed)
+	var ic1, ic2 float64           // Filter state.
+	k := 10 / float64(s.Resonance) // 1/Q; unused, and possibly infinite, without a filter.
 	for i := range n {
 		gain := 1.0
 		if i < attack {
@@ -106,8 +155,39 @@ func render(s Settings) []byte {
 		if tail := n - 1 - i; tail < release {
 			gain = min(gain, float64(tail)/float64(release))
 		}
-		v := amplitude * gain * s.Waveform.Oscillate(phase)
-		//nolint:gosec // G115: |v| <= 0.8, so the rounded value fits int16.
+		var x float64
+		if s.Waveform == Noise {
+			rng ^= rng << 13
+			rng ^= rng >> 17
+			rng ^= rng << 5
+			//nolint:gosec // G115: the cast reads the state as signed.
+			signed := int32(rng)
+			x = float64(signed) / (1 << 31)
+		} else {
+			x = s.Waveform.Oscillate(phase)
+		}
+		if s.Filter != "" {
+			fc := float64(s.CutoffStartHz) + float64(s.CutoffEndHz-s.CutoffStartHz)*float64(i)/float64(n)
+			g := math.Tan(math.Pi * fc / audio.SampleRate)
+			a1 := 1 / (1 + g*(g+k))
+			a2 := g * a1
+			a3 := g * a2
+			v3 := x - ic2
+			v1 := a1*ic1 + a2*v3
+			v2 := ic2 + a2*ic1 + a3*v3
+			ic1, ic2 = 2*v1-ic1, 2*v2-ic2
+			switch s.Filter {
+			case Lowpass:
+				x = v2
+			case Highpass:
+				x = x - k*v1 - v2
+			default:
+				x = k * v1
+			}
+		}
+		// Clamp so a resonant filter clips instead of wrapping around.
+		v := max(-1, min(1, amplitude*gain*x))
+		//nolint:gosec // G115: |v| <= 1, so the rounded value fits int16.
 		binary.LittleEndian.PutUint16(pcm[2*i:], uint16(int16(math.Round(v*32767))))
 		freq := float64(s.StartHz) + float64(s.EndHz-s.StartHz)*float64(i)/float64(n)
 		phase += freq / audio.SampleRate

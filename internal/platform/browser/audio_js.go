@@ -121,6 +121,9 @@ func (a *webAudio) unlock(window js.Value) {
 	if a.context.IsUndefined() {
 		if err := catchJS(func() {
 			a.context = window.Get("AudioContext").New(map[string]any{"latencyHint": "interactive"})
+			if len(a.tracks) > 0 {
+				a.music.duck = newWebDuck(a.context)
+			}
 		}); err != nil {
 			a.failed = true
 			logAudio(a.ctx, a.logger, "audio unavailable", "error", err)
@@ -197,13 +200,13 @@ func (a *webAudio) poll() {
 }
 
 func (a *webAudio) apply(r sound.Request) {
-	if r.Kind == sound.KindSound {
-		a.start(r)
-		return
-	}
 	now := a.context.Get("currentTime").Float()
 	fade := float64(r.FadeMS) / 1000
 	switch r.Kind {
+	case sound.KindSound:
+		a.start(r)
+	case sound.KindDucking:
+		a.music.duck.set(float64(r.Gain), fade, float64(r.ReleaseMS)/1000)
 	case sound.KindPlayMusic:
 		a.music.play(a.context, a.tracks[r.Cue], r.Cue, float64(r.Gain), now, fade)
 	case sound.KindStopMusic:
@@ -229,6 +232,12 @@ func (a *webAudio) start(r sound.Request) {
 	panner.Call("connect", a.context.Get("destination"))
 	a.voices[a.next].stop()
 	source.Call("start")
+	if r.Duck {
+		a.music.duck.duck(
+			a.context.Get("currentTime").Float(),
+			a.buffers[r.Cue].Get("duration").Float(),
+		)
+	}
 	a.voices[a.next] = webVoice{source: source, output: panner}
 	a.next = (a.next + 1) % len(a.voices)
 }
@@ -240,9 +249,18 @@ func (a *webAudio) disable(err error) {
 	logAudio(a.ctx, a.logger, "audio unavailable", "error", err)
 }
 
+// stopAll stops every sound source and releases the music's ducking.
 func (a *webAudio) stopAll() {
 	for i := range a.voices {
 		a.voices[i].stop()
+	}
+	if a.context.IsUndefined() {
+		return
+	}
+	if err := catchJS(
+		func() { a.music.duck.free(a.context.Get("currentTime").Float()) },
+	); err != nil {
+		a.disable(err)
 	}
 }
 

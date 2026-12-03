@@ -6,12 +6,14 @@ import "syscall/js"
 
 // webMusic mirrors the music voice of audio.Mixer with scheduled Web Audio
 // nodes: each track is a looping buffer source → gain → destination, and gain
-// ramps are linearRampToValueAtTime. A replacement ramps the current track to
+// ramps are linearRampToValueAtTime. The tracks' gain nodes connect to the duck
+// node, which connects to the destination. A replacement ramps the current track to
 // zero and starts the next one at the end of that ramp, so both hosts switch
 // on the same frame. scripts/smoke-mixer.mjs mirrors this graph; keep the two
 // in step.
 type webMusic struct {
 	current, next webTrack
+	duck          webDuck
 	stopping      bool
 	switchAt      float64 // context time when current ends and next begins
 }
@@ -28,7 +30,7 @@ func (m *webMusic) play(context, buffer js.Value, track int, gain, now, fade flo
 	m.settle(now)
 	switch {
 	case m.current.source.IsUndefined():
-		m.current = newTrack(context, buffer, track, gain, now, fade)
+		m.current = newTrack(context, m.duck.node, buffer, track, gain, now, fade)
 	case m.current.track == track && !m.stopping:
 		m.next.end()
 		m.current.ramp(gain, now, fade)
@@ -36,7 +38,7 @@ func (m *webMusic) play(context, buffer js.Value, track int, gain, now, fade flo
 		m.next.end()
 		m.current.ramp(0, now, fade)
 		m.stopping, m.switchAt = false, now+fade
-		m.next = newTrack(context, buffer, track, gain, m.switchAt, fade)
+		m.next = newTrack(context, m.duck.node, buffer, track, gain, m.switchAt, fade)
 	}
 }
 
@@ -72,14 +74,14 @@ func (m *webMusic) settle(now float64) {
 	m.current, m.next, m.stopping = m.next, webTrack{}, false
 }
 
-func newTrack(context, buffer js.Value, track int, gain, at, fade float64) webTrack {
+func newTrack(context, out, buffer js.Value, track int, gain, at, fade float64) webTrack {
 	source := context.Call("createBufferSource")
 	source.Set("buffer", buffer)
 	source.Set("loop", true)
 	t := webTrack{source: source, gain: context.Call("createGain"), track: track}
 	t.schedule(0, gain, at, fade)
 	source.Call("connect", t.gain)
-	t.gain.Call("connect", context.Get("destination"))
+	t.gain.Call("connect", out)
 	source.Call("start", at)
 	return t
 }

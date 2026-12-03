@@ -43,14 +43,22 @@ async function statusAfter(page, action) {
 /**
  * Type a draft into the labelled controls and submit it with Enter.
  * @param {import("playwright").Page} page - Running editor.
- * @param {{waveform: string, startHz: number, endHz: number, durationMS: number, attackMS: number, releaseMS: number}} draft - Control values.
+ * @param {{waveform: string, startHz?: number, endHz?: number, durationMS: number, attackMS: number, releaseMS: number, filter?: string, cutoffStartHz?: number, cutoffEndHz?: number, resonance?: number}} draft - Control values; fields the page disables for the draft are left alone.
  * @returns {Promise<string>} Status reported for the submission.
  */
 async function apply(page, draft) {
   // A select's accessible label includes its option text, so address it by id.
   await page.locator("#waveform").selectOption(draft.waveform);
-  await page.locator("#start-hz").fill(String(draft.startHz));
-  await page.locator("#end-hz").fill(String(draft.endHz));
+  await page.locator("#filter").selectOption(draft.filter ?? "");
+  if (draft.waveform !== "noise") {
+    await page.locator("#start-hz").fill(String(draft.startHz));
+    await page.locator("#end-hz").fill(String(draft.endHz));
+  }
+  if (draft.filter) {
+    await page.locator("#cutoff-start").fill(String(draft.cutoffStartHz));
+    await page.locator("#cutoff-end").fill(String(draft.cutoffEndHz));
+    await page.locator("#resonance").fill(String(draft.resonance));
+  }
   await page.locator("#duration").fill(String(draft.durationMS));
   await page.locator("#attack").fill(String(draft.attackMS));
   await page.locator("#release").fill(String(draft.releaseMS));
@@ -92,6 +100,105 @@ function decode(wav) {
   const samples = new Int16Array(wav.readUInt32LE(40) / 2);
   for (let i = 0; i < samples.length; i++) samples[i] = wav.readInt16LE(44 + 2 * i);
   return samples;
+}
+
+/**
+ * Mean DFT power per bin of a block of samples over a band.
+ * @param {Int16Array} wave - Decoded samples.
+ * @param {number} from - First sample of the block.
+ * @param {number} lo - Lowest frequency in Hz.
+ * @param {number} hi - Frequency in Hz that ends the band.
+ * @returns {number} Mean power per bin.
+ */
+function bandPower(wave, from, lo, hi) {
+  const size = 2048;
+  let total = 0;
+  let bins = 0;
+  for (let bin = Math.ceil(lo * size / 48000); bin * 48000 / size < hi; bin++) {
+    let re = 0;
+    let im = 0;
+    for (let i = 0; i < size; i++) {
+      const angle = -2 * Math.PI * bin * i / size;
+      re += wave[from + i] * Math.cos(angle);
+      im += wave[from + i] * Math.sin(angle);
+    }
+    total += re * re + im * im;
+    bins++;
+  }
+  return total / bins;
+}
+
+/**
+ * Make noise and band-pass noise through the page and compare the preview, the download, and the spectrum.
+ * @param {import("playwright").Browser} browser - Managed headless Chromium.
+ * @param {string} url - Served Sound Maker.
+ */
+async function noiseAndFilters(browser, url) {
+  const page = await browser.newPage({ acceptDownloads: true });
+  page.setDefaultTimeout(8_000);
+  try {
+    await page.addInitScript(tapAudio);
+    await page.goto(url);
+    await page.locator("#status", { hasText: "Ready." }).waitFor();
+    const summary = page.locator("#summary");
+    // The default effect has no filter, so its cutoff and resonance fields are off and its pitches are on.
+    for (const id of ["cutoff-start", "cutoff-end", "resonance"]) assert.ok(await page.locator(`#${id}`).isDisabled(), id);
+    for (const id of ["start-hz", "end-hz"]) assert.ok(await page.locator(`#${id}`).isEnabled(), id);
+
+    await page.locator("#waveform").selectOption("noise");
+    for (const id of ["start-hz", "end-hz"]) assert.ok(await page.locator(`#${id}`).isDisabled(), id);
+    assert.equal(await page.locator("#start-hz").inputValue(), "880", "disabled pitches keep their values");
+    const noise = { waveform: "noise", durationMS: 500, attackMS: 0, releaseMS: 0 };
+    assert.equal(await apply(page, noise), "Applied: 24000 samples, 500 ms.");
+    assert.equal(await summary.textContent(), "noise, 500 ms, attack 0 ms, release 0 ms");
+    const plain = decode((await download(page)).bytes);
+    assert.equal(plain.length, 24000);
+    assert.equal(plain[0], 16598, "the first sample is the generator's");
+    assert.ok(plain.some(sample => sample > 20000) && plain.some(sample => sample < -20000));
+    await page.locator("#play").press("Space");
+    await page.locator("#status", { hasText: "Preview finished." }).waitFor();
+
+    await page.locator("#filter").selectOption("bandpass");
+    for (const id of ["cutoff-start", "cutoff-end", "resonance"]) assert.ok(await page.locator(`#${id}`).isEnabled(), id);
+    const band = { ...noise, filter: "bandpass", cutoffStartHz: 2000, cutoffEndHz: 2000, resonance: 20 };
+    assert.equal(await apply(page, band), "Applied: 24000 samples, 500 ms.");
+    assert.equal(await summary.textContent(), "noise, 500 ms, attack 0 ms, release 0 ms, bandpass 2000 to 2000 Hz, resonance 20");
+    const exported = await download(page);
+    const wave = decode(exported.bytes);
+    await page.locator("#play").press("Space");
+    await page.locator("#status", { hasText: "Preview finished." }).waitFor();
+    const probe = await page.evaluate(() => window.soundMakerProbe);
+    assert.equal(probe.previews.length, 2);
+    assert.deepEqual(probe.previews[1], Array.from(wave, sample => sample / 32768), "preview plays the exported samples");
+    const inBand = bandPower(wave, 12000, 1500, 2500);
+    const rawBand = bandPower(plain, 12000, 1500, 2500);
+    assert.ok(inBand > rawBand / 4, "the passband keeps its energy");
+    for (const [lo, hi] of [[400, 600], [7000, 9000]]) {
+      assert.ok(bandPower(wave, 12000, lo, hi) * 10 < inBand, `${lo}-${hi} Hz is attenuated`);
+    }
+
+    // A rising sweep has little energy at 6 kHz early and much late.
+    const sweep = { ...band, cutoffStartHz: 300, cutoffEndHz: 8000, filter: "lowpass", resonance: 7 };
+    assert.match(await apply(page, sweep), /^Applied: /);
+    const swept = decode((await download(page)).bytes);
+    assert.ok(bandPower(swept, 20000, 4000, 8000) > 10 * bandPower(swept, 2000, 4000, 8000));
+
+    // A strong resonance is accepted and the status warns that it may clip.
+    assert.match(await apply(page, { ...band, filter: "lowpass", resonance: 50 }), /A resonance above 30 may clip\.$/);
+
+    // Out-of-range filter drafts are rejected with the range, and the sound stays.
+    const before = await summary.textContent();
+    assert.match(await apply(page, { ...band, cutoffStartHz: 19 }), /^Not applied: start cutoff must be 20-12000 Hz$/);
+    assert.match(await apply(page, { ...band, resonance: 101 }), /^Not applied: resonance must be 5-100/);
+    assert.equal(await summary.textContent(), before);
+
+    // Choosing none disables the cutoff and resonance fields again; they keep their values.
+    await page.locator("#filter").selectOption("");
+    for (const id of ["cutoff-start", "cutoff-end", "resonance"]) assert.ok(await page.locator(`#${id}`).isDisabled(), id);
+    assert.equal(await page.locator("#resonance").inputValue(), "101");
+  } finally {
+    await page.close();
+  }
 }
 
 /**
@@ -265,9 +372,10 @@ try {
     const { default_wav, square_wav, ...timings } = await edit(browser, url);
     // The caller owns the path; refuse to replace a file that is already there.
     if (output) await writeFile(output, square_wav, { flag: "wx" });
+    await noiseAndFilters(browser, url);
     await withoutAudio(browser, url, default_wav);
     await music(browser, url);
-    console.log(`Sound Maker smoke passed: keyboard apply ${timings.apply_ms} ms, download ${timings.download_ms} ms, preview ${timings.play_ms} ms; rejection, determinism, no-Web-Audio fallback, and a score edited, rejected, exported, and looped`);
+    console.log(`Sound Maker smoke passed: keyboard apply ${timings.apply_ms} ms, download ${timings.download_ms} ms, preview ${timings.play_ms} ms; rejection, determinism, noise and filtered effects, no-Web-Audio fallback, and a score edited, rejected, exported, and looped`);
     console.log(JSON.stringify({ benchmark: "goje-sound-maker", chromium_version: browser.version(), timings }));
   } finally {
     await browser.close();

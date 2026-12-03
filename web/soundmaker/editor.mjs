@@ -16,6 +16,10 @@ const fields = /** @type {HTMLFieldSetElement} */ (form.querySelector("fieldset"
 const waveform = /** @type {HTMLSelectElement} */ (element("waveform"));
 const startHz = /** @type {HTMLInputElement} */ (element("start-hz"));
 const endHz = /** @type {HTMLInputElement} */ (element("end-hz"));
+const filter = /** @type {HTMLSelectElement} */ (element("filter"));
+const cutoffStart = /** @type {HTMLInputElement} */ (element("cutoff-start"));
+const cutoffEnd = /** @type {HTMLInputElement} */ (element("cutoff-end"));
+const resonance = /** @type {HTMLInputElement} */ (element("resonance"));
 const duration = /** @type {HTMLInputElement} */ (element("duration"));
 const attack = /** @type {HTMLInputElement} */ (element("attack"));
 const release = /** @type {HTMLInputElement} */ (element("release"));
@@ -47,13 +51,23 @@ async function start() {
   go.run(instance).then(() => stop("The Sound Maker core stopped. Reload the page."), error => stop(error.message));
   const core = globalThis.gojeSoundMaker;
   if (!core) throw new Error("The Sound Maker core did not start.");
-  const { minHz, maxHz, minDurationMS, maxDurationMS } = core.limits;
+  const { minHz, maxHz, minDurationMS, maxDurationMS, minCutoffHz, maxCutoffHz, minResonance, maxResonance } = core.limits;
+  for (const input of [cutoffStart, cutoffEnd]) [input.min, input.max] = [String(minCutoffHz), String(maxCutoffHz)];
+  [resonance.min, resonance.max] = [String(minResonance), String(maxResonance)];
   for (const input of [startHz, endHz]) [input.min, input.max] = [String(minHz), String(maxHz)];
   for (const input of [duration, attack, release]) input.max = String(maxDurationMS);
   duration.min = String(minDurationMS);
   attack.min = release.min = "0";
   /** @type {AudioContext | null} */
   let audio = null;
+
+  /** Disable the fields the draft's waveform and filter do not use; they keep their values. */
+  function syncFields() {
+    startHz.disabled = endHz.disabled = waveform.value === "noise";
+    cutoffStart.disabled = cutoffEnd.disabled = resonance.disabled = filter.value === "";
+  }
+  waveform.addEventListener("change", syncFields);
+  filter.addEventListener("change", syncFields);
 
   /** Copy the accepted settings into the draft fields, summary, and waveform view. */
   function show() {
@@ -64,7 +78,14 @@ async function start() {
     duration.value = String(s.durationMS);
     attack.value = String(s.attackMS);
     release.value = String(s.releaseMS);
-    summary.textContent = `${s.waveform}, ${s.startHz} to ${s.endHz} Hz, ${s.durationMS} ms, attack ${s.attackMS} ms, release ${s.releaseMS} ms`;
+    filter.value = s.filter;
+    cutoffStart.value = String(s.cutoffStartHz);
+    cutoffEnd.value = String(s.cutoffEndHz);
+    resonance.value = String(s.resonance);
+    syncFields();
+    const pitch = s.waveform === "noise" ? "" : `, ${s.startHz} to ${s.endHz} Hz`;
+    const cutoff = s.filter && `, ${s.filter} ${s.cutoffStartHz} to ${s.cutoffEndHz} Hz, resonance ${s.resonance}`;
+    summary.textContent = `${s.waveform}${pitch}, ${s.durationMS} ms, attack ${s.attackMS} ms, release ${s.releaseMS} ms${cutoff}`;
     draw(samples(core.pcm()));
   }
 
@@ -72,13 +93,16 @@ async function start() {
     event.preventDefault();
     // Empty or fractional drafts reach Go as NaN or fractions so it reports one consistent diagnostic.
     const error = core.apply(waveform.value, startHz.valueAsNumber, endHz.valueAsNumber,
-      duration.valueAsNumber, attack.valueAsNumber, release.valueAsNumber);
+      duration.valueAsNumber, attack.valueAsNumber, release.valueAsNumber,
+      filter.value, cutoffStart.valueAsNumber, cutoffEnd.valueAsNumber, resonance.valueAsNumber);
     if (error) {
       message(`Not applied: ${error}`, true);
       return;
     }
     show();
-    message(`Applied: ${core.pcm().length / 2} samples, ${core.settings().durationMS} ms.`);
+    const { durationMS, filter: applied, resonance: q } = core.settings();
+    const clip = applied && q > 30 ? " A resonance above 30 may clip." : "";
+    message(`Applied: ${core.pcm().length / 2} samples, ${durationMS} ms.${clip}`);
   });
 
   play.addEventListener("click", () => {

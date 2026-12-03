@@ -323,13 +323,18 @@ func clipsJSON(tb testing.TB, sheet []byte, clips []authoredClip) []byte {
 
 // soundSettings are the Sound Maker settings of each cue.
 var soundSettings = [cueCount]soundmaker.Settings{
+	// The swing is a swish: noise through a band-pass whose cutoff rises.
 	cueSwing: {
-		Waveform:   soundmaker.Triangle,
-		StartHz:    700,
-		EndHz:      250,
-		DurationMS: 110,
-		AttackMS:   2,
-		ReleaseMS:  60,
+		Waveform:      soundmaker.Noise,
+		StartHz:       440,
+		EndHz:         440,
+		DurationMS:    110,
+		AttackMS:      2,
+		ReleaseMS:     60,
+		Filter:        soundmaker.Bandpass,
+		CutoffStartHz: 600,
+		CutoffEndHz:   3000,
+		Resonance:     30,
 	},
 	cueDash: {
 		Waveform:   soundmaker.Sine,
@@ -339,13 +344,18 @@ var soundSettings = [cueCount]soundmaker.Settings{
 		AttackMS:   2,
 		ReleaseMS:  50,
 	},
+	// The hit is a thud: noise through a low-pass whose cutoff falls.
 	cueHit: {
-		Waveform:   soundmaker.Square,
-		StartHz:    220,
-		EndHz:      90,
-		DurationMS: 100,
-		AttackMS:   1,
-		ReleaseMS:  60,
+		Waveform:      soundmaker.Noise,
+		StartHz:       440,
+		EndHz:         440,
+		DurationMS:    100,
+		AttackMS:      1,
+		ReleaseMS:     60,
+		Filter:        soundmaker.Lowpass,
+		CutoffStartHz: 2500,
+		CutoffEndHz:   200,
+		Resonance:     10,
 	},
 	cueDefeated: {
 		Waveform:   soundmaker.Triangle,

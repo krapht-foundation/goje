@@ -320,3 +320,54 @@ func TestRuntimeSteadyStateAllocations(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+type duckLog struct{ soundLog }
+
+func (d *duckLog) SetDucking(amount float32, attackMS, releaseMS int) {
+	d.soundLog = append(d.soundLog, fmt.Sprintf("duck %v %d %d", amount, attackMS, releaseMS))
+}
+
+func (d *duckLog) PlayDucking(cue int, gain, pan float32) {
+	d.soundLog = append(d.soundLog, fmt.Sprintf("play ducking %d %v %v", cue, gain, pan))
+}
+
+func TestTickDuckingReachesDuckOutputOnlyAndNestedRuntime(t *testing.T) {
+	inner, err := engine.Start(func() engine.Scene {
+		return &testScene{update: func(tick engine.Tick) (engine.Transition, error) {
+			tick.PlaySoundDucking(3, 0.5, 1)
+			return engine.Transition{}, nil
+		}}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	outer, err := engine.Start(func() engine.Scene {
+		return &testScene{update: func(tick engine.Tick) (engine.Transition, error) {
+			tick.SetDucking(0.25, 50, 400)
+			inner.SetSoundOutput(tick.Sound())
+			return engine.Transition{}, inner.Step(engine.Input{})
+		}}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plain soundLog
+	outer.SetSoundOutput(&plain)
+	if err := outer.Step(engine.Input{}); err != nil || len(plain) != 0 {
+		t.Fatalf("an output without ducking got %q, %v", plain, err)
+	}
+	var log duckLog
+	outer.SetSoundOutput(&log)
+	if err := outer.Step(engine.Input{}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{
+		"duck 0.25 50 400",
+		"play ducking 3 0.5 1",
+	}; !slices.Equal(
+		log.soundLog,
+		want,
+	) {
+		t.Fatalf("ducking requests %q, want %q", log.soundLog, want)
+	}
+}

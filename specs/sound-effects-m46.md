@@ -18,7 +18,7 @@ This is the behavior the [Sound Maker](../docs/playground.md#make-a-sound-effect
 | Field | Value |
 | --- | --- |
 | `Filter` | `""` for none, or `lowpass`, `highpass`, or `bandpass`. The zero value is no filter. |
-| `CutoffStartHz`, `CutoffEndHz` | 20 to 12,000 Hz. The cutoff glides linearly in Hz from the start to the end over the clip, as the pitch does. They are validated only when `Filter` is set. |
+| `CutoffStartHz`, `CutoffEndHz` | 20 to 12,000 Hz. The cutoff glides linearly in Hz from the start to the end over the clip, as the pitch does. They are validated only when `Filter` is set. `Default()` sets them to 1,000 so that the page has values to show. |
 | `Resonance` | 5 to 100, the filter's Q in tenths, so 5 is 0.5 and 100 is 10. It is validated only when `Filter` is set. A Q of about 0.7, a resonance of 7, has no peak. |
 
 - The filter is a state-variable filter in the topology-preserving form of Zavalishin. For each sample, with the cutoff `fc` in Hz at that sample and `k = 1/Q`: `g = tan(π · fc / 48000)`, `a1 = 1 / (1 + g (g + k))`, `a2 = g a1`, `a3 = g a2`; then `v3 = x − ic2`, `v1 = a1 ic1 + a2 v3`, `v2 = ic2 + a2 ic1 + a3 v3`, `ic1 = 2 v1 − ic1`, `ic2 = 2 v2 − ic2`. The output is `v2` for a low-pass, `x − k v1 − v2` for a high-pass, and `k v1` for a band-pass, whose gain at the cutoff is 1. Both state variables start at 0.

@@ -22,11 +22,20 @@ type Mixer struct {
 	voices  [MaxVoices]voice
 	playing int
 	music   music
+	duck    duck
 }
 
 type voice struct {
 	pcm         []byte // the samples not yet mixed
 	left, right float32
+	ducks       bool // see StartDucking
+}
+
+// duck is the ducking gain d = 1 - depth, kept as a depth so that its zero
+// value is no ducking. span is 1 - amount, the depth of a full dip, and up and
+// down are the depth steps per frame while attacking and releasing.
+type duck struct {
+	depth, span, up, down float32
 }
 
 // music is the looping voice. Its gain moves linearly to target over ramp
@@ -47,7 +56,28 @@ type music struct {
 // from -1 (left) to 1 (right). Other values are clamped and NaN is treated as
 // 0. When every voice is playing, the oldest one stops to make room. A zero
 // Clip is ignored.
-func (m *Mixer) Start(clip Clip, gain, pan float32) {
+func (m *Mixer) Start(clip Clip, gain, pan float32) { m.start(clip, gain, pan, false) }
+
+// StartDucking is Start for a voice that ducks the music while it plays; see
+// SetDucking.
+func (m *Mixer) StartDucking(clip Clip, gain, pan float32) { m.start(clip, gain, pan, true) }
+
+// SetDucking sets the ducking rule: the music is multiplied by amount, from 0
+// to 1 with NaN as 1, while a voice from StartDucking plays. The ducking gain
+// takes attackMS to fall to amount and releaseMS to return to 1, each clamped
+// to [0, MaxFadeMS]. The rule starts at an amount of 1, which does nothing; see
+// specs/audio-ducking-m46.md.
+func (m *Mixer) SetDucking(amount float32, attackMS, releaseMS int) {
+	if math.IsNaN(float64(amount)) {
+		amount = 1
+	}
+	span := 1 - clampUnit(amount, 0)
+	m.duck.span = span
+	m.duck.up = span / max(1, float32(fadeFrames(attackMS)))
+	m.duck.down = span / max(1, float32(fadeFrames(releaseMS)))
+}
+
+func (m *Mixer) start(clip Clip, gain, pan float32, ducks bool) {
 	if len(clip.pcm) == 0 {
 		return
 	}
@@ -63,6 +93,7 @@ func (m *Mixer) Start(clip Clip, gain, pan float32) {
 		pcm:   clip.pcm,
 		left:  float32(g * math.Cos(angle)),
 		right: float32(g * math.Sin(angle)),
+		ducks: ducks,
 	}
 	m.playing++
 }
@@ -74,9 +105,12 @@ func (m *Mixer) Start(clip Clip, gain, pan float32) {
 func (m *Mixer) Render(dst []float32) {
 	clear(dst)
 	frames := len(dst) / 2
-	kept := 0
+	kept, ducked := 0, 0
 	for _, v := range m.voices[:m.playing] {
 		n := min(frames, len(v.pcm)/2)
+		if v.ducks {
+			ducked = max(ducked, n)
+		}
 		for i := range n {
 			//nolint:gosec // G115: Reinterpret the signed PCM bit pattern.
 			s := float32(int16(binary.LittleEndian.Uint16(v.pcm[2*i:]))) / 32768
@@ -90,7 +124,7 @@ func (m *Mixer) Render(dst []float32) {
 	}
 	clear(m.voices[kept:m.playing]) // Drop clip references of ended voices.
 	m.playing = kept
-	m.music.render(dst[:2*frames])
+	m.music.render(dst[:2*frames], &m.duck, ducked)
 	for i, s := range dst {
 		dst[i] = max(-1, min(1, s))
 	}
@@ -153,11 +187,16 @@ func (m *Mixer) SetMusicGain(gain float32, fadeMS int) {
 }
 
 // render adds the looping track, the same on both channels, and advances its
-// gain one frame at a time.
-func (mu *music) render(dst []float32) {
-	for i := 0; i+1 < len(dst) && mu.pcm != nil; i += 2 {
+// gain one frame at a time. The first ducked frames are ducked; the ducking
+// gain steps every frame, whether or not a track plays.
+func (mu *music) render(dst []float32, dk *duck, ducked int) {
+	for i := 0; i+1 < len(dst); i += 2 {
+		d := dk.step(i/2 < ducked)
+		if mu.pcm == nil {
+			continue
+		}
 		//nolint:gosec // G115: Reinterpret the signed PCM bit pattern.
-		s := float32(int16(binary.LittleEndian.Uint16(mu.pcm[mu.pos:]))) / 32768 * mu.gain
+		s := float32(int16(binary.LittleEndian.Uint16(mu.pcm[mu.pos:]))) / 32768 * mu.gain * d
 		dst[i] += s
 		dst[i+1] += s
 		if mu.pos += 2; mu.pos == len(mu.pcm) {
@@ -171,6 +210,23 @@ func (mu *music) render(dst []float32) {
 			}
 		}
 	}
+}
+
+// step moves the ducking gain one frame toward its target and returns it.
+func (dk *duck) step(ducked bool) float32 {
+	if dk.depth == 0 && (!ducked || dk.span == 0) {
+		return 1
+	}
+	target := float32(0)
+	if ducked {
+		target = dk.span
+	}
+	if dk.depth < target {
+		dk.depth = min(dk.depth+dk.up, target)
+	} else {
+		dk.depth = max(dk.depth-dk.down, target)
+	}
+	return 1 - dk.depth
 }
 
 func (mu *music) rampTo(target float32, frames int) {

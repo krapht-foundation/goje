@@ -66,6 +66,17 @@ tick.StopMusic(1000)                  // match over
 
 Music is not cleared with sounds. It keeps playing across scene changes, restarts, and focus loss, and stops only when asked or when the game ends. Requests made before the browser's first click are kept and take effect then. Music requests share the 64-request queue with sounds, so request music when it should change, not on every update. The music track plays centered at its gain, on top of the sounds, so leave room for both: keep the music gain well below 1.
 
+## Duck the music under a cue
+
+To keep a spoken line or an important cue audible over the music, set a ducking rule and play that cue with `tick.PlaySoundDucking(cue, gain, pan)`. `tick.SetDucking(amount, attackMS, releaseMS)` sets the gain, from 0 to 1, that the music is multiplied by while such a cue plays; 1, the default, does nothing, and NaN is treated as 1. The music falls to that gain over `attackMS` when the cue starts and returns to full over `releaseMS` after the last such cue ends, each up to 10 seconds. `PlaySoundDucking` is otherwise `PlaySoundAt`: the same limits, clamping, and drop rules apply, and cues played with `PlaySound` or `PlaySoundAt` never duck.
+
+```go
+tick.SetDucking(0.3, 50, 400) // once, when the match starts
+tick.PlaySoundDucking(cueAnnouncer, 1, 0)
+```
+
+Ducking multiplies the music's gain and leaves its fades and `SetMusicGain` untouched. The rule is kept across scene changes and clears, as music requests are, and it does nothing on a host whose output lacks music. When a game plays more than 16 sounds at once, the Go mixer on desktop ends the dip of a ducking cue that the ring stops early, while the browser keeps the dip until that cue would have ended. The [ducking specification](../specs/audio-ducking-m46.md) gives the exact rules.
+
 ## Lifecycle
 
 - Browsers start audio only after a trusted click, tap, or key press. Sound requests made before that are dropped and are not played later; music requests wait.
@@ -86,6 +97,6 @@ The nested runtime shares the queue. When its scene exits, for example when the 
 ## Check your change
 
 - `go test ./audio ./internal/sound ./engine` runs the mixer, music, score, queue, and runtime tests. Add `GOOS=js GOARCH=wasm` and `-exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec"` to run them as WebAssembly under Node. `go test -fuzz FuzzDecodeScore ./audio` fuzzes the score decoder.
-- `node scripts/smoke-mixer.mjs` compares the Go mixer with the browser's Web Audio graphs for a fixed script of overlapping voices and one of music requests in Chromium. Run it with `PLAYWRIGHT_BROWSERS_PATH` set to the repository's Playwright cache.
+- `node scripts/smoke-mixer.mjs` compares the Go mixer with the browser's Web Audio graphs for a fixed script of overlapping voices, one of music requests, and one of a music track ducked by marked cues in Chromium. Run it with `PLAYWRIGHT_BROWSERS_PATH` set to the repository's Playwright cache.
 - `make smoke-beacon-audio` checks the mixed output of the desktop device callback and the browser's playback in Beacon.
 - `go test -run '^$' -bench MixerRender ./audio` reports the time to mix 16 voices into one 512-frame buffer, which lasts 10.7 ms.

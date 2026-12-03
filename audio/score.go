@@ -20,13 +20,16 @@ const (
 	Sine     Waveform = "sine"
 	Triangle Waveform = "triangle"
 	Square   Waveform = "square"
+	// Noise is an effect-only shape. It has no phase, so Oscillate cannot
+	// render it; the Sound Maker generates it, and Score.Validate rejects it.
+	Noise Waveform = "noise"
 )
 
 // Valid reports whether w is one of the supported shapes.
-func (w Waveform) Valid() bool { return w == Sine || w == Triangle || w == Square }
+func (w Waveform) Valid() bool { return w == Sine || w == Triangle || w == Square || w == Noise }
 
 // Oscillate returns one sample in [-1, 1] for a phase in [0, 1), in cycles.
-// An unsupported shape plays as a sine.
+// An unsupported shape, and Noise, which is stateful, play as a sine.
 func (w Waveform) Oscillate(phase float64) float64 {
 	switch w {
 	case Triangle:
@@ -111,7 +114,7 @@ func (s Score) Validate() error {
 		return fmt.Errorf("score needs 1-%d channels", MaxScoreChannels)
 	}
 	for c, ch := range s.Channels {
-		if !ch.Waveform.Valid() {
+		if !ch.Waveform.Valid() || ch.Waveform == Noise {
 			return fmt.Errorf("channel %d: waveform %q is not sine, triangle, or square", c, ch.Waveform)
 		}
 		end := 0

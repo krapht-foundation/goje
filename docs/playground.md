@@ -83,14 +83,15 @@ On desktop, Goje uses the available native audio device. In the browser, a trust
 
 Run `make serve-sound-maker` with Go and Node installed, then open `http://127.0.0.1:8085/`. Set `SOUND_MAKER_PORT` to use a different port. The editor runs on loopback and never uploads your files.
 
-1. Choose a waveform (sine, triangle, or square), a start and end pitch from 20 to 10,000 Hz, a duration from 10 to 3,000 ms, and an attack and release in milliseconds. The pitch glides in a straight line from start to end, and the attack and release must fit within the duration.
+1. Choose a waveform (sine, triangle, square, or noise), a start and end pitch from 20 to 10,000 Hz, a duration from 10 to 3,000 ms, and an attack and release in milliseconds. The pitch glides in a straight line from start to end, and the attack and release must fit within the duration. Noise is the same sequence of random samples every time and ignores the pitch, so the page disables the pitch fields and keeps their values. Scores in the Music panel do not accept noise.
+   Optionally choose a filter: low-pass, high-pass, or band-pass. The cutoff, from 20 to 12,000 Hz, glides in a straight line from its start to its end, like the pitch. The resonance, from 5 to 100, is the filter's Q in tenths, so 7 is about the flat response and 100 is a Q of 10. The status warns when a resonance above 30 may clip; clipped samples stay at full scale and never wrap. With no filter the cutoff and resonance fields are disabled, and the sound is exactly what the editor made before filters existed. A band-pass sweep over noise makes a swish, and a falling low-pass sweep over noise makes a thud; see Hero's swing and hit cues.
 2. Press **Apply** or **Enter**. The controls are a draft until you apply them. If a value is out of range, the status explains why, your draft stays in the fields so you can correct it, and the current sound is not changed.
 3. Choose **Play** to preview the sound. The preview plays the same samples that the download contains. If the browser has no Web Audio, the preview reports that it is unavailable and everything else still works.
 4. Choose **Download WAV**. The file is mono, 48 kHz, signed 16-bit PCM, so Beacon and your own games can load it with [`audio.DecodeWAV`](../audio/wav.go). The same settings always produce the same bytes. The editor cannot reopen a WAV to recover its settings, so note the settings you want to keep.
 
 The **Music** panel edits a JSON score instead of a one-off cue. Apply a score to validate it, choose **Play loop** to hear the rendered music, and download the JSON to embed in your game. See [Play music](audio.md#play-music).
 
-Run `make setup-web` once, then `make smoke-sound-maker` to exercise the keyboard controls, preview, and downloads in Chromium. The smoke decodes the WAV and compares it with the preview samples, and checks that rejected settings leave the sound unchanged.
+Run `make setup-web` once, then `make smoke-sound-maker` to exercise the keyboard controls, preview, and downloads in Chromium. The smoke decodes the WAV and compares it with the preview samples, and checks that rejected settings leave the sound unchanged. It also makes noise and band-pass effects, and checks that the disabled fields follow the waveform and filter and that the filter removes the energy outside its band.
 
 ### Play a Sound Maker download in Beacon
 

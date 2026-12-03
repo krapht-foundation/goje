@@ -22,22 +22,28 @@ const (
 type Kind uint8
 
 // The request kinds. A sound request starts a voice; the others drive the
-// single music voice with the audio.Mixer method of the same name.
+// single music voice with the audio.Mixer method of the same name, and
+// KindDucking sets the ducking rule of the music voice.
 const (
 	KindSound Kind = iota
 	KindPlayMusic
 	KindStopMusic
 	KindMusicGain
+	KindDucking
 )
 
 // Request is one accepted request. Cue is the sound cue or, for
 // KindPlayMusic, the music track. Gain is in [0, 1], Pan in [-1, 1], and
-// FadeMS in [0, audio.MaxFadeMS].
+// FadeMS in [0, audio.MaxFadeMS]. A KindDucking request carries the amount in
+// Gain, the attack in FadeMS, and the release in ReleaseMS. Duck marks a
+// sound request that ducks the music.
 type Request struct {
 	Kind       Kind
 	Cue        int
 	Gain, Pan  float32
 	FadeMS     int
+	ReleaseMS  int
+	Duck       bool
 	generation uint64
 }
 
@@ -120,6 +126,17 @@ func (q *Queue) Play(cue int, gain, pan float32) {
 	q.push(Request{Cue: cue, Gain: clamp(gain, 0), Pan: clamp(pan, -1), generation: q.Generation()})
 }
 
+// PlayDucking is Play for a cue that ducks the music while it plays.
+func (q *Queue) PlayDucking(cue int, gain, pan float32) {
+	if cue < 0 || cue >= len(q.clips) || !q.ready.Load() {
+		return
+	}
+	q.push(Request{
+		Cue: cue, Gain: clamp(gain, 0), Pan: clamp(pan, -1), Duck: true,
+		generation: q.Generation(),
+	})
+}
+
 // PlayMusic asks for track to loop at gain, replacing the current track with
 // a fade of fadeMS. Music requests are kept while the device is not ready and
 // across clears, so the music reflects the last request once it plays. An
@@ -143,6 +160,23 @@ func (q *Queue) SetMusicGain(gain float32, fadeMS int) {
 	if len(q.music) > 0 {
 		q.push(Request{Kind: KindMusicGain, Gain: clamp(gain, 0), FadeMS: fade(fadeMS)})
 	}
+}
+
+// SetDucking asks for the music to be multiplied by amount, from 0 to 1 with
+// NaN as 1, while a cue from PlayDucking plays, falling over attackMS and
+// returning over releaseMS. Like music requests, the rule is kept while the
+// device is not ready and across clears.
+func (q *Queue) SetDucking(amount float32, attackMS, releaseMS int) {
+	if len(q.music) == 0 {
+		return
+	}
+	if math.IsNaN(float64(amount)) {
+		amount = 1
+	}
+	q.push(Request{
+		Kind: KindDucking, Gain: clamp(amount, 0), FadeMS: fade(attackMS),
+		ReleaseMS: fade(releaseMS),
+	})
 }
 
 func (q *Queue) push(r Request) {

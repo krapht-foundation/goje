@@ -117,8 +117,14 @@ func (m *mix) fill(out []byte) []float32 {
 			m.mixer.StopMusic(r.FadeMS)
 		case sound.KindMusicGain:
 			m.mixer.SetMusicGain(r.Gain, r.FadeMS)
+		case sound.KindDucking:
+			m.mixer.SetDucking(r.Gain, r.FadeMS, r.ReleaseMS)
 		default:
-			m.mixer.Start(m.clips[r.Cue], r.Gain, r.Pan)
+			if r.Duck {
+				m.mixer.StartDucking(m.clips[r.Cue], r.Gain, r.Pan)
+			} else {
+				m.mixer.Start(m.clips[r.Cue], r.Gain, r.Pan)
+			}
 		}
 	}
 	n := len(out) / 4

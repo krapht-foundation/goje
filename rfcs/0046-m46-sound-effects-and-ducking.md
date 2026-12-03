@@ -1,6 +1,6 @@
 # RFC 0046: M46 — Sound and music tools
 
-**Status:** Proposed. The behavior is in [the sound effects specification](../specs/sound-effects-m46.md) and [the ducking specification](../specs/audio-ducking-m46.md).
+**Status:** Implemented. See [Results](#results). The behavior is in [the sound effects specification](../specs/sound-effects-m46.md) and [the ducking specification](../specs/audio-ducking-m46.md).
 
 ## Problem and goal
 
@@ -46,6 +46,19 @@ The goal is that a developer can make a whoosh, a hit, and a click in the Sound 
 - **Hosts.** `scripts/smoke-mixer.mjs` renders a ducking script in the Go mixer and in the Web Audio graph and requires the two to agree within 2% RMS, as for the other scripts. The native Beacon audio smoke checks that the device callback equals a reference mixer for a ducking request.
 - **Hero.** Hero's swing and hit cues come from noise settings in the Sound Maker's own package, a test fails when a file drifts, and the smoke that checks every cue is requested still passes on desktop and web.
 - Every M1 to M45 test and pinned hash is unchanged, and the mixer's budget in `docs/audio.md` still holds.
+
+## Results
+
+- `audio.Noise` and the filter are in `internal/soundmaker`, and the Sound Maker page has the noise choice, the filter controls, and the disabled fields. Effects with a triangle or a square and no filter keep the bytes of the earlier editor, which tests pin from hashes taken before the change. The sine is not pinned, because `math.Sin` may differ in the last bit between processors, and Hero's checked-in files cover it.
+- Hero's swing is noise through a band-pass sweeping from 600 to 3,000 Hz, and its hit is noise through a low-pass sweeping from 2,500 to 200 Hz, with the old durations. Only those two files changed, and G9 is closed.
+- The mixer has `SetDucking` and `StartDucking`, the queue has a ducking request and a flag on sound requests, and `engine` has `DuckOutput`, `Tick.SetDucking`, and `Tick.PlaySoundDucking`. Both hosts apply them. The browser host has a duck gain node between the music's gain node and the destination.
+- `make smoke-mixer` renders the ducking script in the browser's graph and agrees with the Go mixer within 0.16% RMS. A control render with no ducking is rejected, so the comparison detects a missing dip. The native Beacon audio smoke checks the device against a reference mixer for a ducking request.
+- A rule with an amount of 1 does not release a dip that is in progress. The specification says so.
+
+## Not checked
+
+- No unit test runs the browser host's ducking code, so the mixer smoke is its only check.
+- `make benchmark-mixer` was not rerun.
 
 ## Risks and open questions
 

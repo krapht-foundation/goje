@@ -158,3 +158,35 @@ func twoCues(tb testing.TB) *Queue {
 	}
 	return q
 }
+
+func TestQueueDuckingRequests(t *testing.T) {
+	t.Parallel()
+	q := twoCues(t)
+	nan := float32(math.NaN())
+	q.SetDucking(0.25, -5, 1<<30) // Before the device is ready.
+	q.SetDucking(nan, 10, 20)
+	q.SetDucking(3, 1<<30, -1)
+	q.PlayDucking(0, 1, 0) // Dropped: not ready.
+	q.Enable()
+	q.PlayDucking(1, 2, -3)
+	q.PlayDucking(2, 1, 0) // No such cue.
+	q.Clear()
+	q.PlayDucking(0, nan, nan)
+	want := []Request{
+		{Kind: KindDucking, Gain: 0.25, ReleaseMS: audio.MaxFadeMS},
+		{Kind: KindDucking, Gain: 1, FadeMS: 10, ReleaseMS: 20},
+		{Kind: KindDucking, Gain: 1, FadeMS: audio.MaxFadeMS},
+		{Kind: KindSound, Cue: 0, Duck: true},
+	}
+	for i, w := range want {
+		if r, ok := q.Next(); !ok || r != (Request{
+			Kind: w.Kind, Cue: w.Cue, Gain: w.Gain, FadeMS: w.FadeMS, ReleaseMS: w.ReleaseMS, Duck: w.Duck,
+			generation: r.generation,
+		}) {
+			t.Fatalf("request %d is %+v, %v; want %+v", i, r, ok, w)
+		}
+	}
+	if r, ok := q.Next(); ok {
+		t.Fatalf("queue kept %+v", r)
+	}
+}

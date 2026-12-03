@@ -189,11 +189,14 @@ func tapBeacon(s *scene, i int) engine.Input {
 // some prefix of the requests the game is expected to make. Beacon's centered
 // cue overlaps a quieter copy panned right, which the smoke requests in the
 // same tick, under the music that fades in on the first update, fades down
-// when the round is won, and fades back up on restart without restarting.
+// when the round is won, and fades back up on restart without restarting. The
+// same tick sets a ducking rule and plays a third, ducking copy of the cue, so
+// the device must also match the reference mixer's ducked music.
 func runAudio(config platform.Config, factory func() *scene) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	const overlapGain, overlapPan = 0.5, 1
+	const duckAmount, duckAttackMS, duckReleaseMS = 0.4, 20, 100
 	cue, music := config.Sounds[toggleCue], config.Music[musicTrack]
 	start := time.Now()
 	var (
@@ -263,7 +266,9 @@ func runAudio(config platform.Config, factory func() *scene) error {
 				// the first beacon; together they make one cue.
 				requested = time.Since(start)
 				expect(playMusic, playCue,
-					func(m *audio.Mixer) { m.Start(cue, overlapGain, overlapPan) })
+					func(m *audio.Mixer) { m.Start(cue, overlapGain, overlapPan) },
+					func(m *audio.Mixer) { m.SetDucking(duckAmount, duckAttackMS, duckReleaseMS) },
+					func(m *audio.Mixer) { m.StartDucking(cue, overlapGain, overlapPan) })
 				next()
 				input := tapBeacon(current, 0)
 				input.Pressed = engine.KeySpace
@@ -300,6 +305,8 @@ func runAudio(config platform.Config, factory func() *scene) error {
 			// and this one; the prefix match accepts that split.
 			if tick.Input.Pressed&engine.KeySpace != 0 {
 				tick.PlaySoundAt(toggleCue, overlapGain, overlapPan)
+				tick.SetDucking(duckAmount, duckAttackMS, duckReleaseMS)
+				tick.PlaySoundDucking(toggleCue, overlapGain, overlapPan)
 			}
 		}}
 	}); err != nil {
