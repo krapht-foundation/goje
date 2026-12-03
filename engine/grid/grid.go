@@ -19,6 +19,7 @@ type Router struct {
 	queue  []int
 	width  int
 	height int
+	search *search // Storage of AppendWeightedRoute, allocated by its first call.
 }
 
 // NewRouter allocates search storage for a board of 1–128 cells on each side.

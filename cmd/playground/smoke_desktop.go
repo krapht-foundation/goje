@@ -75,6 +75,11 @@ func smokeCases() []smokeCase {
 			"terrace ramp, stair, one-way ledge and drop, and lift, with the scout drawn at its height",
 		},
 		{
+			"--crowd",
+			runCrowdSmoke,
+			"crowd crossing through the door, the closed door, and reset, drawn from the simulation",
+		},
+		{
 			"--skirmish",
 			runSkirmishSmoke,
 			"skirmish selection, order, alarm, bolts, damage, defeat, and reset",

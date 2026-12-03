@@ -296,6 +296,114 @@ async function smokeYard(browser, url) {
 }
 
 /**
+ * Drive the crowd with real keyboard input while page time is paused, so each chunk of page time
+ * advances a known number of 60 Hz ticks. The scene is read from its pixels. The door starts
+ * open and is closed before anyone arrives, which must stop the crowd. After it reopens
+ * both crowds cross, each agent turning a lighter color on the far side. Closing the door
+ * and a reset follow. A scene that ignored steering or the door would not finish or would let
+ * the crowd through. Logical coordinates are 320 × 200 at four device pixels each; the board is
+ * 40 × 24 tiles of six pixels from (40, 28), with its wall in column 20 and its door in rows 11 and 12.
+ * @param {import("playwright").Browser} browser - Running Chromium instance.
+ * @param {string} url - Loopback crowd URL.
+ * @returns {Promise<void>} Resolves after the closed door, the crossing, the door again, and reset.
+ */
+async function smokeCrowd(browser, url) {
+  const page = await browser.newPage({ viewport: { width: 640, height: 400 }, deviceScaleFactor: 2 });
+  try {
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.clock.install();
+    await page.goto(url, { timeout: 15_000 });
+    const canvas = page.locator("#goje");
+    const east = [90, 160, 240], west = [235, 120, 75], eastDone = [175, 225, 255], westDone = [255, 220, 150];
+    const wall = [120, 132, 150], door = [60, 150, 90];
+    const scale = 4, wallLeft = 160, wallRight = 166;
+    /** @returns {Promise<PNG>} The presented frame. */
+    const shoot = async () => PNG.sync.read(await canvas.screenshot({ timeout: 3_000 }));
+    /**
+     * @param {PNG} frame - Decoded screenshot.
+     * @param {number[]} color - Expected RGB.
+     * @param {number} x0 - First logical column.
+     * @param {number} x1 - Logical column after the last.
+     * @returns {number} How many logical pixels in the board's columns have the color.
+     */
+    const count = (frame, color, x0 = 40, x1 = 280) => {
+      let n = 0;
+      for (let y = 28; y < 172; y++) for (let x = x0; x < x1; x++) {
+        if (pixelIs(frame, x * scale + scale / 2, y * scale + scale / 2, color)) n++;
+      }
+      return n;
+    };
+    /**
+     * @param {PNG} frame - Decoded screenshot.
+     * @param {number} y - Logical row of a door tile center.
+     * @param {number[]} color - Expected RGB.
+     * @returns {boolean} Whether the door tile center has the color.
+     */
+    const doorIs = (frame, y, color) => pixelIs(frame, 163 * scale + scale / 2, y * scale + scale / 2, color);
+    /** @param {PNG} frame - Decoded screenshot. @returns {boolean} Whether the scene shows its spawn. */
+    const atSpawn = frame => doorIs(frame, 31, wall) && doorIs(frame, 97, door) && doorIs(frame, 103, door) &&
+      count(frame, east, 40, wallLeft) > 100 && count(frame, west, wallRight) > 100 &&
+      count(frame, eastDone) === 0 && count(frame, westDone) === 0;
+    /**
+     * Advance page time and screenshot.
+     * @param {number} ms - Page milliseconds, about 17 to a tick.
+     * @returns {Promise<PNG>} The frame afterwards.
+     */
+    const advance = async ms => {
+      await page.clock.runFor(ms);
+      return shoot();
+    };
+    /**
+     * Advance until a frame satisfies a condition.
+     * @param {string} description - Expected state for the failure message.
+     * @param {(frame: PNG) => boolean} matches - Frame predicate.
+     * @param {number} [limit=120] - Maximum chunks of half a second, about 30 ticks each.
+     * @returns {Promise<PNG>} The matching frame.
+     */
+    const until = async (description, matches, limit = 120) => {
+      for (let i = 0; i < limit; i++) {
+        const frame = await advance(500);
+        if (matches(frame)) return frame;
+      }
+      return assert.fail(`The crowd never showed ${description}`);
+    };
+
+    // Unpaused frames settle the first draw; then freeze time so steps are explicit.
+    const deadline = Date.now() + 8_000;
+    while (!atSpawn(await shoot())) assert.ok(Date.now() < deadline, "The crowd never showed its spawn");
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
+    await canvas.focus();
+    await until("the spawn after the paused clock started", atSpawn, 4);
+
+    // A door closed before anyone arrives stops both crowds for far longer than they need to cross.
+    await page.keyboard.press("Space");
+    await until("the closed door", frame => doorIs(frame, 97, wall) && doorIs(frame, 103, wall), 4);
+    const held = await advance(20_000);
+    assert.ok(count(held, eastDone) === 0 && count(held, westDone) === 0, "The crowd crossed a closed door");
+    assert.ok(count(held, east, 40, wallLeft) > 100 && count(held, west, wallRight) > 100, "The crowd left its side");
+
+    // Open again, both crowds cross, and every agent shows that it has crossed.
+    await page.keyboard.press("Space");
+    await until("the open door", frame => doorIs(frame, 31, wall) && !doorIs(frame, 97, wall) && !doorIs(frame, 103, wall), 4);
+    const crossed = await until("both crowds across", frame =>
+      count(frame, east) === 0 && count(frame, west) === 0 &&
+      count(frame, eastDone, wallRight) > 100 && count(frame, westDone, 40, wallLeft) > 100);
+    assert.ok(count(crossed, eastDone, 40, wallLeft) === 0 && count(crossed, westDone, wallRight) === 0,
+      "A crossed agent was drawn on its starting side");
+
+    // With the doorway clear, the door closes.
+    await page.keyboard.press("Space");
+    await until("the closed door after the crossing", frame => doorIs(frame, 97, wall) && doorIs(frame, 103, wall), 10);
+    await page.keyboard.press("r");
+    await until("the spawn after reset", atSpawn, 10);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+}
+
+/**
  * Walk the terrace with real keyboard input while page time is paused, so each step advances
  * about one 60 Hz tick: up the ramp and the stair, jump up through the one-way ledge and drop
  * back through it, and jump onto the lift and ride it up. The scout is read from its pixels:
@@ -1154,11 +1262,11 @@ async function smokeAuthored(browser, url, shortcut, sprite = false) {
   }
 }
 
-const mode = ["--sprite", "--yard", "--terrace", "--outpost"].find(flag => flag === process.argv[2]);
+const mode = ["--sprite", "--yard", "--terrace", "--crowd", "--outpost"].find(flag => flag === process.argv[2]);
 const sprite = mode === "--sprite";
 const editedDirectory = process.argv[mode ? 3 : 2];
 if (process.argv.length > (mode ? 4 : 3) || (mode && editedDirectory === undefined)) {
-  throw new Error("Usage: node scripts/smoke-web.mjs [EDITED_WEB_DIR | --sprite SPRITE_WEB_DIR | --yard YARD_WEB_DIR | --terrace TERRACE_WEB_DIR | --outpost OUTPOST_WEB_DIR]");
+  throw new Error("Usage: node scripts/smoke-web.mjs [EDITED_WEB_DIR | --sprite SPRITE_WEB_DIR | --yard YARD_WEB_DIR | --terrace TERRACE_WEB_DIR | --crowd CROWD_WEB_DIR | --outpost OUTPOST_WEB_DIR]");
 }
 const server = await servePlayground(0, editedDirectory);
 try {
@@ -1176,6 +1284,9 @@ try {
       await smokeTerrace(browser, `http://127.0.0.1:${server.address().port}/?fixture=terrace`);
       console.log("Browser smoke passed: terrace ramp, stair, one-way ledge and drop, and lift, with the scout " +
         "drawn at its height");
+    } else if (mode === "--crowd") {
+      await smokeCrowd(browser, `http://127.0.0.1:${server.address().port}/?fixture=crowd`);
+      console.log("Browser smoke passed: crowd held by the closed door, crossing through it, and reset");
     } else if (sprite) {
       await smokeAuthored(browser, `http://127.0.0.1:${server.address().port}/`, false, true);
       console.log("Browser smoke passed: authored scout hop airborne with cyan paint at motion ticks 13 and 16, " +
@@ -1239,6 +1350,8 @@ try {
         await smokeTerrace(browser, `http://127.0.0.1:${server.address().port}/?fixture=terrace`);
         console.log("Browser smoke passed: terrace ramp, stair, one-way ledge and drop, and lift, with the scout " +
           "drawn at its height");
+        await smokeCrowd(browser, `http://127.0.0.1:${server.address().port}/?fixture=crowd`);
+        console.log("Browser smoke passed: crowd held by the closed door, crossing through it, and reset");
         await smokeSkirmish(browser, `http://127.0.0.1:${server.address().port}/?fixture=skirmish`);
         console.log("Browser smoke passed: skirmish selection, order, alarm, bolts, damage, defeat, and reset");
         await smokeOutpost(browser, `http://127.0.0.1:${server.address().port}/?fixture=outpost`);

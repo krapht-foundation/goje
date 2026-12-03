@@ -106,7 +106,7 @@ run-desktop: build-desktop ## Open the native playground window
 smoke-desktop: ## Check all playground fixtures in native windows
 	mkdir -p "$(BUILD_DIR)"
 	$(GO) build -tags goje_smoke -o "$(BUILD_DIR)/playground-smoke" ./cmd/playground
-	for scenario in --pickup --courtyard --authored --yard --terrace --skirmish --outpost; do \
+	for scenario in --pickup --courtyard --authored --yard --terrace --crowd --skirmish --outpost; do \
 		$(PYTHON) -c 'import subprocess, sys; subprocess.run(sys.argv[1:], check=True, timeout=30)' "$(BUILD_DIR)/playground-smoke" $$scenario || exit 1; \
 	done
 
@@ -467,6 +467,17 @@ benchmark-dynamics: ## Measure dynamics with 2,048 bodies natively, in Node as W
 	cp "$(BUILD_DIR)/dynamicsbench.wasm" "$(BUILD_DIR)/dynamics-web/"
 	install -m 0644 "$$($(GO) env GOROOT)/lib/wasm/wasm_exec.js" "$(BUILD_DIR)/dynamics-web/"
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/benchmark-collide.mjs "$(BUILD_DIR)/dynamics-web" "$(BENCHMARK_REPEATS)" dynamicsbench
+
+.PHONY: benchmark-navigation
+benchmark-navigation: ## Measure a field build and a 1,024-agent crowd natively, in Node as WebAssembly, and in Chromium
+	$(GO) build -o "$(BUILD_DIR)/navbench" ./cmd/navbench
+	i=0; while [ $$i -lt "$(BENCHMARK_REPEATS)" ]; do "$(BUILD_DIR)/navbench"; i=$$((i + 1)); done
+	GOOS=js GOARCH=wasm $(GO) build -o "$(BUILD_DIR)/navbench.wasm" ./cmd/navbench
+	GOOS=js GOARCH=wasm $(GO) run -exec="$$($(GO) env GOROOT)/lib/wasm/go_js_wasm_exec" ./cmd/navbench
+	mkdir -p "$(BUILD_DIR)/navigation-web"
+	cp "$(BUILD_DIR)/navbench.wasm" "$(BUILD_DIR)/navigation-web/"
+	install -m 0644 "$$($(GO) env GOROOT)/lib/wasm/wasm_exec.js" "$(BUILD_DIR)/navigation-web/"
+	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/benchmark-collide.mjs "$(BUILD_DIR)/navigation-web" "$(BENCHMARK_REPEATS)" navbench
 
 .PHONY: benchmark-skirmish
 benchmark-skirmish: ## Measure a 128 against 128 battle natively, in Node as WebAssembly, and in Chromium

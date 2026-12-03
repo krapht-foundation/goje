@@ -1,7 +1,7 @@
 /**
  * @file Run a Goje benchmark program in Chromium and print its JSON reports, one or three per run.
  *
- * Usage: node scripts/benchmark-collide.mjs WEB_DIR [repetitions] [collidebench | skirmishbench | dynamicsbench]
+ * Usage: node scripts/benchmark-collide.mjs WEB_DIR [repetitions] [collidebench | skirmishbench | dynamicsbench | navbench]
  * The program's WebAssembly build must be in WEB_DIR as PROGRAM.wasm next to wasm_exec.js.
  */
 
@@ -32,8 +32,8 @@ const directory = process.argv[2];
 const repetitions = Number(process.argv[3] ?? 3);
 const program = process.argv[4] ?? "collidebench";
 if (!directory || !Number.isSafeInteger(repetitions) || repetitions < 1 || process.argv.length > 5 ||
-    !["collidebench", "skirmishbench", "dynamicsbench"].includes(program)) {
-  throw new Error("Usage: node scripts/benchmark-collide.mjs WEB_DIR [positive repetition count] [collidebench | skirmishbench | dynamicsbench]");
+    !["collidebench", "skirmishbench", "dynamicsbench", "navbench"].includes(program)) {
+  throw new Error("Usage: node scripts/benchmark-collide.mjs WEB_DIR [positive repetition count] [collidebench | skirmishbench | dynamicsbench | navbench]");
 }
 
 await writeFile(join(directory, "index.html"), pageFor(program));

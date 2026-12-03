@@ -46,6 +46,9 @@
       } else if (query.get("fixture") === "terrace") {
         go.env.GOJE_PLAYGROUND = "terrace";
         controls.textContent = "Arrows or WASD to walk · Space to jump · Down + Space to drop · R to reset";
+      } else if (query.get("fixture") === "crowd") {
+        go.env.GOJE_PLAYGROUND = "crowd";
+        controls.textContent = "Space to toggle the door · S to toggle steering · R to reset";
       } else if (query.get("fixture") === "skirmish") {
         go.env.GOJE_PLAYGROUND = "skirmish";
         controls.textContent = "Click to select · Right click to move · Arrows to pan · W/S to zoom · R to reset";

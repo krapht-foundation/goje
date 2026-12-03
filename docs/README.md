@@ -10,7 +10,7 @@ The [brand asset guide](brand/) covers the Goje logo and the Android, iOS, and w
 
 The [collision guide](collision.md) explains how to move bodies against walls, trigger zones, and each other with exact, repeatable arithmetic, and how to build a world from a level. The [playground guide](playground.md#the-skirmish) describes the skirmish, a reference game in which squads of units block each other and fight.
 
-The [dynamics guide](dynamics.md) explains how to give bodies velocity, mass, gravity, friction, bounce, and sleep, with a [performance report](dynamics-performance.md). The [text and HUD guide](text-and-ui.md) covers fonts, menus, and the Font Editor. The [replay guide](replays.md) covers local recordings and saved games.
+The [dynamics guide](dynamics.md) explains how to give bodies velocity, mass, gravity, friction, bounce, and sleep, with a [performance report](dynamics-performance.md). The [navigation guide](navigation.md) explains weighted routes, flow fields for crowds, and steering, with a [performance report](navigation-performance.md). The [text and HUD guide](text-and-ui.md) covers fonts, menus, and the Font Editor. The [replay guide](replays.md) covers local recordings and saved games.
 
 The [audio guide](audio.md) covers overlapping sounds, positional cues, and music. The [vision guide](vision.md) explains line of sight and fog. The [building guide](building.md) covers desktop packages, installable web bundles, and signed updates.
 

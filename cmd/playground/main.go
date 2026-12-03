@@ -52,6 +52,10 @@ func runPlayground() error {
 		config = playgroundConfig(nil)
 		factory = newTerraceScene
 		config.Title = "Goje Terrace · Arrows / WASD: walk · Space: jump · Down + Space: drop · R: reset"
+	case "crowd":
+		config = playgroundConfig(nil)
+		factory = newCrowdScene
+		config.Title = "Goje Crowd · Space: door · S: steering · R: reset"
 	case "skirmish":
 		loaded, err := loadAuthored(authoredFiles)
 		if err != nil {
