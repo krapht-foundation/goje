@@ -141,7 +141,7 @@ Outcome: authoring that matches what the runtime can now do, with fewer manual s
 
 | Milestone | Adds | Evidence |
 | --- | --- | --- |
-| M44 Pixel Art Maker and Tile Maker | Layers, palettes, onion skinning, and an animation timeline; autotiling in the Tile Maker. | Each feature has a browser smoke, and an authored sheet loads in a game with no hand edits. |
+| M44 Pixel Art Maker and Tile Maker ([RFC 0044](rfcs/0044-m44-pixel-art-and-tile-makers.md)) | Layers, palettes, onion skinning, and an animation timeline; autotiling in the Tile Maker. | Each feature has a browser smoke, and an authored sheet loads in a game with no hand edits. |
 | M45 Sprite Clip Editor and Level Builder | Hitbox and event editing for M31, elevation and height data for M36, layers, and reusable prefabs in levels. A new level format version with a spec and a migration. | A level and a clip authored only in the editors drive a game's collision and combat. |
 | M46 Sound and music tools | A noise waveform and simple filters in the Sound Maker, closing the gap that Hero's cues exposed, and buses or ducking in the mixer. | The swing and hit cues of Hero are redone with noise, and the mixer smoke covers the new behavior. |
 | M47 Asset pipeline | A versioned build step that packs images with `platform.Pack`, validates every file, and reloads a changed asset in a running game. | Editing a file in a running game shows the change without a restart, on both targets. |
