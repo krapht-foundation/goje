@@ -155,7 +155,7 @@ Outcome: online play that fits action games as well as strategy games.
 
 | Milestone | Adds | Evidence |
 | --- | --- | --- |
-| M49 Desync tools | Snapshot comparison that names the first differing field, replay bisecting, and a diagnostic report a player can send. | An injected divergence is located to a tick and a field, not only detected. |
+| M49 Desync tools ([RFC 0049](rfcs/0049-m49-desync-tools.md)) | Snapshot comparison that names the first differing field, replay bisecting, and a diagnostic report a player can send. | An injected divergence is located to a tick and a field, not only detected. |
 | M50 Rollback for action games | Snapshot and restore of a whole game and input prediction, for games where lockstep delay feels slow. Needs M39's state model and deterministic physics. | Two peers on a simulated slow link play Hero's rules without visible stalls and end in identical hashes. |
 | M51 Hosting and matchmaking | A relay that can be run by a studio, rooms, and a simple matchmaking option, with limits and abuse handling. | A load test and a security review of the relay. |
 
