@@ -13,6 +13,7 @@ This roadmap says where Goje is, what it still lacks, and the order in which the
 
 - **Simulation is deterministic.** Anything that decides what happens runs in exact fixed-point arithmetic at a fixed tick, so a replay, a saved game, and an online match agree on every target. Presentation may use floating point, and it never feeds back into the simulation.
 - **Desktop and web are equal targets.** Shared behavior is verified on both, and the shared engine has no desktop-only assumption.
+- **Gamepads are first-class input.** The engine already reports gamepads on both hosts. Every system that takes player input from M39 on, and the action map of M43 in particular, must be playable with a gamepad as well as a keyboard, a pointer, or touch, and a menu must be reachable by one. A gamepad path is checked with synthetic state in tests and on real hardware in M52.
 - **Games prove an API before the engine owns it.** M20 moved no code into the engine because no second game needed it. A system moves into the engine when a second game or an unavoidable platform detail justifies it.
 - **Tools run in the browser and write plain files.** The editors export formats the runtime already reads, and a test or smoke keeps each pair in step.
 - **Math comes before the systems that need it.** Physics, rotated drawing, steering, and animation all need vectors, angles, and transforms. Building them first avoids each system growing its own half.
@@ -130,7 +131,7 @@ Outcome: the structure that sits above movement and drawing, so that a game of a
 | M40 Navigation | Weighted and diagonal routes, flow fields for crowds, dynamic obstacles, and local steering and avoidance that stay deterministic. | A crowd crossing a doorway without deadlock, replay-identical natively and as WebAssembly. |
 | M41 AI structure | State machines or behavior trees, with perception built on the vision system, and a debugging view. | Enemies in two games use it, and an AI decision can be replayed from the log. |
 | M42 Combat toolkit | Damage, status effects, cooldowns, projectiles, and abilities, extracted from the skirmish and Hero when both need them. | Both games use it, with unchanged or deliberately changed hashes. |
-| M43 Game flow and input | A scene stack and transitions, pause, an action map with rebinding that separates devices from intent, saved settings, and a title and options flow. Gamepads checked against real hardware. | A game with a pause menu, rebinding that survives a restart, and a recorded real-gamepad session replayed in a test. |
+| M43 Game flow and input | A scene stack and transitions, pause, an action map with rebinding that separates devices from intent, saved settings, and a title and options flow. Gamepads are bound, rebound, and used to move through menus and the options flow like any other device, and are checked against real hardware. | A game with a pause menu, rebinding that survives a restart, and a recorded real-gamepad session replayed in a test. |
 
 Depends on: Phases 4 and 6 for steering and the combat queries. M39 should come before M41 to M43 so they share one state model.
 
