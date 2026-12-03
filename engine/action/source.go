@@ -1,0 +1,180 @@
+package action
+
+import (
+	"fmt"
+	"math/bits"
+
+	"github.com/krapht-foundation/goje/engine"
+)
+
+// SourceKind says which device a Source reads.
+type SourceKind uint8
+
+const (
+	// None is the zero value: a Source that reads nothing.
+	None SourceKind = iota
+	// KeySource reads one keyboard key.
+	KeySource
+	// PadButtonSource reads one button of the first connected gamepad.
+	PadButtonSource
+	// StickSource reads one direction of one analog stick of that gamepad.
+	StickSource
+)
+
+// Stick names an analog stick.
+type Stick uint8
+
+// The two analog sticks of the standard layout.
+const (
+	LeftStick Stick = iota
+	RightStick
+)
+
+// Direction names a direction on a stick. Y grows downward, as on the screen.
+type Direction uint8
+
+// The four directions of a stick.
+const (
+	Left Direction = iota
+	Right
+	Up
+	Down
+)
+
+// stickThreshold is how far a stick must be pushed, out of 127, to count as a
+// direction held.
+const stickThreshold = 64
+
+// Source is one physical input that can trigger a button action: a key, a
+// gamepad button, or a stick direction. Its zero value reads nothing. Sources
+// compare with ==.
+type Source struct {
+	kind  SourceKind
+	value uint8
+}
+
+// Key returns the source for a key. It reads nothing unless k is exactly one key.
+func Key(k engine.Keys) Source {
+	if bits.OnesCount32(uint32(k)) != 1 {
+		return Source{}
+	}
+	return Source{
+		kind:  KeySource,
+		value: uint8(bits.TrailingZeros32(uint32(k))),
+	} // #nosec G115 -- at most 31.
+}
+
+// PadButton returns the source for a gamepad button. It reads nothing unless b is exactly one
+// button.
+func PadButton(b engine.GamepadButtons) Source {
+	if bits.OnesCount16(uint16(b)) != 1 {
+		return Source{}
+	}
+	return Source{
+		kind:  PadButtonSource,
+		value: uint8(bits.TrailingZeros16(uint16(b))),
+	} // #nosec G115 -- at most 15.
+}
+
+// StickDir returns the source for a direction of a stick.
+func StickDir(s Stick, d Direction) Source {
+	if s > RightStick || d > Down {
+		return Source{}
+	}
+	return Source{kind: StickSource, value: uint8(s)*4 + uint8(d)}
+}
+
+// Kind returns which device the source reads.
+func (s Source) Kind() SourceKind { return s.kind }
+
+// Valid reports whether the source reads a device.
+func (s Source) Valid() bool {
+	switch s.kind {
+	case None:
+		return false
+	case KeySource:
+		return s.value < 32
+	case PadButtonSource:
+		return s.value < 16
+	case StickSource:
+		return s.value < 8
+	}
+	return false
+}
+
+// Reserved reports whether the source is one that no action may use: the key
+// Escape and the gamepad's Start button, which are the way out of every screen.
+func (s Source) Reserved() bool {
+	return s == Key(engine.KeyEscape) || s == PadButton(engine.GamepadStart)
+}
+
+var keyNames = map[engine.Keys]string{
+	engine.KeyArrowLeft:  "Arrow Left",
+	engine.KeyArrowRight: "Arrow Right",
+	engine.KeyArrowUp:    "Arrow Up",
+	engine.KeyArrowDown:  "Arrow Down",
+	engine.KeyA:          "A",
+	engine.KeyD:          "D",
+	engine.KeyW:          "W",
+	engine.KeyS:          "S",
+	engine.KeyR:          "R",
+	engine.KeySpace:      "Space",
+	engine.KeyShift:      "Shift",
+	engine.KeyControl:    "Control",
+	engine.KeyEscape:     "Escape",
+	engine.KeyEnter:      "Enter",
+	engine.KeyH:          "H",
+	engine.KeyF:          "F",
+	engine.Key1:          "1",
+	engine.Key2:          "2",
+	engine.Key3:          "3",
+	engine.Key4:          "4",
+	engine.Key5:          "5",
+	engine.Key6:          "6",
+	engine.Key7:          "7",
+	engine.Key8:          "8",
+	engine.Key9:          "9",
+	engine.KeyTab:        "Tab",
+}
+
+var padNames = [16]string{
+	"South",
+	"East",
+	"West",
+	"North",
+	"Left Shoulder",
+	"Right Shoulder",
+	"Left Trigger",
+	"Right Trigger",
+	"Back",
+	"Start",
+	"Left Stick Press",
+	"Right Stick Press",
+	"Up",
+	"Down",
+	"Left",
+	"Right",
+}
+
+var directionNames = [4]string{"Left", "Right", "Up", "Down"}
+
+// Label returns an English name for the source, such as "Key Space", "Pad South",
+// or "Left Stick Up". A game that is translated writes its own.
+func (s Source) Label() string {
+	switch {
+	case !s.Valid():
+		return "None"
+	case s.kind == KeySource:
+		if name, ok := keyNames[engine.Keys(1)<<s.value]; ok {
+			return "Key " + name
+		}
+		return fmt.Sprintf("Key %d", s.value)
+	case s.kind == PadButtonSource:
+		return "Pad " + padNames[s.value]
+	}
+	stick := "Left"
+	if s.value >= 4 {
+		stick = "Right"
+	}
+	return stick + " Stick " + directionNames[s.value%4]
+}

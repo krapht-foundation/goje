@@ -1,9 +1,11 @@
 package control
 
 import (
+	"math/rand/v2"
 	"testing"
 
 	"github.com/krapht-foundation/goje/engine"
+	"github.com/krapht-foundation/goje/engine/action"
 	"github.com/krapht-foundation/goje/engine/fixed"
 )
 
@@ -216,5 +218,74 @@ func TestKeyboardOutranksTheTouchStick(t *testing.T) {
 	in.Held = engine.KeyD
 	if got, want := c.Command(in).Move, New(layout).Command(held(engine.KeyD)).Move; got != want {
 		t.Fatalf("move %v, want the keyboard's %v", got, want)
+	}
+}
+
+// randomInput is an input with keys, pointer-free pad state, and up to two gamepads, in a
+// small set of values so that edges and ties come up often.
+func randomInput(r *rand.Rand) engine.Input {
+	var in engine.Input
+	in.Held = engine.Keys(
+		r.Uint32(),
+	) & (engine.KeyArrowLeft | engine.KeyArrowRight | engine.KeyArrowUp |
+		engine.KeyArrowDown | engine.KeyA | engine.KeyD | engine.KeyW | engine.KeyS | engine.KeySpace | engine.KeyShift)
+	in.Pressed = in.Held & engine.Keys(r.Uint32())
+	if r.IntN(8) == 0 {
+		in.Pressed |= engine.KeySpace | engine.KeyShift
+	}
+	for i := range 2 {
+		if r.IntN(3) == 0 {
+			continue
+		}
+		stick := func() int8 {
+			if r.IntN(2) == 0 {
+				return 0
+			}
+			return int8(r.IntN(255) - 127) // #nosec G115 -- in range.
+		}
+		in.Gamepads[i] = engine.Gamepad{
+			Connected: r.IntN(
+				5,
+			) != 0,
+			Buttons: engine.GamepadButtons(r.Uint32() & r.Uint32()),
+			LeftX:   stick(),
+			LeftY:   stick(),
+			RightX:  stick(),
+			RightY:  stick(),
+		}
+	}
+	return in
+}
+
+func TestDefaultBindingsGiveTheCommandsOfTheOldMapping(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 2))
+	controls, old := New(layout), &legacy{}
+	for i := range 10000 {
+		in := randomInput(r)
+		got, want := controls.Command(in), old.Command(in)
+		if got != want {
+			t.Fatalf("input %d: command %+v, want %+v", i, got, want)
+		}
+		// The digest mixes the pad buttons of the last tick, as it did before the map.
+		if controls.bind.Pad().Buttons != old.pad {
+			t.Fatalf("input %d: pad buttons %v, want %v", i, controls.bind.Pad().Buttons, old.pad)
+		}
+	}
+}
+
+func TestARebindingMovesTheCommand(t *testing.T) {
+	m, err := NewBindings(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Bind("attack", 0, action.Key(engine.KeyF)); err != nil {
+		t.Fatal(err)
+	}
+	c := NewWith(layout, m)
+	if !c.Command(engine.Input{Pressed: engine.KeyF}).Attack {
+		t.Fatal("F does not attack")
+	}
+	if c.Command(engine.Input{Pressed: engine.KeySpace}).Attack {
+		t.Fatal("Space still attacks")
 	}
 }

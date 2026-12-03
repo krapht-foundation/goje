@@ -26,6 +26,8 @@ const eyeWhite = [244, 241, 235, 255], pupil = [36, 38, 46, 255];
 const menuBorder = [196, 206, 228, 255], menuText = [255, 255, 255, 255];
 /** The touch buttons, as logical rectangles: [x, y, width, height]. */
 const attackButton = [394, 178, 76, 76], dashButton = [322, 202, 60, 52];
+/** The title screen's background, which nothing else in the game fills the corner with. */
+const titleBackground = [10, 16, 26, 255];
 /** The game ignores restart buttons this long after an ending, in milliseconds (30 ticks). */
 const restartDelay = 600;
 
@@ -75,6 +77,7 @@ async function withPage(root, check, stepped = false) {
 }
 
 await withPage(directory, play, true);
+await withPage(directory, rebind);
 await withPage(autopilotDirectory, win);
 
 /**
@@ -205,6 +208,9 @@ async function play(page) {
     await frame("the dash meter ready again", shot => shot.is(12, 28, ready), 3_000, 50);
   }
 
+  await frame("the title screen", shot => shot.is(5, 5, titleBackground) && !shot.is(15, 15, heart), 10_000, 50);
+  await canvas.focus();
+  await page.keyboard.press("Enter"); // Play.
   await frame("a fresh game with full health and a ready dash", fresh, 10_000, 50);
   // The label at the top right sits on the plain background. Multisampling would blend the
   // edges of its glyphs with their neighbors in the font image and add more colors.
@@ -320,6 +326,9 @@ async function play(page) {
     }
     return { panel: true, text, overflow };
   }
+  // The last touch left the pointer over where the menu opens, and a menu selects the item under a
+  // pointer that has moved, so park it in a corner first.
+  await page.mouse.move(2, 2);
   await page.keyboard.press("Escape");
   await wait(100);
   const english = await menuLook();
@@ -369,6 +378,65 @@ async function play(page) {
   console.log("Hero web smoke passed: first frame, clean text, Space and touch swings, Shift and touch dashes, " +
     "a sound for each swing, dash, and loss, a hero mirrored to face either way, a pause menu in two languages with no text outside its panel, held keys released on focus loss, a loss, Enter restart, and " +
     "touch restart");
+}
+
+/**
+ * Rebind the attack key from the pause menu's options, and reload the page: the new key still
+ * swings and the old one does not, because the binding was saved in local storage.
+ * @param {import("playwright").Page} page - The Hero page, in real time.
+ */
+async function rebind(page) {
+  const { canvas, frame, wait } = tools(page);
+  const fresh = shot => shot.is(15, 15, heart) && shot.is(12, 28, ready);
+  const title = shot => shot.is(5, 5, titleBackground) && !shot.is(15, 15, heart);
+  const start = async () => {
+    await frame("the title screen", title, 10_000);
+    await canvas.focus();
+    await page.keyboard.press("Enter");
+    await frame("a fresh game", fresh, 10_000);
+  };
+  /**
+   * Restart, press a key in the first second of the new game, and report whether it started a
+   * sound, which only a swing does that early. The first key press of the page unlocks audio.
+   * @param {string} key - The key.
+   * @returns {Promise<boolean>} Whether the key swung.
+   */
+  const swings = async key => {
+    await page.keyboard.press("r");
+    await frame("a fresh game after R", fresh);
+    const before = await page.evaluate(() => window.audioStarts);
+    await page.keyboard.press(key);
+    await page.waitForTimeout(400);
+    return await page.evaluate(() => window.audioStarts) > before;
+  };
+
+  // A page in real time can fit two key presses in one tick, and a tick sees a key once, so each press waits.
+  const press = async key => {
+    await page.keyboard.press(key);
+    await wait(80);
+  };
+  await start();
+  assert.ok(await swings("Space"), "Space does not swing before the rebind");
+  await press("Escape");
+  await press("ArrowDown");
+  await press("ArrowDown");
+  await press("Enter"); // Options.
+  await press("ArrowDown"); // The attack item.
+  await press("Enter");
+  await wait(200); // The capture waits for the keys to be released.
+  await press("f");
+  assert.ok(await page.evaluate(() => Object.keys(localStorage).some(key => key.includes("hero"))),
+    "the rebind was not saved");
+  await press("Escape"); // Out of the options.
+  await press("Escape"); // Out of the pause menu.
+  assert.ok(await swings("f"), "F does not swing after the rebind");
+  assert.ok(!await swings("Space"), "Space still swings after the rebind");
+
+  await page.reload();
+  await start();
+  assert.ok(await swings("f"), "F does not swing after a reload");
+  assert.ok(!await swings("Space"), "Space swings after a reload");
+  console.log("Hero rebind smoke passed: the title screen, the options from the pause menu, a rebound attack key, and the key kept after a reload");
 }
 
 /**

@@ -18,6 +18,7 @@ import (
 
 	"github.com/krapht-foundation/goje/audio"
 	"github.com/krapht-foundation/goje/engine"
+	"github.com/krapht-foundation/goje/engine/action"
 	"github.com/krapht-foundation/goje/engine/collide"
 	"github.com/krapht-foundation/goje/engine/effects"
 	"github.com/krapht-foundation/goje/engine/gmath"
@@ -30,7 +31,6 @@ import (
 	"github.com/krapht-foundation/goje/platform"
 	"github.com/krapht-foundation/goje/project"
 	"github.com/krapht-foundation/goje/sprite"
-	"github.com/krapht-foundation/goje/ui"
 )
 
 //go:embed assets
@@ -98,7 +98,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := run(config, w.newScene); err != nil {
+	w.title = true
+	w.openStore()
+	if err := run(config, w); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -119,7 +121,16 @@ type world struct {
 	wallAt []int // For each cell, its index in walls, or -1.
 	// minX, maxX, minY, maxY bound the arena in unzoomed projected pixels, walls included.
 	minX, maxX, minY, maxY float64
-	meta                   replay.Meta
+	// levelJSON is the arena's file, which with the bindings makes the content of a recording.
+	levelJSON []byte
+	meta      replay.Meta
+	// binds are the player's bindings. A scene reads a copy, so a rebind takes hold in the next
+	// game, and the options screen edits these.
+	binds *action.Map
+	// store keeps the settings between runs. It is nil when the host has none.
+	store platform.Store
+	// title is whether a run opens on the title screen.
+	title bool
 	// text holds the words of the game in every language, and lang is the one in use. Both outlive
 	// a restart, so a player's choice of language stays.
 	text *locale.Table
@@ -163,13 +174,17 @@ func load(root fs.FS) (*world, platform.Config, error) {
 	face := font.Builtin()
 	atlas, at := platform.Pack(loaded.Ground, heroSheet.Image(), enemySheet.Image(), face.Image())
 	w := &world{
-		board:  loaded.Level,
-		ground: image.Rectangle{Min: at[0], Max: at[0].Add(loaded.Ground.Bounds().Size())},
-		face:   face.InAtlas(at[3]),
-		enemy:  map[string]sprite.Clip{},
-		meta:   replay.Meta{Game: "hero", Content: replay.ContentHash(levelJSON)},
-		text:   text, lang: text.Default(),
+		board:     loaded.Level,
+		ground:    image.Rectangle{Min: at[0], Max: at[0].Add(loaded.Ground.Bounds().Size())},
+		face:      face.InAtlas(at[3]),
+		enemy:     map[string]sprite.Clip{},
+		levelJSON: levelJSON,
+		text:      text, lang: text.Default(),
 	}
+	if w.binds, err = control.NewBindings(nil); err != nil {
+		return nil, platform.Config{}, err
+	}
+	w.updateMeta()
 	for name, dst := range map[string]*sprite.Clip{
 		"idle": &w.idle, "move": &w.move, "swing": &w.swingClip, "dash": &w.dash,
 	} {
@@ -316,8 +331,9 @@ type scene struct {
 	items      []engine.WorldItem
 	shown      []engine.WorldItem // The items near the screen, which Draw reuses.
 	fx         fx
-	paused     bool
-	menu       ui.Menu
+	// frozen is set while a screen is over the game, so that Draw does not move between two updates
+	// that are not coming.
+	frozen bool
 	// What the scene drew from before the last update, so that Draw can move between the two
 	// updates by the host's Alpha. An enemy that spawned this tick has no entry and is not moved.
 	prev    map[uint64]gmath.Vec2
@@ -326,8 +342,12 @@ type scene struct {
 	moving  bool
 }
 
-func (w *world) newScene() engine.Scene {
-	return &scene{w: w, controls: control.New(layout)}
+func (w *world) newScene() engine.Scene { return w.newGame() }
+
+// newGame makes a game that reads its own copy of the bindings, so a rebind takes hold in the next
+// game.
+func (w *world) newGame() *scene {
+	return &scene{w: w, controls: control.NewWith(layout, w.binds.Clone())}
 }
 
 func (s *scene) Enter() error {
@@ -353,15 +373,6 @@ func (*scene) Exit() {}
 
 func (s *scene) Update(tick engine.Tick) (engine.Transition, error) {
 	in := tick.Input
-	// Escape opens the pause menu while the game is on, and closes it again. A paused game does
-	// not step, so a menu left open costs the player nothing.
-	if in.Pressed.Has(engine.KeyEscape) && s.game.Phase() == arena.Fighting && !s.paused {
-		s.openMenu()
-		return engine.Transition{}, nil
-	}
-	if s.paused {
-		return s.updateMenu(in), nil
-	}
 	cmd := s.controls.Command(in)
 	ended := s.game.Phase() != arena.Fighting
 	confirm := cmd.Attack || cmd.Dash || in.Pressed.Has(engine.KeyEnter) || in.PrimaryPress.Valid

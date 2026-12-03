@@ -15,6 +15,7 @@ import (
 	"github.com/krapht-foundation/goje/examples/hero/arena"
 	"github.com/krapht-foundation/goje/internal/platform/desktop"
 	"github.com/krapht-foundation/goje/platform"
+	"github.com/krapht-foundation/goje/ui"
 )
 
 type smokeStage uint8
@@ -61,11 +62,15 @@ var firstHeart = image.Pt(15, 15)
 // it, each ending restarts from its confirm button, and touches swing and dash. Pixels
 // come from the framebuffer, and every sound request the scene makes is recorded on its
 // way to the null audio device.
-func run(config platform.Config, factory engine.SceneFactory) error {
+func run(config platform.Config, w *world) error {
+	if err := w.forSmoke(); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 	desktop.AudioNull = true
-	smoke := &smokeScene{factory: factory, cancel: cancel}
+	smoke := &smokeScene{cancel: cancel}
+	smoke.factory = w.newFlow(func(g *gameScreen) { smoke.screen, smoke.current = g, g.scene })
 	desktop.FrameProbe = func(viewport image.Rectangle) error {
 		got := desktop.ProbePixel(viewport, image.Pt(width, height), firstHeart)
 		smoke.heart, smoke.emptyHeart = got == heart, got == heartEmpty
@@ -75,7 +80,7 @@ func run(config platform.Config, factory engine.SceneFactory) error {
 		}
 		if smoke.scanMenu {
 			smoke.scanMenu = false
-			smoke.menus = append(smoke.menus, lookAtMenu(viewport, smoke.current))
+			smoke.menus = append(smoke.menus, lookAtMenu(viewport, &smoke.screen.pause.menu))
 		}
 		return nil
 	}
@@ -100,6 +105,7 @@ type smokeScene struct {
 	factory engine.SceneFactory
 	cancel  context.CancelFunc
 	runtime *engine.Runtime
+	screen  *gameScreen
 	current *scene
 	heard   heard
 	scenes  int
@@ -132,8 +138,8 @@ type menuLook struct {
 
 // lookAtMenu reads the framebuffer around the pause menu. Its text is the only pure white on the
 // screen, since the dimmed game is darker than that.
-func lookAtMenu(viewport image.Rectangle, s *scene) menuLook {
-	b := s.menu.Bounds
+func lookAtMenu(viewport image.Rectangle, menu *ui.Menu) menuLook {
+	b := menu.Bounds
 	pixel := func(x, y int) color.NRGBA {
 		return desktop.ProbePixel(viewport, image.Pt(width, height), image.Pt(x, y))
 	}
@@ -186,15 +192,14 @@ func (s *smokeScene) Enter() error {
 	var err error
 	s.runtime, err = engine.Start(func() engine.Scene {
 		s.scenes++
-		s.current = s.factory().(*scene)
-		return s.current
+		return s.factory()
 	})
 	return err
 }
 
 func (s *smokeScene) Exit() { _ = s.runtime.Stop() }
 
-func (s *smokeScene) Draw(canvas engine.Canvas) { s.current.Draw(canvas) }
+func (s *smokeScene) Draw(canvas engine.Canvas) { _ = s.runtime.Draw(canvas) }
 
 func (s *smokeScene) Update(tick engine.Tick) (engine.Transition, error) {
 	s.heard.next = tick.Sound()
@@ -294,10 +299,10 @@ func (s *smokeScene) checkMenu() error {
 	if en.text == id.text {
 		return fmt.Errorf("the menu text did not change with the language: %+v and %+v", en, id)
 	}
-	if s.current.paused || s.current.w.lang != "id" {
+	if open := !s.screen.pause.closed; open || s.current.w.lang != "id" {
 		return fmt.Errorf(
-			"the menu is paused %v in %q, want closed in id",
-			s.current.paused,
+			"the menu is open %v in %q, want closed in id",
+			open,
 			s.current.w.lang,
 		)
 	}

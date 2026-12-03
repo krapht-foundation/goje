@@ -1,0 +1,65 @@
+# Screens, actions, and saved settings
+
+A game is more than one scene: it opens on a title, pauses, and has an options screen where a player rebinds a button. Goje gives that flow three parts. [`flow`](../engine/flow/flow.go) is a stack of screens, [`action`](../engine/action/action.go) turns input into actions that a player can rebind, and [`platform.Store`](../platform/store.go) keeps the settings between runs. The behavior is in [the specification](../specs/game-flow-m43.md), and [Hero](hero.md) is the reference.
+
+## A stack of screens
+
+`flow.New(root)` takes the factory of the first screen and returns an `engine.SceneFactory`. The result is one scene, so `engine.Start`, `replay.Record`, and `replay.Play` take it as they take any scene.
+
+```go
+type pause struct{}
+
+func (*pause) Enter() error             { return nil }
+func (*pause) Exit()                    {}
+func (*pause) Draw(c engine.Canvas)     { /* dim the screen, draw the menu */ }
+func (*pause) Transparent() bool        { return true } // The game is drawn first.
+func (*pause) Update(t engine.Tick) (flow.Result, error) {
+    if t.Input.Pressed.Has(engine.KeyEscape) {
+        return flow.Pop(), nil
+    }
+    return flow.Result{}, nil
+}
+```
+
+`Update` returns what the stack does next: `flow.Push(factory)` enters a screen over this one, `flow.Pop()` leaves this one, `flow.Replace(factory)` swaps it, `flow.Engine(engine.Restart())` hands a runtime transition to the runtime, and the zero `flow.Result` does nothing. Only the top screen updates, so a game under a pause does not tick. A screen that implements `Transparent() bool` and returns true lets the one below be drawn first.
+
+A stack holds at most 8 screens. A recording of a session that pauses replays, because the recorder sees every tick. The stack's hash is the depth and the hashes of the screens that have one, and its snapshot is the root's, so a saved game holds the game and none of the menus above it.
+
+A screen that shows only in the first run, such as a title, should be pushed by the root from state that outlives a restart, because `flow.Engine(engine.Restart())` builds a new stack from the same root. Hero keeps that state in the closure that makes its stack.
+
+## Actions and rebinding
+
+A game defines its actions with their default bindings, and reads actions and not keys.
+
+```go
+m, err := action.New([]action.Def{
+    {Name: "attack", Sources: []action.Source{
+        action.Key(engine.KeySpace), action.PadButton(engine.GamepadSouth)}},
+    {Name: "left", Sources: []action.Source{action.Key(engine.KeyA), action.PadButton(engine.GamepadLeft)}},
+    // right, up, and down likewise.
+    {Name: "move", Kind: action.Axis, Left: "left", Right: "right", Up: "up", Down: "down",
+        Stick: action.UseLeftStick},
+})
+```
+
+Call `m.Update(tick.Input)` once per update, and then read `m.Button("attack")`, which has `Held`, `Pressed`, and `Released`, and `m.Axis("move")`, a vector of two components from −1 to 1. A source is a key, a gamepad button, or a stick direction. The map finds edges against the previous tick, because the host samples a pad once per frame and an update that catches up sees the same pad state as the one before it.
+
+An axis takes its value from the keys of its four buttons, then from the analog stick, then from the pad's buttons. Opposing keys cancel.
+
+An options screen rebinds a button with `Map.Bind(name, slot, source)` and finds the source with `action.Capture`, which a screen updates each tick until it returns `Captured` or `Cancelled`. Capture waits until every key and button is up so that the press that opened the screen is not taken, takes the first key or pad button pressed, and is cancelled by Escape or the pad's East button. Escape and the pad's Start button can not be bound, so a player can always leave. `Map.Conflicts(source)` lists the actions that share a source, for a screen that wants to warn. `Source.Label()` names a source in English.
+
+A map remembers the previous tick, so a scene that saves snapshots should keep `Map.AppendState`, and give every game its own map with `Map.Clone`.
+
+## Saved settings
+
+`Map.AppendBytes` writes the bindings, and `Map.Load` reads them back, refusing damaged data and leaving the map as it was. Wrap them with the rest of the settings in `save.Encode` and write them with `Store.Put`. Read them when the game starts and before it builds the stack, so that a missing, damaged, or foreign value means the defaults and a game that cannot open a store plays without saving. Hero's [`settings.go`](../examples/hero/settings.go) is a complete example.
+
+On desktop the store is a file in the user's configuration directory, and in a browser it is local storage, so a rebind survives a restart of the process and a reload of the page.
+
+## Recordings and rebinding
+
+A recording holds the raw input of a session, so it replays only under the bindings it was made with. A game with rebindable controls puts `Map.AppendBytes` into the content of its `replay.Meta` when the bindings are not the defaults, and leaves it out when they are. Playing a recording back under other bindings fails with `replay.ErrContentMismatch`.
+
+## Gamepads
+
+Every screen in Hero is reachable with a gamepad: the D-pad or left stick and the south button move through a menu, the east button goes back, Start pauses, and the options screen rebinds a button to the next one pressed. [`ui.Menu`](text-and-ui.md) provides the menu navigation. These paths are tested with synthetic gamepad state. A session from a real gamepad is [M52's](../ROADMAP.md) to check.

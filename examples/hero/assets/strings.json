@@ -13,7 +13,21 @@
       "banner.hint": "R OR TAP TO PLAY AGAIN",
       "menu.resume": "RESUME",
       "menu.language": "LANGUAGE: {0}",
-      "menu.restart": "RESTART"
+      "menu.restart": "RESTART",
+      "menu.options": "OPTIONS",
+      "menu.play": "PLAY",
+      "title.name": "GOJE HERO",
+      "opt.title": "CONTROLS",
+      "opt.reset": "RESET CONTROLS",
+      "opt.back": "BACK",
+      "opt.press": "PRESS A KEY OR BUTTON",
+      "opt.none": "NONE",
+      "act.attack": "ATTACK",
+      "act.dash": "DASH",
+      "act.move_left": "MOVE LEFT",
+      "act.move_right": "MOVE RIGHT",
+      "act.move_up": "MOVE UP",
+      "act.move_down": "MOVE DOWN"
     },
     "id": {
       "lang.name": "BAHASA INDONESIA",
@@ -26,7 +40,21 @@
       "banner.hint": "TEKAN R ATAU SENTUH UNTUK MAIN LAGI",
       "menu.resume": "LANJUTKAN PERMAINAN",
       "menu.language": "BAHASA: {0}",
-      "menu.restart": "ULANGI DARI AWAL"
+      "menu.restart": "ULANGI DARI AWAL",
+      "menu.options": "PENGATURAN",
+      "menu.play": "MAIN",
+      "title.name": "GOJE HERO",
+      "opt.title": "KONTROL",
+      "opt.reset": "ATUR ULANG KONTROL",
+      "opt.back": "KEMBALI",
+      "opt.press": "TEKAN TOMBOL",
+      "opt.none": "KOSONG",
+      "act.attack": "SERANG",
+      "act.dash": "MELUNCUR",
+      "act.move_left": "KE KIRI",
+      "act.move_right": "KE KANAN",
+      "act.move_up": "KE ATAS",
+      "act.move_down": "KE BAWAH"
     }
   }
 }

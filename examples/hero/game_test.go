@@ -77,7 +77,7 @@ func TestRecordedRunReplaysOnEveryTarget(t *testing.T) {
 	inputs := script(900)
 	var last *scene
 	factory := func() engine.Scene {
-		last = w.newScene().(*scene)
+		last = w.newGame()
 		return last
 	}
 	recorder, err := replay.NewRecorder(w.meta, nil, len(inputs))
@@ -190,7 +190,7 @@ func TestFinishedGameRestartsOnlyAfterTheDelay(t *testing.T) {
 	made, current := 0, (*scene)(nil)
 	runtime, err := engine.Start(func() engine.Scene {
 		made++
-		current = w.newScene().(*scene)
+		current = w.newGame()
 		return current
 	})
 	if err != nil {
@@ -303,67 +303,102 @@ func (w *words) ImageTinted(_ image.Rectangle, x, y, gw, gh float32, tint color.
 	}
 }
 
-func TestPauseMenuStopsTheGameAndSwitchesLanguage(t *testing.T) {
-	s := enter(t)
-	for range 30 {
-		update(t, s, engine.Input{})
+// flowed is a stack made from the world, with the game screen that is its root.
+type flowed struct {
+	engine.Scene
+	game *gameScreen
+}
+
+func (f *flowed) step(tb testing.TB, in engine.Input) engine.Transition {
+	tb.Helper()
+	tr, err := f.Update(engine.Tick{Input: in})
+	if err != nil {
+		tb.Fatal(err)
 	}
-	press := func(k engine.Keys) { update(t, s, engine.Input{Pressed: k}) }
-	press(engine.KeyEscape)
-	if !s.paused {
+	return tr
+}
+
+func (f *flowed) pressed(tb testing.TB, k engine.Keys) {
+	tb.Helper()
+	f.step(tb, engine.Input{Pressed: k})
+}
+
+// pauseOpen reports whether a pause menu is on the stack.
+func (f *flowed) pauseOpen() bool { return f.game.pause != nil && !f.game.pause.closed }
+
+func newFlowed(tb testing.TB, w *world) *flowed {
+	tb.Helper()
+	f := &flowed{}
+	f.Scene = w.newFlow(func(g *gameScreen) { f.game = g })()
+	if err := f.Enter(); err != nil {
+		tb.Fatal(err)
+	}
+	return f
+}
+
+func TestPauseMenuStopsTheGameAndSwitchesLanguage(t *testing.T) {
+	w := newWorld(t)
+	f := newFlowed(t, w)
+	s := f.game.scene
+	for range 30 {
+		f.step(t, engine.Input{})
+	}
+	f.pressed(t, engine.KeyEscape)
+	if !f.pauseOpen() {
 		t.Fatal("Escape did not pause")
 	}
 	before, ticks := s.StateHash(), s.game.Ticks()
 	for range 20 {
-		update(t, s, engine.Input{Held: engine.KeyD})
+		f.step(t, engine.Input{Held: engine.KeyD})
 	}
 	if s.StateHash() != before || s.game.Ticks() != ticks {
 		t.Fatal("the game moved while paused")
 	}
 	menuText := func() [][4]float32 {
-		w := &words{}
-		s.Draw(w)
-		return w.glyphs
+		g := &words{}
+		f.Draw(g)
+		return g.glyphs
 	}
 	englishGlyphs := menuText()
-	press(engine.KeyArrowDown)
-	press(engine.KeyEnter) // The language item.
-	if s.w.lang != "id" {
-		t.Fatalf("language = %q after choosing it, want id", s.w.lang)
+	f.pressed(t, engine.KeyArrowDown)
+	f.pressed(t, engine.KeyEnter) // The language item.
+	if w.lang != "id" {
+		t.Fatalf("language = %q after choosing it, want id", w.lang)
 	}
 	indonesian := menuText()
 	if len(indonesian) == len(englishGlyphs) {
 		t.Error("the menu text did not change with the language")
 	}
 	// The longest Indonesian item wraps instead of running off the panel.
-	b := s.menu.Bounds
+	menu := &f.game.pause.menu
+	b := menu.Bounds
 	for _, g := range indonesian {
 		if g[0] < float32(b.Min.X) || g[0]+g[2] > float32(b.Max.X) || g[1] < float32(b.Min.Y) ||
 			g[1]+g[3] > float32(b.Max.Y) {
 			t.Fatalf("glyph %v is outside the menu %v", g, b)
 		}
 	}
-	if rows := s.menu.Bounds.Dy() / len(s.menu.Items); rows <= 2*8*2+8 {
+	if rows := menu.Bounds.Dy() / len(menu.Items); rows <= 2*8*2+8 {
 		t.Errorf("rows are %d pixels, so the long strings did not make them taller", rows)
 	}
-	press(engine.KeyEscape)
-	if s.paused {
+	f.pressed(t, engine.KeyEscape)
+	if f.pauseOpen() {
 		t.Fatal("Escape did not close the menu")
 	}
-	update(t, s, engine.Input{})
+	f.step(t, engine.Input{})
 	if s.game.Ticks() != ticks+1 {
 		t.Errorf("the game did not resume: tick %d, want %d", s.game.Ticks(), ticks+1)
 	}
-	s.w.lang = s.w.text.Default() // The world is shared with the other tests' scenes.
+	w.lang = w.text.Default() // The world is shared with the other tests' scenes.
 }
 
 func TestPauseMenuRestartsAndEveryLanguageHasEveryWord(t *testing.T) {
-	s := enter(t)
-	update(t, s, engine.Input{Pressed: engine.KeyEscape})
-	update(t, s, engine.Input{Pressed: engine.KeyArrowUp}) // Wraps to the last item.
-	if tr := update(
+	f := newFlowed(t, newWorld(t))
+	s := f.game.scene
+	f.pressed(t, engine.KeyEscape)
+	f.pressed(t, engine.KeyArrowUp) // Wraps to the last item.
+	if tr := f.step(
 		t,
-		s,
 		engine.Input{Pressed: engine.KeyEnter},
 	); !reflect.DeepEqual(
 		tr,

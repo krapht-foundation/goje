@@ -12,10 +12,13 @@ import (
 
 // run plays a whole game in the browser with the autopilot, and then leaves the banner on
 // the screen. The page's smoke checks that the banner is the victory one.
-func run(config platform.Config, factory engine.SceneFactory) error {
-	return platform.Run(context.Background(), config, func() engine.Scene {
-		return &autopilotScene{factory: factory}
-	})
+func run(config platform.Config, w *world) error {
+	if err := w.forSmoke(); err != nil {
+		return err
+	}
+	auto := &autopilotScene{}
+	auto.factory = w.newFlow(func(g *gameScreen) { auto.current = g.scene })
+	return platform.Run(context.Background(), config, func() engine.Scene { return auto })
 }
 
 // autopilotScene hosts the real scene in a nested runtime, so it can steer the game many
@@ -29,16 +32,13 @@ type autopilotScene struct {
 
 func (s *autopilotScene) Enter() error {
 	var err error
-	s.runtime, err = engine.Start(func() engine.Scene {
-		s.current = s.factory().(*scene)
-		return s.current
-	})
+	s.runtime, err = engine.Start(s.factory)
 	return err
 }
 
 func (s *autopilotScene) Exit() { _ = s.runtime.Stop() }
 
-func (s *autopilotScene) Draw(canvas engine.Canvas) { s.current.Draw(canvas) }
+func (s *autopilotScene) Draw(canvas engine.Canvas) { _ = s.runtime.Draw(canvas) }
 
 func (s *autopilotScene) Update(tick engine.Tick) (engine.Transition, error) {
 	s.runtime.SetSoundOutput(tick.Sound())

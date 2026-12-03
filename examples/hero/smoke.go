@@ -72,3 +72,15 @@ func (h *heard) missing(cues ...int) string {
 	}
 	return ""
 }
+
+// forSmoke starts the world a smoke plays from the defaults, in the game and with no store, so that
+// a smoke neither reads the settings of the person who runs it nor leaves its own behind.
+func (w *world) forSmoke() error {
+	binds, err := control.NewBindings(nil)
+	if err != nil {
+		return err
+	}
+	w.title, w.store, w.lang, w.binds = false, nil, w.text.Default(), binds
+	w.updateMeta()
+	return nil
+}

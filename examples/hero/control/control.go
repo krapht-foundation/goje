@@ -12,6 +12,7 @@ import (
 	"slices"
 
 	"github.com/krapht-foundation/goje/engine"
+	"github.com/krapht-foundation/goje/engine/action"
 	"github.com/krapht-foundation/goje/engine/fixed"
 	"github.com/krapht-foundation/goje/examples/hero/arena"
 )
@@ -45,15 +46,104 @@ type Layout struct {
 // with New, and make a new one after a restart. A Controls is for one goroutine.
 type Controls struct {
 	layout  Layout
-	pad     engine.GamepadButtons
+	bind    *action.Map
 	seen    [engine.MaxTouches]uint32
 	stick   uint32
 	originX int
 	originY int
 }
 
-// New returns a Controls for the given touch layout.
-func New(layout Layout) *Controls { return &Controls{layout: layout} }
+// Defs are the actions of the hero and their default bindings: Space and a pad's south
+// or west button attack, Shift and a pad's east button or right shoulder dash, and the
+// arrow keys, WASD, the pad's D-pad, and its left stick move.
+func Defs() []action.Def {
+	key, pad := action.Key, action.PadButton
+	return []action.Def{
+		{
+			Name: "attack",
+			Sources: []action.Source{
+				key(engine.KeySpace),
+				pad(engine.GamepadSouth),
+				pad(engine.GamepadWest),
+			},
+		},
+		{
+			Name: "dash",
+			Sources: []action.Source{
+				key(engine.KeyShift),
+				pad(engine.GamepadEast),
+				pad(engine.GamepadRightShoulder),
+			},
+		},
+		{
+			Name:    "move_left",
+			Sources: []action.Source{key(engine.KeyArrowLeft), key(engine.KeyA), pad(engine.GamepadLeft)},
+		},
+		{
+			Name: "move_right",
+			Sources: []action.Source{
+				key(engine.KeyArrowRight),
+				key(engine.KeyD),
+				pad(engine.GamepadRight),
+			},
+		},
+		{
+			Name:    "move_up",
+			Sources: []action.Source{key(engine.KeyArrowUp), key(engine.KeyW), pad(engine.GamepadUp)},
+		},
+		{
+			Name:    "move_down",
+			Sources: []action.Source{key(engine.KeyArrowDown), key(engine.KeyS), pad(engine.GamepadDown)},
+		},
+		{
+			Name:  "move",
+			Kind:  action.Axis,
+			Left:  "move_left",
+			Right: "move_right",
+			Up:    "move_up",
+			Down:  "move_down",
+			Stick: action.UseLeftStick,
+		},
+	}
+}
+
+// NewBindings returns a new action map with the default bindings, or the ones in data,
+// which is what Map.AppendBytes wrote. A damaged data is an error.
+func NewBindings(data []byte) (*action.Map, error) {
+	m, err := action.New(Defs())
+	if err != nil {
+		return nil, err
+	}
+	if data != nil {
+		if err := m.Load(data); err != nil {
+			return nil, err
+		}
+	}
+	return m, nil
+}
+
+// New returns a Controls for the given touch layout and the default bindings.
+func New(layout Layout) *Controls {
+	m, err := NewBindings(nil)
+	if err != nil {
+		panic(err) //nolint:forbidigo // The definitions are constants, so this is a programming error.
+	}
+	return NewWith(layout, m)
+}
+
+// Rebind makes this Controls read the bindings of another map from the next Command on, and
+// keeps what it remembers of the devices, so a button held across the change is not a press.
+func (c *Controls) Rebind(
+	bindings *action.Map,
+) error {
+	return c.bind.Load(bindings.AppendBytes(nil))
+}
+
+// NewWith returns a Controls that reads its keys and buttons through the bindings. The
+// Controls updates the map, so give each Controls its own.
+func NewWith(layout Layout, bindings *action.Map) *Controls {
+	return &Controls{layout: layout, bind: bindings}
+}
 
 // Command returns the hero's command for one tick. Call it once per Update, because it
 // advances the edge state.
@@ -71,46 +161,22 @@ func New(layout Layout) *Controls { return &Controls{layout: layout} }
 // shoulder dash. A tick during a frame's catch-up sees the same pad state as the first
 // one, so the pad's edge comes from comparing with the previous tick, not from the state.
 func (c *Controls) Command(in engine.Input) arena.Command {
-	pad := firstPad(&in)
-	cmd := arena.Command{
-		Attack: in.Pressed.Has(engine.KeySpace) ||
-			c.edge(pad.Buttons, engine.GamepadSouth|engine.GamepadWest),
-		Dash: in.Pressed.Has(engine.KeyShift) ||
-			c.edge(pad.Buttons, engine.GamepadEast|engine.GamepadRightShoulder),
-	}
+	c.bind.Update(in)
+	attack, dash := c.bind.Button("attack"), c.bind.Button("dash")
+	cmd := arena.Command{Attack: attack.Pressed, Dash: dash.Pressed}
 	press := in.PrimaryPress
 	if press.Valid {
 		cmd.Attack = cmd.Attack || c.layout.Attack.Contains(press.X, press.Y)
 		cmd.Dash = cmd.Dash || c.layout.Dash.Contains(press.X, press.Y)
 	}
-	c.pad = pad.Buttons
-	cmd.Move = ground(keyboard(in.Held))
-	if cmd.Move == (fixed.Vec2{}) {
-		cmd.Move = ground(stickAxes(pad))
-	}
-	if cmd.Move == (fixed.Vec2{}) {
-		cmd.Move = ground(dpad(pad.Buttons))
-	}
+	axis := c.bind.Axis("move")
+	cmd.Move = ground(axis.X, axis.Y)
 	touch := c.touches(&in)
 	cmd.Attack, cmd.Dash = cmd.Attack || touch.attack, cmd.Dash || touch.dash
 	if cmd.Move == (fixed.Vec2{}) {
 		cmd.Move = touch.move
 	}
 	return cmd
-}
-
-// edge reports whether any button in mask went down since the previous tick.
-func (c *Controls) edge(now, mask engine.GamepadButtons) bool {
-	return now&mask&^c.pad != 0
-}
-
-func firstPad(in *engine.Input) engine.Gamepad {
-	for _, p := range in.Gamepads {
-		if p.Connected {
-			return p
-		}
-	}
-	return engine.Gamepad{}
 }
 
 type touched struct {
@@ -156,45 +222,6 @@ func (c *Controls) touches(in *engine.Input) touched {
 	return out
 }
 
-// keyboard returns the screen direction of the held keys, one unit on each axis.
-func keyboard(held engine.Keys) (x, y fixed.Num) {
-	return axis(held, engine.KeyArrowLeft|engine.KeyA, engine.KeyArrowRight|engine.KeyD),
-		axis(held, engine.KeyArrowUp|engine.KeyW, engine.KeyArrowDown|engine.KeyS)
-}
-
-func axis(held, negative, positive engine.Keys) fixed.Num {
-	var v fixed.Num
-	if held&negative != 0 {
-		v -= fixed.One
-	}
-	if held&positive != 0 {
-		v += fixed.One
-	}
-	return v
-}
-
-func dpad(b engine.GamepadButtons) (x, y fixed.Num) {
-	if b.Has(engine.GamepadLeft) {
-		x -= fixed.One
-	}
-	if b.Has(engine.GamepadRight) {
-		x += fixed.One
-	}
-	if b.Has(engine.GamepadUp) {
-		y -= fixed.One
-	}
-	if b.Has(engine.GamepadDown) {
-		y += fixed.One
-	}
-	return x, y
-}
-
-// stickAxes scales the left stick, from -127 to 127, to the range of one tile.
-func stickAxes(p engine.Gamepad) (x, y fixed.Num) {
-	return fixed.Num(int32(p.LeftX) * int32(fixed.One) / 127),
-		fixed.Num(int32(p.LeftY) * int32(fixed.One) / 127)
-}
-
 // touchAxes turns a finger's travel in pixels into a deflection: zero inside the dead
 // zone, then rising to full length at StickRadius. The direction is the finger's.
 func touchAxes(dx, dy int) (x, y fixed.Num) {
@@ -227,7 +254,7 @@ func ground(sx, sy fixed.Num) fixed.Vec2 {
 func (c *Controls) Digest() uint64 {
 	h := uint64(14695981039346656037)
 	mix := func(v uint64) { h = (h ^ v) * 1099511628211 }
-	mix(uint64(c.pad))
+	mix(uint64(c.bind.Pad().Buttons))
 	mix(uint64(c.stick))
 	mix(uint64(int64(c.originX))) // #nosec G115 -- only the bit pattern matters.
 	mix(uint64(int64(c.originY))) // #nosec G115 -- only the bit pattern matters.

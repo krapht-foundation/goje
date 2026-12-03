@@ -31,8 +31,8 @@ var (
 func (s *scene) Draw(canvas engine.Canvas) {
 	canvas.Clear(background)
 	alpha := canvas.Alpha()
-	if s.paused {
-		alpha = 1 // Nothing moves while paused, so there is nothing to draw between.
+	if s.frozen {
+		alpha = 1 // Nothing moves under a screen, so there is nothing to draw between.
 	}
 	s.view = s.prevCam.Lerp(gmath.Vec2{X: s.camX, Y: s.camY}, alpha).
 		Add(s.fx.shake.Offset(shakePixels))
@@ -59,9 +59,6 @@ func (s *scene) Draw(canvas engine.Canvas) {
 	s.fx.particles.Draw(canvas, s.camera())
 	s.drawHUD(canvas)
 	s.fx.flash.Draw(canvas, s.camera())
-	if s.paused {
-		s.drawMenu(canvas)
-	}
 }
 
 // camera is the view of the frame being drawn.

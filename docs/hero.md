@@ -15,7 +15,10 @@ go run ./cmd/goje build -target web -name hero -version 0.0.0 -o dist ./examples
 | Move | Arrow keys or WASD | Left stick or directional buttons | Drag a finger on the left half of the screen |
 | Swing | Space | South or west button | Tap the large button at the bottom right |
 | Dash | Shift | East button or right shoulder | Tap the smaller button beside it |
+| Pause | Escape | Start button | None |
 | Restart | R at any time | The swing or dash button after the ending | The swing or dash button after the ending |
+
+The game opens on a title screen. The pause menu resumes, switches the language, opens the options, and restarts, and the options screen rebinds the swing, the dash, and the four moves to the next key or gamepad button you press. Only Escape and Start cannot be bound. The language and the bindings are saved, so they are there at the next start. A menu is reached with the arrow keys, the D-pad or left stick, or a pointer, and chosen with Enter, the south button, or a click. See the [game flow guide](game-flow.md).
 
 Movement follows the screen, so up moves the tomato up the isometric view. A swing commits you for 18 ticks and slows you to half speed, and only the middle of it hurts enemies. A dash makes you immune for 8 ticks and then needs a second to recharge, which the bar under the hearts shows. After a hit you are immune for 45 ticks and blink. An ending ignores the restart buttons for half a second so a swing in progress does not restart the game by accident.
 
@@ -24,7 +27,7 @@ Movement follows the screen, so up moves the tomato up the isometric view. A swi
 Three packages keep the rules apart from the platform:
 
 - `examples/hero/arena` is the rules. It reads no clock and draws nothing, and it uses exact fixed-point arithmetic, so one level and one command history give the same result on every target. Enemies route with `grid.Router`, which the [skirmish](playground.md#the-skirmish) also uses. `Arena.Autopilot` plays a whole game without a person, for tests and smokes.
-- `examples/hero/control` turns keyboard, gamepad, and touch input into one `arena.Command` per tick. It uses integer arithmetic only, because floating point may round differently on desktop and web.
+- `examples/hero/control` turns keyboard, gamepad, and touch input into one `arena.Command` per tick, reading keys and buttons through an [action map](game-flow.md) that the player can rebind. It uses integer arithmetic only, because floating point may round differently on desktop and web.
 - `examples/hero` is the scene. It draws the arena, follows the hero with the camera, plays a sound for each event the rules report, and never feeds anything back into the rules.
 
 The scene implements `StateHash`, so a run can be recorded and replayed with [`replay.Verify`](replays.md). The golden hashes in `arena_test.go` and `game_test.go` change only when a rule, the input mapping, or the arithmetic changes. They are checked natively and as WebAssembly.
