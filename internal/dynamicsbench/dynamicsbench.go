@@ -54,7 +54,7 @@ func New() (*dynamics.Space, error) {
 	if err != nil {
 		return nil, fmt.Errorf("build benchmark world: %w", err)
 	}
-	space, err := dynamics.NewSpace(world, dynamics.Config{})
+	space, err := dynamics.NewSpace(world, nil, dynamics.Config{})
 	if err != nil {
 		return nil, fmt.Errorf("build benchmark space: %w", err)
 	}
@@ -97,6 +97,9 @@ type Report struct {
 	// Awake and Asleep are the per-tick costs of Step with every body moving and with
 	// every body asleep.
 	Awake, Asleep Stats
+	// Terrain is the per-tick cost of Step in the terrain scene: bodies on ramps and stairs
+	// with moving platforms, all awake.
+	Terrain Stats
 	// Mallocs counts heap allocations during the measured ticks of both phases.
 	Mallocs uint64
 	// Hash is Space.Hash after warm-up and the awake ticks, and SleepHash after the
@@ -104,6 +107,8 @@ type Report struct {
 	// JSON.
 	Hash      uint64 `json:",string"`
 	SleepHash uint64 `json:",string"`
+	// TerrainHash is the hash of the terrain scene after warm-up and its measured ticks.
+	TerrainHash uint64 `json:",string"`
 }
 
 // Run warms the scene up for warmup ticks, measures ticks awake ticks, stops every body
@@ -149,9 +154,32 @@ func Run(warmup, ticks int) (Report, error) {
 		return Report{}, err
 	}
 	runtime.ReadMemStats(&after)
+	mallocs += after.Mallocs - before.Mallocs
+	sleepHash := space.Hash()
+
+	terrain, err := NewTerrain()
+	if err != nil {
+		return Report{}, err
+	}
+	for range warmup {
+		if stepErr := terrain.Step(); stepErr != nil {
+			return Report{}, stepErr
+		}
+	}
+	runtime.ReadMemStats(&before)
+	samples := make([]float64, ticks)
+	for i := range ticks {
+		start := time.Now()
+		if stepErr := terrain.Step(); stepErr != nil {
+			return Report{}, stepErr
+		}
+		samples[i] = float64(time.Since(start).Nanoseconds()) / 1000
+	}
+	runtime.ReadMemStats(&after)
 	return Report{
 		Bodies: Bodies, Ticks: ticks, Awake: percentiles(awake), Asleep: percentiles(asleep),
-		Mallocs: mallocs + after.Mallocs - before.Mallocs, Hash: hash, SleepHash: space.Hash(),
+		Terrain: percentiles(samples), Mallocs: mallocs + after.Mallocs - before.Mallocs,
+		Hash: hash, SleepHash: sleepHash, TerrainHash: terrain.Space().Hash(),
 	}, nil
 }
 

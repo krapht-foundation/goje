@@ -106,7 +106,7 @@ run-desktop: build-desktop ## Open the native playground window
 smoke-desktop: ## Check all playground fixtures in native windows
 	mkdir -p "$(BUILD_DIR)"
 	$(GO) build -tags goje_smoke -o "$(BUILD_DIR)/playground-smoke" ./cmd/playground
-	for scenario in --pickup --courtyard --authored --yard --skirmish --outpost; do \
+	for scenario in --pickup --courtyard --authored --yard --terrace --skirmish --outpost; do \
 		$(PYTHON) -c 'import subprocess, sys; subprocess.run(sys.argv[1:], check=True, timeout=30)' "$(BUILD_DIR)/playground-smoke" $$scenario || exit 1; \
 	done
 

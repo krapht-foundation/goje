@@ -6,10 +6,10 @@ A body is a particle with a shape. It has no rotation, so a box stays an axis-al
 
 ## Make a space
 
-Build a `collide.World` for the walls, floors, and decks, and make a `dynamics.Space` over it. A zero `Config` field means its default, which the [specification](../specs/dynamics-m35.md#space-and-configuration) lists.
+Build a `collide.World` for the walls and solid floors, and make a `dynamics.Space` over it. The second argument is a `collide.Ground` of ramps and walkable surfaces, described [below](#add-ground), and nil means none. A zero `Config` field means its default, which the [specification](../specs/dynamics-m35.md#space-and-configuration) lists.
 
 ```go
-space, err := dynamics.NewSpace(world, dynamics.Config{
+space, err := dynamics.NewSpace(world, nil, dynamics.Config{
 	Gravity: -fixed.FineOne / 2, // Half a pixel per tick squared, pulling down.
 })
 if err != nil {
@@ -47,6 +47,29 @@ for _, c := range space.Events() {
 
 An error from `Step` wraps `ErrEmbedded` only when a defect leaves a body inside a wall. Events are output only, so they never change the simulation. A step that has more than 4,096 contacts reports the excess in `Dropped`.
 
+## Add ground
+
+A `collide.Ground` is a set of *surfaces*: walkable regions of the board with a height. A surface holds a body up and never blocks it by itself, so walls, ceilings, and anything a body must not enter stay solids in the `collide.World`. Build the ground once and pass it to `NewSpace`.
+
+```go
+ground, err := collide.NewGround(width, height, []collide.Surface{
+	// A ramp over four tiles that rises 32 pixels along +X.
+	{ID: 1, Footprint: tileRect(4, 2, 8, 5), Kind: collide.RampPosX, Low: 0, High: 32},
+	// A ledge that a body can jump up through and stand on.
+	{ID: 2, Footprint: tileRect(10, 2, 13, 5), Kind: collide.Flat, Low: 40, High: 40, OneWay: true},
+})
+space, err := dynamics.NewSpace(world, ground, dynamics.Config{
+	Gravity:    -fixed.FineOne / 2,
+	StepHeight: 8, // Pixels a body climbs by walking, and follows down.
+})
+```
+
+- **Step height.** `StepHeight` is zero by default, which turns off ramps and stairs. With a step height, a body walks onto a surface or a solid whose top is within a step above its bottom, and follows the ground down by up to a step. A stair is a row of ordinary solids whose tops rise by no more than the step height.
+- **Ramps.** A body on a ramp stands on the highest height anywhere under its footprint, so it never sinks into an upward slope and hovers a little over a downward one. A ramp steeper than a body's friction pulls the body downhill. A controller that holds a body in place, or walks it, sets its velocity every tick.
+- **Cliffs.** A surface that is taller than a step, and shorter than the body, stops the move on the axis that reaches it, and the body slides along its foot. There is no sweep against surfaces, so a fast body stops short of one by up to a substep of its motion. Raise `Substeps` if that shows.
+- **One-way ledges.** A one-way surface holds a body up only from above. A body rises through it from below and lands on it, and never walks into it. `space.DropThrough(id, ticks)` makes a body fall through for that many ticks.
+- **Moving platforms.** A body of infinite mass that you move with `SetVelocity` each tick carries the bodies standing on it, and the bodies standing on those. A rider keeps its own velocity, so it does not inherit the platform's momentum when it steps off, and a platform that is stopped by a wall stops its riders with it. A rider that would be carried into a wall stays behind.
+
 ## What to expect
 
 - **Substeps.** `Substeps` of 2, 4, or 8 runs the step that many times per tick with a smaller time. Raise it for fast bodies or tall bounces. A body cannot tunnel through a wall at any speed, but it can pass through another body thinner than its step.
@@ -57,4 +80,4 @@ An error from `Step` wraps `ErrEmbedded` only when a defect leaves a body inside
 
 ## Cost
 
-`make benchmark-dynamics` steps 2,048 bodies of 3/8 tile on a 64 × 64 board with solid pillars on about one tile in six, first all awake and then all asleep, natively, as WebAssembly under Node, and in Chromium. See the [measurements](dynamics-performance.md).
+`make benchmark-dynamics` steps 2,048 bodies of 3/8 tile on a 64 × 64 board with solid pillars on about one tile in six: first all awake, then all asleep, and then awake again on ground with ramps, stairs, and sixteen moving platforms. It runs natively, as WebAssembly under Node, and in Chromium. See the [measurements](dynamics-performance.md).

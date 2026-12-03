@@ -31,6 +31,7 @@ const (
 	maxFriction    = 16
 	maxCorrection  = 32 // units of 1/256 tile per body per substep in the plane
 	maxLift        = 4  // pixels per body per substep in height
+	maxStepHeight  = 1024
 )
 
 var (
@@ -65,6 +66,10 @@ type Config struct {
 	Substeps int
 	// Iterations is the number of contact solver passes per substep, 1 to 16. Default 4.
 	Iterations int
+	// StepHeight is the largest rise, in whole pixels, that a body climbs by walking, and
+	// the largest drop that it follows, 0 to 1,024. Default 0, which turns off stairs,
+	// ramps, and following the ground down.
+	StepHeight int32
 	// Slop is the planar penetration, in units of 1/256 tile, that is left alone.
 	// Default 1.
 	Slop fixed.Num
@@ -113,6 +118,8 @@ func (c Config) resolve() (Config, error) {
 		return c, fmt.Errorf("%w: Substeps must be 1, 2, 4, or 8", ErrInvalid)
 	case c.Iterations < 1 || c.Iterations > 16:
 		return c, fmt.Errorf("%w: Iterations must be 1–16", ErrInvalid)
+	case c.StepHeight < 0 || c.StepHeight > maxStepHeight:
+		return c, fmt.Errorf("%w: StepHeight must be 0–%d", ErrInvalid, maxStepHeight)
 	case c.Slop < 0 || c.Slop > fixed.One:
 		return c, fmt.Errorf("%w: Slop must be at most a tile", ErrInvalid)
 	case c.RestSpeed < 0 || c.SleepSpeed < fixed.FineOne/4096 || c.EventImpulse < 0:
@@ -164,12 +171,18 @@ type Body struct {
 	// Calm counts the calm ticks in a row, and Asleep is set once it reaches SleepTicks.
 	Calm   uint16
 	Asleep bool
+	// Supported is set when the last substep ended with the body standing on a surface, the
+	// top of a solid, or the floor. A body standing on another body is not supported in this
+	// sense, so that it does not follow the ground down into what carries it.
+	Supported bool
+	// DropTicks is how many more ticks the body ignores one-way surfaces.
+	DropTicks uint16
 
 	// disturbed, restsBelow, and restsAbove are scratch state of one step: a touching
 	// body that moved, and a body that this substep stopped on a support or under a ceiling.
-	disturbed, restsBelow, restsAbove bool
-	size                              fixed.Vec2
-	half                              fixed.FineVec2
+	disturbed, restsBelow, restsAbove, grounded, pulled, carried, carrier bool
+	size                                                                  fixed.Vec2
+	half                                                                  fixed.FineVec2
 }
 
 // sync rebuilds the shape that collide sees.
@@ -194,6 +207,8 @@ type Contact struct {
 	// solid, or zero for the board's edge or the floor.
 	A, B   uint64
 	Static bool
+	// Ground is set, with Static, when B is the ID of a surface and not of a solid.
+	Ground bool
 	// Normal is the unit vector from A toward B.
 	Normal Vec3
 	// Impulse is the total normal impulse over the tick, in mass times speed.
@@ -203,6 +218,7 @@ type Contact struct {
 // Space is a set of bodies in a collide.World. It is not safe for concurrent use.
 type Space struct {
 	world         *collide.World
+	ground        *collide.Ground // Nil means no surfaces.
 	bodies        *collide.Bodies
 	width, height int
 	cfg           Config
@@ -218,23 +234,37 @@ type Space struct {
 	events   []Contact
 	dropped  int
 	ids      []uint64
+	riders   []int
 	hits     []collide.Hit
 	scratch  []byte
 }
 
-// NewSpace makes an empty space for the world, which it never changes.
-func NewSpace(world *collide.World, cfg Config) (*Space, error) {
+// NewSpace makes an empty space for the world and its ground, which it never changes.
+// The ground may be nil, and otherwise it must be for a board of the world's size.
+func NewSpace(world *collide.World, ground *collide.Ground, cfg Config) (*Space, error) {
 	cfg, err := cfg.resolve()
 	if err != nil {
 		return nil, err
 	}
 	w, h := world.Size()
+	if ground != nil {
+		if gw, gh := ground.Size(); gw != w || gh != h {
+			return nil, fmt.Errorf(
+				"%w: the ground is %d × %d tiles and the world %d × %d",
+				ErrInvalid,
+				gw,
+				gh,
+				w,
+				h,
+			)
+		}
+	}
 	bodies, err := collide.NewBodies(w, h)
 	if err != nil {
 		return nil, fmt.Errorf("dynamics: %w", err)
 	}
 	return &Space{
-		world: world, bodies: bodies, width: w, height: h, cfg: cfg,
+		world: world, ground: ground, bodies: bodies, width: w, height: h, cfg: cfg,
 		dt:       fixed.FineOne / fixed.Fine(cfg.Substeps),
 		events:   make([]Contact, 0, 64),
 		contacts: make([]contact, 0, 256),
@@ -381,9 +411,12 @@ func (s *Space) inside(b *Body) bool {
 }
 
 // touchesSolid reports whether the body's shape overlaps a solid it interacts with.
-func (s *Space) touchesSolid(b *Body) bool {
+func (s *Space) touchesSolid(b *Body) bool { return s.touchesSolidAs(b.Shape) }
+
+// touchesSolidAs reports whether the shape overlaps a solid it interacts with.
+func (s *Space) touchesSolidAs(shape collide.Shape) bool {
 	var err error
-	s.hits, err = s.world.Query(s.hits[:0], nil, b.Shape)
+	s.hits, err = s.world.Query(s.hits[:0], nil, shape)
 	if err != nil {
 		return true // A malformed shape is refused, so report it as unusable.
 	}
@@ -417,6 +450,21 @@ func (s *Space) Remove(id uint64) bool {
 func (s *Space) wake(b *Body) {
 	b.Asleep, b.Calm = false, 0
 	b.restsBelow, b.restsAbove = false, false // A sleeper's flags are stale.
+}
+
+// DropThrough makes a body ignore one-way surfaces for the given number of ticks, 1 to
+// 65,535, and wakes it.
+func (s *Space) DropThrough(id uint64, ticks int) error {
+	i, ok := s.find(id)
+	if !ok {
+		return fmt.Errorf("%w: %d", ErrNotFound, id)
+	}
+	if ticks < 1 || ticks > 65535 {
+		return fmt.Errorf("%w: ticks must be 1–65535", ErrInvalid)
+	}
+	s.list[i].DropTicks = uint16(ticks) // #nosec G115 -- checked above.
+	s.wake(&s.list[i])
+	return nil
 }
 
 // SetVelocity replaces a body's velocity and wakes it.

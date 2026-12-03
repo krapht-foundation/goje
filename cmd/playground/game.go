@@ -79,6 +79,10 @@ func (s *scene) move(horizontal, vertical int) {
 	}
 }
 
+// playgroundConfig builds the shared host configuration. Only the goje_bench build passes ground
+// art.
+//
+//nolint:unparam // see above
 func playgroundConfig(ground image.Image) platform.Config {
 	// Pack once per host run. Pickup and patrol only need the marker.
 	bounds := markerRegion

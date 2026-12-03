@@ -296,6 +296,211 @@ async function smokeYard(browser, url) {
 }
 
 /**
+ * Walk the terrace with real keyboard input while page time is paused, so each step advances
+ * about one 60 Hz tick: up the ramp and the stair, jump up through the one-way ledge and drop
+ * back through it, and jump onto the lift and ride it up. The scout is read from its pixels:
+ * its body stands at its own height and its shadow stays on the floor, so the shadow gives
+ * the ground position and the gap between them the height. A scene that ignored the ground
+ * would keep the scout at height zero. Logical coordinates are 320 × 200 at four device pixels
+ * each; a ground point (x, y) in tiles at a height appears at
+ * (136 + 16 (x − y), 44 + 8 (x + y) − height).
+ * @param {import("playwright").Browser} browser - Running Chromium instance.
+ * @param {string} url - Loopback terrace URL.
+ * @returns {Promise<void>} Resolves after the ramp, stair, ledge, drop, lift, and reset.
+ */
+async function smokeTerrace(browser, url) {
+  const page = await browser.newPage({ viewport: { width: 640, height: 400 }, deviceScaleFactor: 2 });
+  try {
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.clock.install();
+    await page.goto(url, { timeout: 15_000 });
+    const canvas = page.locator("#goje");
+    const marker = [248, 164, 76], shadow = [7, 13, 22];
+    const ramp = [86, 168, 98], stair = [176, 128, 204], ledge = [235, 200, 75], lift = [90, 160, 240];
+    const scale = 4, bodyHeight = 14, liftHeight = 12;
+    /** @returns {Promise<PNG>} The presented frame. */
+    const shoot = async () => PNG.sync.read(await canvas.screenshot({ timeout: 3_000 }));
+    /**
+     * @param {number} x - Ground column in tiles.
+     * @param {number} y - Ground row in tiles.
+     * @param {number} z - Height in pixels.
+     * @returns {[number, number]} Logical pixel just above and left of the tile's center.
+     */
+    const tile = (x, y, z) => [Math.floor(136 + 16 * (x - y)) - 2, Math.floor(44 + 8 * (x + y) - z) - 2];
+    /**
+     * @param {PNG} frame - Decoded screenshot.
+     * @param {[number, number]} point - Logical pixel.
+     * @param {number[]} color - Expected RGB.
+     * @returns {boolean} Whether the logical pixel's center has the color.
+     */
+    const is = (frame, [x, y], color) => pixelIs(frame, x * scale + scale / 2, y * scale + scale / 2, color);
+    /**
+     * Read the scout from its body and its floor shadow.
+     * @param {PNG} frame - Decoded screenshot.
+     * @returns {{ x: number, y: number, z: number } | null} Ground position in tiles and height in pixels.
+     */
+    const pose = frame => {
+      const body = spriteCenter(frame, marker), floor = spriteCenter(frame, shadow);
+      if (body === null || floor === null) return null;
+      const fx = (floor.x + 0.5) / scale, fy = (floor.y + 0.5) / scale;
+      const sum = (fy - 44) / 8, difference = (fx - 136) / 16;
+      return { x: (sum + difference) / 2, y: (sum - difference) / 2, z: fy - ((body.y + 0.5) / scale + bodyHeight / 2) };
+    };
+    /**
+     * @param {{ x: number, y: number, z: number } | null} at - Scout pose.
+     * @param {number} x - Expected ground column.
+     * @param {number} y - Expected ground row.
+     * @param {number} z - Expected height.
+     * @returns {boolean} Whether the pose is within a tenth of a tile and a pixel and a half.
+     */
+    const near = (at, x, y, z) => at !== null && Math.abs(at.x - x) < 0.1 && Math.abs(at.y - y) < 0.1 && Math.abs(at.z - z) < 1.5;
+    /** @param {PNG} frame - Decoded screenshot. @returns {boolean} Whether the scene shows its spawn. */
+    const atSpawn = frame => near(pose(frame), 1, 2.5, 0) && is(frame, tile(2.5, 0.5, 4), ramp) &&
+      is(frame, tile(4.5, 4.5, 24), stair) && is(frame, tile(6.5, 3.5, 40), ledge) &&
+      is(frame, tile(7.5, 0.5, liftHeight), lift);
+    /** @returns {Promise<PNG>} The frame after one more tick. */
+    const step = async () => {
+      await page.clock.runFor(17);
+      return shoot();
+    };
+    /**
+     * Step until a frame satisfies a condition.
+     * @param {string} description - Expected state for the failure message.
+     * @param {(frame: PNG) => boolean} matches - Frame predicate.
+     * @param {number} [limit=400] - Maximum steps.
+     * @returns {Promise<PNG>} The matching frame.
+     */
+    const until = async (description, matches, limit = 400) => {
+      for (let i = 0; i < limit; i++) {
+        const frame = await step();
+        if (matches(frame)) return frame;
+      }
+      return assert.fail(`The terrace never showed ${description}`);
+    };
+    /** @type {Set<string>} */
+    const down = new Set();
+    /**
+     * Hold exactly these keys, releasing the others.
+     * @param {string[]} keys - Key names.
+     * @returns {Promise<void>} Resolves once the keyboard matches.
+     */
+    const hold = async keys => {
+      for (const key of [...down]) if (!keys.includes(key)) { await page.keyboard.up(key); down.delete(key); }
+      for (const key of keys) if (!down.has(key)) { await page.keyboard.down(key); down.add(key); }
+    };
+    /**
+     * Keys relative to the screen that walk along a ground direction.
+     * @param {number} gx - Ground X direction, −1, 0, or 1.
+     * @param {number} gy - Ground Y direction, −1, 0, or 1.
+     * @returns {string[]} Key names.
+     */
+    const keysFor = (gx, gy) => [
+      ...(gx - gy > 0 ? ["ArrowRight"] : gx - gy < 0 ? ["ArrowLeft"] : []),
+      ...(gx + gy > 0 ? ["ArrowDown"] : gx + gy < 0 ? ["ArrowUp"] : []),
+    ];
+    /**
+     * Walk the scout along a route, as the headless tests do, from what the frames show.
+     * @param {number[][]} route - Ground points in tiles.
+     * @param {(at: { x: number, y: number, z: number }) => void} [seen] - Called for each pose.
+     * @returns {Promise<void>} Resolves with the scout within a step of the last point.
+     */
+    const walk = async (route, seen = () => {}) => {
+      const towards = d => Math.abs(d) > 0.08 ? Math.sign(d) : 0;
+      for (const [tx, ty] of route) {
+        for (let i = 0; ; i++) {
+          assert.ok(i < 600, `The terrace scout never reached (${tx}, ${ty})`);
+          const at = pose(await step());
+          assert.ok(at !== null, "The scout was not drawn");
+          seen(at);
+          const gx = towards(tx - at.x), gy = towards(ty - at.y);
+          await hold(keysFor(gx, gy));
+          if (gx === 0 && gy === 0) break;
+        }
+      }
+    };
+
+    // Unpaused frames settle the first draw; then freeze time so steps are explicit.
+    const deadline = Date.now() + 8_000;
+    while (!atSpawn(await shoot())) assert.ok(Date.now() < deadline, "The terrace never showed its spawn");
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
+    await canvas.focus();
+    await until("the spawn after the paused clock started", atSpawn);
+
+    // The ramp lifts the scout 24 pixels to its landing.
+    await walk([[1, 1], [5.5, 1]]);
+    const landing = await until("the scout on the ramp's landing", frame => near(pose(frame), 5.5, 1, 24), 40);
+    assert.ok(is(landing, tile(2.5, 0.5, 4), ramp), "The ramp was not drawn");
+    await page.keyboard.press("r");
+    await hold([]);
+    await until("the spawn after reset", atSpawn);
+
+    // The stair lifts it one step at a time, 8 pixels each.
+    const heights = new Set();
+    await walk([[1, 4], [4.5, 4]], at => heights.add(Math.round(at.z / 8)));
+    await until("the scout on the top step", frame => near(pose(frame), 4.5, 4, 24), 40);
+    assert.ok([1, 2, 3].every(step => heights.has(step)), `The scout skipped a step: ${[...heights]}`);
+    await page.keyboard.press("r");
+    await hold([]);
+    await until("the spawn after the second reset", atSpawn);
+
+    // Below the ledge the scout stands on the floor, jumps up through it, and lands on it.
+    await walk([[7, 2.5], [7, 4]]);
+    await hold([]);
+    let apex = 0;
+    const under = pose(await step());
+    assert.ok(under !== null && under.z < 1.5 && Math.abs(under.x - 7) < 0.25, "The ledge held the scout up");
+    await page.keyboard.press("Space");
+    await until("the scout landed on the ledge", frame => {
+      const at = pose(frame);
+      if (at !== null) apex = Math.max(apex, at.z);
+      return at !== null && Math.abs(at.z - 40) < 1.5 && apex > 48;
+    }, 100);
+    for (let i = 0; i < 3; i++) await step(); // Let the landing settle: only a supported scout drops.
+
+    // Down and Space drop it back through the ledge to the floor, under the same place.
+    await hold(["ArrowDown", "Space"]);
+    await step();
+    await hold([]);
+    await until("the scout dropped through the ledge", frame => {
+      const at = pose(frame);
+      return at !== null && Math.abs(at.z) < 1.5 && at.x > 6 && at.x < 8 && at.y > 3 && at.y < 5;
+    }, 100);
+    await page.keyboard.press("r");
+    await until("the spawn after the third reset", atSpawn);
+
+    // The lift: jump onto it from its south edge while it rests, and ride it up 24 pixels.
+    await walk([[7, 2.4]]);
+    await hold([]);
+    await page.keyboard.press("Space");
+    // Once above the lift's top, steer north over it, and let go when the scout is over it.
+    for (let i = 0, over = false; !over; i++) {
+      assert.ok(i < 40, "The scout never got over the lift");
+      const at = pose(await step());
+      assert.ok(at !== null, "The scout was not drawn");
+      over = at.z > liftHeight + 2 && at.y < 1.7;
+      await hold(at.z > liftHeight + 2 && !over ? keysFor(0, -1) : []);
+    }
+    const aboard = await until("the scout standing on the lift", frame => {
+      const at = pose(frame);
+      return at !== null && Math.abs(at.z - liftHeight) < 1.5 && at.y < 2 && is(frame, tile(7.5, 0.5, liftHeight), lift);
+    }, 100);
+    const before = pose(aboard);
+    const top = await until("the scout carried up with the lift", frame => {
+      const at = pose(frame);
+      return at !== null && Math.abs(at.z - (24 + liftHeight)) < 1.5;
+    }, 400);
+    const after = pose(top);
+    assert.ok(Math.abs(after.x - before.x) < 0.1 && Math.abs(after.y - before.y) < 0.1,
+      `The lift did not carry the scout straight up: ${JSON.stringify({ before, after })}`);
+    assert.ok(is(top, tile(7.5, 0.5, 24 + liftHeight), lift), "The lift was not drawn raised under the scout");
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+}
+
+/**
  * Play the skirmish with real mouse and keyboard input while page time is paused, so each step
  * advances about one 60 Hz tick. Scout 1 is selected and ordered across the alarm line, the guards
  * wake and shoot, and the fight runs to its recorded end: both guards and scout 1 fall and scout 2
@@ -949,11 +1154,11 @@ async function smokeAuthored(browser, url, shortcut, sprite = false) {
   }
 }
 
-const mode = ["--sprite", "--yard", "--outpost"].find(flag => flag === process.argv[2]);
+const mode = ["--sprite", "--yard", "--terrace", "--outpost"].find(flag => flag === process.argv[2]);
 const sprite = mode === "--sprite";
 const editedDirectory = process.argv[mode ? 3 : 2];
 if (process.argv.length > (mode ? 4 : 3) || (mode && editedDirectory === undefined)) {
-  throw new Error("Usage: node scripts/smoke-web.mjs [EDITED_WEB_DIR | --sprite SPRITE_WEB_DIR | --yard YARD_WEB_DIR | --outpost OUTPOST_WEB_DIR]");
+  throw new Error("Usage: node scripts/smoke-web.mjs [EDITED_WEB_DIR | --sprite SPRITE_WEB_DIR | --yard YARD_WEB_DIR | --terrace TERRACE_WEB_DIR | --outpost OUTPOST_WEB_DIR]");
 }
 const server = await servePlayground(0, editedDirectory);
 try {
@@ -967,6 +1172,10 @@ try {
       await smokeYard(browser, `http://127.0.0.1:${server.address().port}/?fixture=yard`);
       console.log("Browser smoke passed: Level Builder zones drove the yard's slide along a wall, doorway lamp, " +
         "walk beneath a raised deck, reset, and focus loss");
+    } else if (mode === "--terrace") {
+      await smokeTerrace(browser, `http://127.0.0.1:${server.address().port}/?fixture=terrace`);
+      console.log("Browser smoke passed: terrace ramp, stair, one-way ledge and drop, and lift, with the scout " +
+        "drawn at its height");
     } else if (sprite) {
       await smokeAuthored(browser, `http://127.0.0.1:${server.address().port}/`, false, true);
       console.log("Browser smoke passed: authored scout hop airborne with cyan paint at motion ticks 13 and 16, " +
@@ -1027,6 +1236,9 @@ try {
         await smokeYard(browser, `http://127.0.0.1:${server.address().port}/?fixture=yard`);
         console.log("Browser smoke passed: yard slide along a wall, doorway lamp, walk beneath a raised deck, " +
           "reset, and focus loss");
+        await smokeTerrace(browser, `http://127.0.0.1:${server.address().port}/?fixture=terrace`);
+        console.log("Browser smoke passed: terrace ramp, stair, one-way ledge and drop, and lift, with the scout " +
+          "drawn at its height");
         await smokeSkirmish(browser, `http://127.0.0.1:${server.address().port}/?fixture=skirmish`);
         console.log("Browser smoke passed: skirmish selection, order, alarm, bolts, damage, defeat, and reset");
         await smokeOutpost(browser, `http://127.0.0.1:${server.address().port}/?fixture=outpost`);

@@ -70,6 +70,11 @@ func smokeCases() []smokeCase {
 			"yard slide along a wall, doorway lamp, walk beneath a raised deck, and reset",
 		},
 		{
+			"--terrace",
+			runTerraceSmoke,
+			"terrace ramp, stair, one-way ledge and drop, and lift, with the scout drawn at its height",
+		},
+		{
 			"--skirmish",
 			runSkirmishSmoke,
 			"skirmish selection, order, alarm, bolts, damage, defeat, and reset",

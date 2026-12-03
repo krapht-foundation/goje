@@ -10,8 +10,8 @@ import (
 
 const (
 	stateMagic   = "GDYN"
-	stateVersion = 1
-	bodySize     = 8 + 1 + 4 + 4 + 4 + 4 + 4 + 8*3 + 8*3 + 8*3 + 8*4 + 2 + 1
+	stateVersion = 2
+	bodySize     = 8 + 1 + 4 + 4 + 4 + 4 + 4 + 8*3 + 8*3 + 8*3 + 8*4 + 2 + 1 + 1 + 2
 )
 
 // AppendState appends the complete state of the space in the layout of
@@ -25,6 +25,7 @@ func (s *Space) AppendState(dst []byte) []byte {
 	dst = put(dst, int64(c.PixelsPerTile), 4)
 	dst = put(dst, int64(c.Substeps), 4)
 	dst = put(dst, int64(c.Iterations), 4)
+	dst = put(dst, int64(c.StepHeight), 4)
 	dst = put(dst, int64(c.SleepTicks), 2)
 	dst = put(dst, 0, 2)
 	dst = put(dst, int64(c.Slop), 4)
@@ -53,6 +54,8 @@ func (s *Space) AppendState(dst []byte) []byte {
 		}
 		dst = put(dst, int64(b.Calm), 2)
 		dst = put(dst, int64(boolInt(b.Asleep)), 1)
+		dst = put(dst, int64(boolInt(b.Supported)), 1)
+		dst = put(dst, int64(b.DropTicks), 2)
 	}
 	return dst
 }
@@ -117,6 +120,7 @@ func (s *Space) Restore(data []byte) error {
 	c.PixelsPerTile = int32(r.u32()) // #nosec G115 -- reinterpretation.
 	c.Substeps = int(r.u32())
 	c.Iterations = int(r.u32())
+	c.StepHeight = int32(r.u32()) // #nosec G115 -- reinterpretation.
 	c.SleepTicks = int(r.u16())
 	_ = r.u16()
 	c.Slop = r.num()
@@ -157,6 +161,14 @@ func (s *Space) Restore(data []byte) error {
 		default:
 			return fmt.Errorf("%w: body %d: bad sleep flag", ErrInvalid, b.ID)
 		}
+		switch flag := r.u8(); flag {
+		case 0:
+		case 1:
+			b.Supported = true
+		default:
+			return fmt.Errorf("%w: body %d: bad supported flag", ErrInvalid, b.ID)
+		}
+		b.DropTicks = r.u16()
 		if len(list) > 0 && b.ID <= list[len(list)-1].ID || b.ID == 0 {
 			return fmt.Errorf("%w: body IDs must be nonzero and ascending", ErrInvalid)
 		}

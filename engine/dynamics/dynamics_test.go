@@ -31,7 +31,7 @@ func newSpace(tb testing.TB, solids []collide.Shape, cfg dynamics.Config) *dynam
 	if err != nil {
 		tb.Fatal(err)
 	}
-	space, err := dynamics.NewSpace(world, cfg)
+	space, err := dynamics.NewSpace(world, nil, cfg)
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -421,16 +421,17 @@ func TestRestoreRefusesBadStateAndChangesNothing(t *testing.T) {
 	before := s.Hash()
 	mutate := func(f func([]byte) []byte) []byte { return f(slices.Clone(good)) }
 	for name, data := range map[string][]byte{
-		"empty":           nil,
-		"truncated":       good[:len(good)-1],
-		"trailing":        append(slices.Clone(good), 0),
-		"bad magic":       mutate(func(b []byte) []byte { b[0] = 'X'; return b }),
-		"bad version":     mutate(func(b []byte) []byte { b[4] = 9; return b }),
-		"other config":    mutate(func(b []byte) []byte { b[6] ^= 1; return b }),
-		"bad sleep flag":  mutate(func(b []byte) []byte { b[len(b)-1] = 2; return b }),
-		"count too large": mutate(func(b []byte) []byte { b[62] = 0xff; return b }),
-		"zeroed first ID": mutate(func(b []byte) []byte { clear(b[78:86]); return b }),
-		"descending IDs":  mutate(func(b []byte) []byte { b[78] = 0xff; return b }),
+		"empty":              nil,
+		"truncated":          good[:len(good)-1],
+		"trailing":           append(slices.Clone(good), 0),
+		"bad magic":          mutate(func(b []byte) []byte { b[0] = 'X'; return b }),
+		"bad version":        mutate(func(b []byte) []byte { b[4] = 9; return b }),
+		"other config":       mutate(func(b []byte) []byte { b[6] ^= 1; return b }),
+		"bad sleep flag":     mutate(func(b []byte) []byte { b[len(b)-4] = 2; return b }),
+		"bad supported flag": mutate(func(b []byte) []byte { b[len(b)-3] = 2; return b }),
+		"count too large":    mutate(func(b []byte) []byte { b[66] = 0xff; return b }),
+		"zeroed first ID":    mutate(func(b []byte) []byte { clear(b[82:90]); return b }),
+		"descending IDs":     mutate(func(b []byte) []byte { b[82] = 0xff; return b }),
 	} {
 		if err := s.Restore(
 			data,

@@ -27,6 +27,9 @@ type contact struct {
 	accT     fixed.FineVec2
 	ia, ib   fixed.Fine // Inverse masses, zero for a body that does not move.
 	friction fixed.Fine
+	// zeroA and zeroB make a body's velocity count as zero in the contact: a platform that
+	// carried its rider by displacement does not also drag it by contact.
+	zeroA, zeroB bool
 }
 
 // Step advances the space by one tick. It returns ErrEmbedded, wrapped, if a body could
@@ -50,12 +53,17 @@ func (s *Space) substep() error {
 		if b.Asleep {
 			continue
 		}
-		b.restsBelow, b.restsAbove = false, false
+		b.restsBelow, b.restsAbove, b.grounded, b.carrier = false, false, false, false
+		carry := b.InverseMass == 0 && b.Velocity != (Vec3{})
+		if carry {
+			s.collectRiders(i)
+		}
 		s.integrate(b)
-		before := b.Shape
+		before, from, fromZ := b.Shape, b.Position, b.Z
 		if err := s.movePlanar(b); err != nil {
 			return err
 		}
+		s.snap(b)
 		if err := s.moveVertical(b); err != nil {
 			return err
 		}
@@ -65,8 +73,72 @@ func (s *Space) substep() error {
 				return err
 			}
 		}
+		if carry {
+			d := Vec3{X: b.Position.X.Sub(from.X), Y: b.Position.Y.Sub(from.Y), Z: b.Z.Sub(fromZ)}
+			b.carrier = d != (Vec3{})
+			if err := s.carryRiders(d); err != nil {
+				return err
+			}
+		}
 	}
-	return s.solveContacts()
+	if err := s.solveContacts(); err != nil {
+		return err
+	}
+	for i := range s.list {
+		if b := &s.list[i]; !b.Asleep {
+			b.Supported = b.grounded
+		}
+	}
+	return nil
+}
+
+// collectRiders finds the bodies standing on the platform at index p, and the bodies
+// standing on those, and leaves them in s.riders marked as carried. A body stands on
+// another when its bottom is exactly the other's top and the footprints overlap.
+func (s *Space) collectRiders(p int) {
+	s.riders = append(s.riders[:0], p)
+	s.list[p].carried = true
+	for k := 0; k < len(s.riders); k++ {
+		base := &s.list[s.riders[k]]
+		top := base.top()
+		bottom := floorPixels(top)
+		s.ids = s.bodies.Overlaps(
+			s.ids[:0],
+			base.Shape.Footprint,
+			collide.Interval{Bottom: bottom - 1, Top: bottom + 2},
+		)
+		for _, id := range s.ids {
+			j, _ := s.find(id)
+			r := &s.list[j]
+			if r.carried || r.InverseMass == 0 || r.Z != top || !interacts(base.Shape, r.Shape) {
+				continue
+			}
+			if _, _, ok := collide.Separation(base.Shape, r.Shape); ok {
+				r.carried = true
+				s.riders = append(s.riders, j)
+			}
+		}
+	}
+}
+
+// carryRiders shifts the riders that collectRiders found by the displacement of their
+// platform, which is the first of them, and clears the marks.
+func (s *Space) carryRiders(d Vec3) error {
+	for k, j := range s.riders {
+		r := &s.list[j]
+		r.carried = false
+		if k == 0 || d == (Vec3{}) {
+			continue
+		}
+		at, z := r.Position, r.Z
+		if err := s.shift(r, d); err != nil {
+			return err
+		}
+		if r.Position != at || r.Z != z {
+			s.wake(r)
+		}
+	}
+	return nil
 }
 
 // integrate changes the velocity of a body of finite mass by its forces, gravity, and
@@ -84,6 +156,32 @@ func (s *Space) integrate(b *Body) {
 	v.X = mulTrunc(v.X.Add(ax.Mul(s.dt)), keep).Clamp(-planar, planar)
 	v.Y = mulTrunc(v.Y.Add(ay.Mul(s.dt)), keep).Clamp(-planar, planar)
 	v.Z = v.Z.Add(az.Mul(s.dt)).Clamp(-vertical, vertical)
+	b.pulled = false
+	if b.Supported && s.ground != nil && s.cfg.Gravity < 0 {
+		s.pull(b)
+	}
+}
+
+// pull accelerates a body that stands on a ramp downhill by gravity's planar part along
+// the slope, g·s/(1 + s²) pixels per tick squared for a slope s, in tiles. A body that
+// the friction on landing holds, one with s/(1 + s²) at most its friction, is not pulled
+// at all, so it neither creeps nor stays awake.
+func (s *Space) pull(b *Body) {
+	sup, ok := s.ground.Support(b.Shape.Footprint, b.Z, b.DropTicks > 0)
+	if !ok || sup.Height != b.Z {
+		return
+	}
+	surface, _ := s.ground.Surface(sup.ID)
+	dx, dy := surface.Downhill()
+	slope := surface.Slope(s.cfg.PixelsPerTile)
+	along := slope.Div(fixed.FineOne.Add(slope.Mul(slope)))
+	if (dx == 0 && dy == 0) || along <= b.Friction {
+		return
+	}
+	a := (-s.cfg.Gravity).Mul(along).Mul(s.dt) / fixed.Fine(s.cfg.PixelsPerTile)
+	b.Velocity.X = b.Velocity.X.Add(a * fixed.Fine(dx))
+	b.Velocity.Y = b.Velocity.Y.Add(a * fixed.Fine(dy))
+	b.pulled = true
 }
 
 // hit is where a planar step meets a solid or the edge of the board.
@@ -111,6 +209,22 @@ func (s *Space) movePlanar(b *Body) error {
 	step := fixed.FineVec2{X: b.Velocity.X.Mul(s.dt), Y: b.Velocity.Y.Mul(s.dt)}
 	for hits := 0; ; hits++ {
 		target := b.Position.Add(step)
+		if !s.walkable(b, target) {
+			// A surface that is too tall to climb stops the move on the axis that reaches it.
+			onX := fixed.FineVec2{X: target.X, Y: b.Position.Y}
+			onY := fixed.FineVec2{X: b.Position.X, Y: target.Y}
+			switch {
+			case step.X != 0 && step.Y != 0 && s.walkable(b, onX):
+				step.Y, target = 0, onX
+				b.stop(false, true)
+			case step.X != 0 && step.Y != 0 && s.walkable(b, onY):
+				step.X, target = 0, onY
+				b.stop(true, false)
+			default:
+				b.stop(true, true)
+				return nil
+			}
+		}
 		delta := b.footprintAt(target).Min.Sub(b.Shape.Footprint.Min)
 		if delta == (fixed.Vec2{}) {
 			b.Position = target
@@ -143,7 +257,7 @@ func (s *Space) movePlanar(b *Body) error {
 }
 
 func (s *Space) planarHit(b *Body, delta fixed.Vec2) (best hit, found bool, err error) {
-	h, ok, err := s.world.Sweep(nil, b.Shape, delta)
+	h, ok, err := s.world.Sweep(nil, s.walking(b), delta)
 	if err != nil {
 		return hit{}, false, fmt.Errorf("dynamics: body %d: %w", b.ID, err)
 	}
@@ -157,6 +271,92 @@ func (s *Space) planarHit(b *Body, delta fixed.Vec2) (best hit, found bool, err 
 		best, found = hit{f, n, 0}, true
 	}
 	return best, found, nil
+}
+
+// walking is the shape that a body sweeps along the ground: its own, with the bottom
+// raised by the step height, so that a solid no higher than a step does not stop it.
+func (s *Space) walking(b *Body) collide.Shape {
+	q := b.Shape
+	q.Vertical.Bottom = min(q.Vertical.Bottom+s.cfg.StepHeight, q.Vertical.Top-1)
+	return q
+}
+
+// walkable reports whether the body can stand with its center at p, as far as surfaces
+// go: no surface under the footprint cuts into the body higher than a step above its
+// bottom. A surface at or above the body's top is overhead and does not matter.
+func (s *Space) walkable(b *Body, p fixed.FineVec2) bool {
+	if s.ground == nil {
+		return true
+	}
+	sup, ok := s.ground.Support(b.footprintAt(p), b.top()-1, true)
+	return !ok || sup.Height <= b.Z.Add(pixels(s.cfg.StepHeight))
+}
+
+// stop zeroes the planar velocity components of a body that a tall surface blocked,
+// unless it has infinite mass, which only its game moves.
+func (b *Body) stop(x, y bool) {
+	if b.InverseMass == 0 {
+		return
+	}
+	if x {
+		b.Velocity.X = 0
+	}
+	if y {
+		b.Velocity.Y = 0
+	}
+}
+
+// snap puts a body on the highest support within a step above its bottom, and, if it
+// was supported and is not rising, within a step below it.
+func (s *Space) snap(b *Body) {
+	if s.cfg.StepHeight == 0 {
+		return
+	}
+	step := pixels(s.cfg.StepHeight)
+	h, ok := s.supportBelow(b, b.Z.Add(step), b.Z.Sub(step))
+	switch {
+	case !ok:
+	case h >= b.Z:
+		b.Z, b.restsBelow, b.grounded = h, true, true
+	case b.Supported && b.Velocity.Z <= 0:
+		b.Z, b.restsBelow, b.grounded = h, true, true
+	}
+}
+
+// supportBelow returns the height of the highest support under the body's footprint
+// between low and high: the top of a solid, a surface, or the floor.
+func (s *Space) supportBelow(b *Body, high, low fixed.Fine) (best fixed.Fine, found bool) {
+	if floor := pixels(s.cfg.Floor); floor >= low && floor <= high {
+		best, found = floor, true
+	}
+	if sup, ok := s.ground.Support(
+		b.Shape.Footprint,
+		high,
+		b.DropTicks > 0,
+	); ok &&
+		sup.Height >= low &&
+		(!found || sup.Height > best) {
+		best, found = sup.Height, true
+	}
+	q := b.Shape
+	// A solid whose top is exactly low only touches an interval that starts there.
+	q.Vertical = collide.Interval{Bottom: floorPixels(low) - 1, Top: floorPixels(high) + 1}
+	hits, err := s.world.Query(s.hits[:0], nil, q)
+	s.hits = hits
+	if err != nil {
+		return best, found // A body is well formed, so this does not happen.
+	}
+	for _, h := range hits {
+		if h.Source != collide.Solid {
+			continue
+		}
+		if sh, ok := s.world.Solid(h.ID); ok {
+			if top := pixels(sh.Vertical.Top); top >= low && top <= high && (!found || top > best) {
+				best, found = top, true
+			}
+		}
+	}
+	return best, found
 }
 
 // edgeHit returns where a footprint that moves by delta first leaves the board.
@@ -206,14 +406,14 @@ func sign(n fixed.Num) fixed.Num {
 // off along the normal by a unit, and once more, if not.
 func (s *Space) clearOfSolids(b *Body, n fixed.Vec2) error {
 	for range 2 {
-		if !s.touchesSolid(b) {
+		if !s.touchesSolidAs(s.walking(b)) {
 			return nil
 		}
 		b.Position.X = b.Position.X.Add(fixed.Fine(int64(n.X) << (fixed.FineFrac - 2*fixed.Frac)))
 		b.Position.Y = b.Position.Y.Add(fixed.Fine(int64(n.Y) << (fixed.FineFrac - 2*fixed.Frac)))
 		b.sync()
 	}
-	if s.touchesSolid(b) {
+	if s.touchesSolidAs(s.walking(b)) {
 		return fmt.Errorf("%w: body %d after a hit", ErrEmbedded, b.ID)
 	}
 	return nil
@@ -274,8 +474,9 @@ func floorPixels(
 // fall moves the body down toward target, landing on the highest support between.
 func (s *Space) fall(b *Body, target fixed.Fine) error {
 	bottom, low := floorPixels(b.Z), floorPixels(target)
-	best, found := s.cfg.Floor, target < pixels(s.cfg.Floor)
+	best, found := pixels(s.cfg.Floor), target < pixels(s.cfg.Floor)
 	var id uint64
+	var onSurface bool
 	if low < bottom {
 		q := b.Shape
 		q.Vertical = collide.Interval{Bottom: low, Top: bottom}
@@ -289,18 +490,28 @@ func (s *Space) fall(b *Body, target fixed.Fine) error {
 			}
 			sh, ok := s.world.Solid(h.ID)
 			if top := sh.Vertical.Top; ok && top <= bottom && pixels(top) > target &&
-				(!found || top > best) {
-				best, found, id = top, true, h.ID
+				(!found || pixels(top) > best) {
+				best, found, id, onSurface = pixels(top), true, h.ID, false
 			}
 		}
+	}
+	// A one-way surface holds up a body that starts at or above it, as any support does.
+	if sup, ok := s.ground.Support(
+		b.Shape.Footprint,
+		b.Z,
+		b.DropTicks > 0,
+	); ok &&
+		sup.Height > target &&
+		(!found || sup.Height > best) {
+		best, found, id, onSurface = sup.Height, true, sup.ID, true
 	}
 	if !found {
 		b.Z = target
 		return nil
 	}
-	b.Z, b.restsBelow = pixels(best), true
+	b.Z, b.restsBelow, b.grounded = best, true, true
 	if b.InverseMass != 0 {
-		s.verticalBounce(b, id, true)
+		s.verticalBounce(b, id, true, onSurface)
 	}
 	return nil
 }
@@ -336,14 +547,14 @@ func (s *Space) rise(b *Body, target fixed.Fine) error {
 	}
 	b.Z, b.restsAbove = pixels(best).Sub(height), true
 	if b.InverseMass != 0 {
-		s.verticalBounce(b, id, false)
+		s.verticalBounce(b, id, false, false)
 	}
 	return nil
 }
 
 // verticalBounce handles a body that stopped on a support, or under a ceiling, with the
 // speed it had.
-func (s *Space) verticalBounce(b *Body, id uint64, landed bool) {
+func (s *Space) verticalBounce(b *Body, id uint64, landed, onSurface bool) {
 	closing := b.Velocity.Z.Abs()
 	closingTiles := closing / fixed.Fine(s.cfg.PixelsPerTile)
 	e := fixed.Fine(0)
@@ -360,7 +571,7 @@ func (s *Space) verticalBounce(b *Body, id uint64, landed bool) {
 	}
 	s.slow(b, b.Friction.Mul(closingTiles))
 	s.raw = append(s.raw, Contact{
-		A: b.ID, B: id, Static: true,
+		A: b.ID, B: id, Static: true, Ground: onSurface,
 		Normal:  Vec3{Z: normalZ},
 		Impulse: closing.Mul(fixed.FineOne.Add(e)).Div(b.InverseMass),
 	})
@@ -504,8 +715,12 @@ func (s *Space) newContact(lo, hi int) (contact, bool) {
 	if c.ia+c.ib == 0 {
 		return contact{}, false
 	}
+	if c.vertical {
+		lowerIsA := c.n.Z > 0
+		c.zeroA, c.zeroB = lowerIsA && a.carrier, !lowerIsA && b.carrier
+	}
 	// The bounce is fixed from the speeds before the first pass.
-	closing := relNormal(a, b, c.n).Neg()
+	closing := relNormal(s.velocities(&c)).Neg()
 	threshold := s.cfg.RestSpeed
 	if c.vertical {
 		threshold *= ppt
@@ -551,10 +766,21 @@ func (c *contact) freeze(first bool) {
 	}
 }
 
-func relNormal(a, b *Body, n Vec3) fixed.Fine {
-	return b.Velocity.X.Sub(a.Velocity.X).Mul(n.X).
-		Add(b.Velocity.Y.Sub(a.Velocity.Y).Mul(n.Y)).
-		Add(b.Velocity.Z.Sub(a.Velocity.Z).Mul(n.Z))
+// velocities returns the velocities of the two bodies of a contact as the contact sees
+// them, and the contact's normal.
+func (s *Space) velocities(c *contact) (va, vb, n Vec3) {
+	va, vb = s.list[c.a].Velocity, s.list[c.b].Velocity
+	if c.zeroA {
+		va = Vec3{}
+	}
+	if c.zeroB {
+		vb = Vec3{}
+	}
+	return va, vb, c.n
+}
+
+func relNormal(va, vb, n Vec3) fixed.Fine {
+	return vb.X.Sub(va.X).Mul(n.X).Add(vb.Y.Sub(va.Y).Mul(n.Y)).Add(vb.Z.Sub(va.Z).Mul(n.Z))
 }
 
 // push applies the impulse j along the direction d to the bodies of a contact: opposite
@@ -567,14 +793,14 @@ func (s *Space) push(c *contact, d Vec3) {
 
 // solve applies a normal impulse and then friction to one contact.
 func (s *Space) solve(c *contact) {
-	a, b := &s.list[c.a], &s.list[c.b]
 	inv := c.ia + c.ib
-	j := c.bias.Sub(relNormal(a, b, c.n)).Div(inv)
+	j := c.bias.Sub(relNormal(s.velocities(c))).Div(inv)
 	total := max(c.acc.Add(j), 0)
 	j, c.acc = total.Sub(c.acc), total
 	s.push(c, Vec3{c.n.X.Mul(j), c.n.Y.Mul(j), c.n.Z.Mul(j)})
 
-	rx, ry := b.Velocity.X.Sub(a.Velocity.X), b.Velocity.Y.Sub(a.Velocity.Y)
+	va, vb, _ := s.velocities(c)
+	rx, ry := vb.X.Sub(va.X), vb.Y.Sub(va.Y)
 	limit := c.friction.Mul(c.acc)
 	if c.vertical {
 		limit /= fixed.Fine(s.cfg.PixelsPerTile)
@@ -668,7 +894,10 @@ func (s *Space) finish() {
 		if b.Asleep || b.InverseMass == 0 {
 			continue
 		}
-		if !s.calm(b) || b.disturbed {
+		if b.DropTicks > 0 {
+			b.DropTicks--
+		}
+		if !s.calm(b) || b.disturbed || b.pulled {
 			b.Calm = 0
 			continue
 		}
@@ -684,12 +913,15 @@ func (s *Space) finish() {
 		if c := cmp.Compare(x.B, y.B); c != 0 {
 			return c
 		}
-		return cmp.Compare(boolInt(x.Static), boolInt(y.Static))
+		if c := cmp.Compare(boolInt(x.Static), boolInt(y.Static)); c != 0 {
+			return c
+		}
+		return cmp.Compare(boolInt(x.Ground), boolInt(y.Ground))
 	})
 	s.events, s.dropped = s.events[:0], 0
 	for i := 0; i < len(s.raw); {
 		j, total := i, fixed.Fine(0)
-		for j < len(s.raw) && s.raw[j].A == s.raw[i].A && s.raw[j].B == s.raw[i].B && s.raw[j].Static == s.raw[i].Static {
+		for j < len(s.raw) && s.raw[j].A == s.raw[i].A && s.raw[j].B == s.raw[i].B && s.raw[j].Static == s.raw[i].Static && s.raw[j].Ground == s.raw[i].Ground {
 			total = total.Add(s.raw[j].Impulse)
 			j++
 		}

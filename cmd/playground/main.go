@@ -48,6 +48,10 @@ func runPlayground() error {
 		}
 		config, factory = loaded.config(), loaded.yardFactory(layout)
 		config.Title = "Goje Yard · Arrows / WASD: walk · R: reset"
+	case "terrace":
+		config = playgroundConfig(nil)
+		factory = newTerraceScene
+		config.Title = "Goje Terrace · Arrows / WASD: walk · Space: jump · Down + Space: drop · R: reset"
 	case "skirmish":
 		loaded, err := loadAuthored(authoredFiles)
 		if err != nil {
