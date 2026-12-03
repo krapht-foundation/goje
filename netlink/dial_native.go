@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/krapht-foundation/goje/netlink/ws"
@@ -22,7 +23,34 @@ const writeTimeout = 10 * time.Second
 // /v2/watch?room=VIEW work the same way. It blocks, so a game calls it from a
 // goroutine. The context bounds connecting and waiting for the Welcome only.
 func Dial(ctx context.Context, rawURL string) (*Conn, error) {
-	return dial(ctx, rawURL, nil)
+	return dial(ctx, rawURL, nil, nil)
+}
+
+// DialWithHeader is Dial with extra request headers on the opening
+// handshake, for tools that stand behind a proxy header. The handshake's own
+// headers cannot be overridden.
+func DialWithHeader(ctx context.Context, rawURL string, header http.Header) (*Conn, error) {
+	return dial(ctx, rawURL, nil, header)
+}
+
+// Match pairs the caller with another caller of the same key through the
+// relay's quick match, specs/relay-m51.md, and returns once the Welcome has
+// arrived. base is the relay's ws:// or wss:// URL without a path and key is
+// 1 to 64 of A-Z a-z 0-9 . _ - /; anything else fails without dialing.
+// Conn.Slot is 0 for the caller that waited as host and 1 for the one that
+// joined it as guest. The context bounds connecting and waiting for the
+// Welcome, which for a host arrives at once, before any partner is found.
+func Match(ctx context.Context, base, key string) (*Conn, error) {
+	return MatchWithHeader(ctx, base, key, nil)
+}
+
+// MatchWithHeader is Match with extra request headers, as DialWithHeader.
+func MatchWithHeader(ctx context.Context, base, key string, header http.Header) (*Conn, error) {
+	u, err := matchURL(base, key)
+	if err != nil {
+		return nil, err
+	}
+	return dial(ctx, u, nil, header)
 }
 
 // Resume takes a v2 player's slot back after ErrLost. rawURL is the relay's
@@ -33,12 +61,16 @@ func Dial(ctx context.Context, rawURL string) (*Conn, error) {
 // old connection or the network failed, in which case trying again within
 // the 30-second hold may succeed.
 func Resume(ctx context.Context, rawURL string, token [32]byte) (*Conn, error) {
-	return dial(ctx, rawURL, resumeMessage(token))
+	return dial(ctx, rawURL, resumeMessage(token), nil)
 }
 
-func dial(ctx context.Context, rawURL string, first []byte) (*Conn, error) {
+func dial(ctx context.Context, rawURL string, first []byte, header http.Header) (*Conn, error) {
 	// The relay prefixes each forwarded message with a header.
-	wc, err := ws.Dial(ctx, rawURL, ws.Options{Limit: maxFrame, WriteTimeout: writeTimeout})
+	wc, err := ws.Dial(
+		ctx,
+		rawURL,
+		ws.Options{Limit: maxFrame, WriteTimeout: writeTimeout, Header: header},
+	)
 	if err != nil {
 		return nil, fmt.Errorf("netlink: %w", err)
 	}

@@ -143,3 +143,36 @@ func TestSteadyStateAllocations(t *testing.T) {
 		t.Errorf("%v allocations per round trip", n)
 	}
 }
+
+func TestDialHeader(t *testing.T) {
+	got := make(chan http.Header, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- r.Header
+		if c, err := Accept(w, r, Options{}); err == nil {
+			c.Close()
+		}
+	}))
+	defer srv.Close()
+	hdr := http.Header{
+		"X-Forwarded-For":        {"203.0.113.7"},
+		"X-Note":                 {"a\r\nX-Injected: 1"},
+		"origin":                 {"https://evil.example"},
+		"upgrade":                {"h2c"},
+		"sec-websocket-protocol": {"chat"},
+		"Sec-Websocket-Version":  {"8"},
+	}
+	c, err := Dial(t.Context(), "ws"+strings.TrimPrefix(srv.URL, "http"), Options{Header: hdr})
+	if err != nil {
+		t.Fatal(err) // A smuggled protocol or version would fail the handshake.
+	}
+	c.Close()
+	h := <-got
+	if h.Get("X-Forwarded-For") != "203.0.113.7" || h.Get("X-Injected") != "" ||
+		h.Get("X-Note") == "" {
+		t.Fatalf("custom headers not sent as expected: %v", h)
+	}
+	if h.Get("Origin") != "" || h.Get("Upgrade") != "websocket" ||
+		h.Get("Sec-WebSocket-Version") != "13" {
+		t.Fatalf("reserved headers overridden: %v", h)
+	}
+}

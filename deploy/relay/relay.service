@@ -1,0 +1,52 @@
+# Install as /etc/systemd/system/relay.service, copy the binary to /usr/local/bin/relay,
+# then run: systemctl daemon-reload && systemctl enable --now relay
+[Unit]
+Description=goje relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# -addr binds the loopback address because a reverse proxy is the only way in. Use :8080
+# instead only when the relay is reached directly, and then drop -proxy-header.
+# -proxy-header names the header the proxy sets to the client address; see Caddyfile and nginx.conf.
+# -origin lists the pages that may open a browser connection; repeat it for more.
+# -max-rooms, -join-window, and the per-address limits are described in docs/relay-hosting.md.
+ExecStart=/usr/local/bin/relay \
+    -addr 127.0.0.1:8080 \
+    -proxy-header X-Real-IP \
+    -origin https://play.example.com
+Restart=on-failure
+RestartSec=2s
+# A room cannot survive a restart, so a stop is allowed a few seconds to close rooms cleanly.
+TimeoutStopSec=15s
+
+# The relay needs no files and no privileges; each line below removes access it never uses.
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0077
+
+# Every connection is a file descriptor. Allow the connection cap, which is 8192 by default,
+# plus headroom for the listener and the admin address.
+LimitNOFILE=16384
+
+[Install]
+WantedBy=multi-user.target

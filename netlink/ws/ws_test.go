@@ -419,3 +419,43 @@ func FuzzReadFrame(f *testing.F) {
 		}
 	})
 }
+
+func TestControlFrameFlood(t *testing.T) {
+	s, raw := pipePair(t, Options{})
+	got := readAsync(s)
+	burst := make([]byte, 0, (maxControlRun+1)*7)
+	for range maxControlRun + 1 {
+		burst = append(burst, frame(0x89, true, []byte("p"))...)
+	}
+	if _, err := raw.Write(burst); err != nil {
+		t.Fatal(err)
+	}
+	if op, _ := readRaw(t, raw); op != opClose {
+		t.Fatalf("answer to a ping flood: opcode %d", op)
+	}
+	if r := <-got; !errors.Is(r.err, ErrProtocol) {
+		t.Fatalf("ReadMessage = %q, %v; want ErrProtocol", r.msg, r.err)
+	}
+}
+
+func TestControlRunResetsAndOnlyTheLatestPingIsAnswered(t *testing.T) {
+	s, raw := pipePair(t, Options{})
+	for round := range 3 {
+		got := readAsync(s)
+		burst := make([]byte, 0, (maxControlRun+1)*7)
+		for i := range maxControlRun {
+			burst = append(burst, frame(0x89, true, []byte{byte('a' + i)})...)
+		}
+		burst = append(burst, frame(0x82, true, []byte("data"))...)
+		if _, err := raw.Write(burst); err != nil {
+			t.Fatal(err)
+		}
+		op, p := readRaw(t, raw)
+		if want := string(rune('a' + maxControlRun - 1)); op != opPong || string(p) != want {
+			t.Fatalf("round %d: answer to the pings: opcode %d %q, want one pong %q", round, op, p, want)
+		}
+		if r := <-got; r.err != nil || string(r.msg) != "data" {
+			t.Fatalf("round %d: ReadMessage = %q, %v", round, r.msg, r.err)
+		}
+	}
+}

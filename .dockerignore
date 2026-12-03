@@ -1,0 +1,10 @@
+.git
+.build
+.omp
+.claude
+.agents
+.opencode
+node_modules
+*.test
+*.exe
+*.wasm

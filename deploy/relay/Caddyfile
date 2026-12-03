@@ -1,0 +1,22 @@
+# Caddy terminates TLS, obtains certificates itself, and proxies WebSocket upgrades unchanged.
+# Run the relay with: -addr 127.0.0.1:8080 -proxy-header X-Real-IP
+# The relay must accept connections only from Caddy, so never expose port 8080 to the network.
+relay.example.com {
+	reverse_proxy 127.0.0.1:8080 {
+		# Overwrite any value a client sent, so X-Real-IP is always the address Caddy saw.
+		header_up X-Real-IP {remote_host}
+
+		# Send frames at once instead of waiting to fill a buffer.
+		flush_interval -1
+
+		# Let a quiet connection live as long as a host waits for a guest: longer than -join-window.
+		transport http {
+			read_timeout 1h
+			write_timeout 1h
+		}
+	}
+}
+
+# Caddy has no per-address connection or request limit in its standard build. Rate limiting
+# needs a third-party module such as caddy-ratelimit, built with xcaddy, whose directives are
+# documented by that module. Without one, rely on the relay's own limits and on a firewall.

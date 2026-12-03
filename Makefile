@@ -29,7 +29,7 @@ BENCHMARK_REPEATS ?= 3
 
 include tools.mk
 
-.PHONY: help doctor setup-tools fmt fmt-check lint test test-race test-wasm vuln docs-check check
+.PHONY: help doctor setup-tools fmt fmt-check lint test test-race test-wasm vuln docs-check relay-image check
 help: ## List available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z][a-z-]*:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
@@ -65,6 +65,9 @@ vuln: $(GOVULNCHECK) ## Scan Go dependencies on the current target
 
 docs-check: ## Check local Markdown links and heading anchors
 	$(PYTHON) scripts/check-docs.py
+
+relay-image: ## Build the relay container image goje-relay
+	docker build -f deploy/relay/Dockerfile -t goje-relay .
 
 check: fmt-check lint test docs-check ## Run the read-only quality gate
 

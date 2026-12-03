@@ -3,6 +3,7 @@ package netlink
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -256,5 +257,48 @@ func TestSteadyStateAllocations(t *testing.T) {
 	}
 	if n := testing.AllocsPerRun(100, cycle); n != 0 {
 		t.Errorf("%v allocations per message once warm", n)
+	}
+}
+
+func TestMatchURL(t *testing.T) {
+	long := strings.Repeat("k", 64)
+	for _, tc := range []struct {
+		base, key, want string // want is empty when the call must fail
+	}{
+		{"ws://h:1", "room-1", "ws://h:1/v2/match?key=room-1"},
+		{"wss://h", "A.b_c-d/e", "wss://h/v2/match?key=A.b_c-d%2Fe"},
+		{"ws://h", long, "ws://h/v2/match?key=" + long},
+		{"ws://h", "", ""},
+		{"ws://h", long + "k", ""},
+		{"ws://h", "a b", ""},
+		{"ws://h", "a&b=c", ""},
+		{"ws://h", "é", ""},
+		{"ws://h", "a\nb", ""},
+		{"http://h", "k", ""},
+		{"ws://h/", "k", ""},
+		{"ws://h/path", "k", ""},
+		{"ws://h?x=1", "k", ""},
+		{"ws://u@h", "k", ""},
+		{"ws://", "k", ""},
+		{"h:1", "k", ""},
+	} {
+		got, err := matchURL(tc.base, tc.key)
+		if (err != nil) != (tc.want == "") || got != tc.want {
+			t.Errorf("matchURL(%q, %q) = %q, %v; want %q", tc.base, tc.key, got, err, tc.want)
+		}
+	}
+}
+
+func TestConnDoesNotPrintItsToken(t *testing.T) {
+	c := &Conn{slot: 1, code: "ABCDEF"}
+	for i := range c.token {
+		c.token[i] = 0xC7
+	}
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
+		out := fmt.Sprintf(verb, c)
+		if strings.Contains(out, "199") || strings.Contains(out, "c7") ||
+			!strings.Contains(out, "ABCDEF") {
+			t.Errorf("%s printed %q", verb, out)
+		}
 	}
 }

@@ -199,6 +199,15 @@ func TestV2BothLostAndConcurrentResumes(t *testing.T) {
 		for _, old := range []*Conn{h, g} {
 			wg.Go(func() {
 				c, err := Resume(t.Context(), url+"/v2/resume", old.ResumeToken())
+				// The relay lets one address have two resumes waiting to
+				// authenticate, so the rest try again.
+				for range 100 {
+					if err == nil || !strings.Contains(err.Error(), "429") {
+						break
+					}
+					time.Sleep(10 * time.Millisecond)
+					c, err = Resume(t.Context(), url+"/v2/resume", old.ResumeToken())
+				}
 				if err != nil {
 					if !errors.Is(err, ErrLost) {
 						t.Error(err)

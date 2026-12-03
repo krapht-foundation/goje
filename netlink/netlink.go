@@ -14,6 +14,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -170,6 +171,15 @@ func (c *Conn) Slot() int { return c.slot }
 
 // Code returns the room's invitation code, or "" for a spectator.
 func (c *Conn) Code() string { return c.code }
+
+// String describes the connection for logs without its resume token, which
+// %v and %+v would otherwise print with the other fields.
+func (c *Conn) String() string {
+	return fmt.Sprintf("netlink.Conn{slot: %d, code: %q}", c.slot, c.code)
+}
+
+// GoString is String for %#v.
+func (c *Conn) GoString() string { return c.String() }
 
 // ViewCode returns the room's spectator code, or "" for a v1 room.
 func (c *Conn) ViewCode() string { return c.view }
@@ -649,4 +659,30 @@ func (r *ring) front() []byte { return r.slots[r.head] }
 func (r *ring) pop() {
 	r.head = (r.head + 1) % len(r.slots)
 	r.n--
+}
+
+// maxMatchKey is the longest quick-match key the relay accepts.
+const maxMatchKey = 64
+
+// matchURL returns the /v2/match URL for base and key, applying the relay's
+// key rule (specs/relay-m51.md) so a bad key never reaches the network. base
+// is a ws or wss URL with a host and no path, query, or user information.
+func matchURL(base, key string) (string, error) {
+	u, err := url.Parse(base)
+	if err != nil || (u.Scheme != "ws" && u.Scheme != "wss") || u.Host == "" ||
+		u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil || u.Opaque != "" {
+		return "", fmt.Errorf("netlink: match base %q is not a ws or wss URL without a path", base)
+	}
+	if n := len(key); n == 0 || n > maxMatchKey || strings.IndexFunc(key, badKeyRune) >= 0 {
+		return "", fmt.Errorf("netlink: match key must be 1 to %d of A-Z a-z 0-9 . _ - /", maxMatchKey)
+	}
+	return base + "/v2/match?key=" + url.QueryEscape(key), nil
+}
+
+func badKeyRune(r rune) bool {
+	switch {
+	case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		return false
+	}
+	return !strings.ContainsRune("._-/", r)
 }

@@ -28,6 +28,21 @@ func Dial(ctx context.Context, rawURL string) (*Conn, error) {
 	return dial(ctx, rawURL, nil)
 }
 
+// Match pairs the caller with another caller of the same key through the
+// relay's quick match, specs/relay-m51.md, and returns once the Welcome has
+// arrived. base is the relay's ws:// or wss:// URL without a path and key is
+// 1 to 64 of A-Z a-z 0-9 . _ - /; anything else fails without connecting.
+// Conn.Slot is 0 for the caller that waited as host and 1 for the one that
+// joined it as guest. Like Dial, it blocks and the context bounds waiting for
+// the Welcome only.
+func Match(ctx context.Context, base, key string) (*Conn, error) {
+	u, err := matchURL(base, key)
+	if err != nil {
+		return nil, err
+	}
+	return dial(ctx, u, nil)
+}
+
 // Resume takes a v2 player's slot back after ErrLost. rawURL is the relay's
 // /v2/resume route, such as wss://host/v2/resume, and token the lost
 // connection's ResumeToken, which is sent as the first message once the

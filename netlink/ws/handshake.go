@@ -181,10 +181,15 @@ func handshake(ctx context.Context, nc net.Conn, u *url.URL, opts Options) (*Con
 		return nil, fmt.Errorf("ws: handshake key: %w", err)
 	}
 	key := base64.StdEncoding.EncodeToString(raw[:])
-	req := "GET " + u.RequestURI() + " HTTP/1.1\r\nHost: " + u.Host +
+	var req strings.Builder
+	req.WriteString("GET " + u.RequestURI() + " HTTP/1.1\r\nHost: " + u.Host +
 		"\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: " + key +
-		"\r\nSec-WebSocket-Version: 13\r\n\r\n"
-	if _, err := io.WriteString(nc, req); err != nil {
+		"\r\nSec-WebSocket-Version: 13\r\n")
+	if err := writeHeaders(&req, opts.Header); err != nil {
+		return nil, fmt.Errorf("ws: write handshake headers: %w", err)
+	}
+	req.WriteString("\r\n")
+	if _, err := io.WriteString(nc, req.String()); err != nil {
 		return nil, fmt.Errorf("ws: write handshake: %w", err)
 	}
 	budget := &budgetReader{r: nc, n: maxResponse}
@@ -195,6 +200,29 @@ func handshake(ctx context.Context, nc net.Conn, u *url.URL, opts Options) (*Con
 	// Frames are bounded by the frame header checks from here on.
 	budget.n = -1
 	return newConn(nc, br, true, opts), nil
+}
+
+// reserved reports whether Options.Header may not set the named header. The
+// name is canonicalized first, so a differently cased key cannot slip through.
+func reserved(name string) bool {
+	switch name = http.CanonicalHeaderKey(name); name {
+	case "Host", "Upgrade", "Connection", "Origin", "Content-Length", "Transfer-Encoding":
+		return true
+	}
+	return strings.HasPrefix(name, "Sec-Websocket-")
+}
+
+// writeHeaders appends the allowed headers of h to b. Header.Write drops
+// invalid names and flattens newlines in values, so a value cannot add a
+// header or end the request.
+func writeHeaders(b *strings.Builder, h http.Header) error {
+	allowed := make(http.Header, len(h))
+	for k, v := range h {
+		if !reserved(k) {
+			allowed[k] = v
+		}
+	}
+	return allowed.Write(b) //nolint:wrapcheck // The caller wraps.
 }
 
 // checkResponse reads the server's handshake response and validates it.

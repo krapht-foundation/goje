@@ -6,6 +6,8 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -37,6 +39,9 @@ const (
 	// keepAliveTimeout closes a v2 connection that sent nothing, not even a
 	// keepalive, for this long. Clients send one every 5 seconds.
 	keepAliveTimeout = 15 * time.Second
+	// resumeAuthTimeout is how long a resume connection may take to present
+	// its credential. A client sends it as its first message.
+	resumeAuthTimeout = 5 * time.Second
 	// watcherSlot is the spectator's slot in its Welcome.
 	watcherSlot = 2
 )
@@ -71,6 +76,13 @@ type room2 struct {
 	watcher  *watcher
 	watchGen uint64
 	timer    *time.Timer
+	// matchKey is the quick-match key while the room may be listed, and empty
+	// for other rooms and for a match room whose host was lost. waiting means
+	// the room is in Server.waiting.
+	matchKey string
+	waiting  bool
+	// addr is the address key of the host of a quick-match room.
+	addr netip.Addr
 }
 
 // watcher is a connected spectator. Its writer goroutine drains q, so a
@@ -98,7 +110,7 @@ func (s *Server) now() time.Duration { return time.Since(s.start) }
 
 func (s *Server) wsOptions2() ws.Options {
 	return ws.Options{
-		Limit: headerLen + s.cfg.MaxMessage, ReadTimeout: keepAliveTimeout,
+		Limit: headerLen + s.cfg.MaxMessage, ReadTimeout: s.keepAlive,
 		Origins: s.cfg.Origins,
 	}
 }
@@ -122,35 +134,50 @@ func (s *Server) update(rm *room2, f func() []note) {
 }
 
 func (s *Server) handleNew2(w http.ResponseWriter, r *http.Request) {
+	l := s.admit(w, r, true)
+	if l == nil {
+		return
+	}
+	defer l.release()
 	s.mu.Lock()
-	if s.closed || len(s.rooms)+len(s.rooms2) >= s.cfg.MaxRooms {
-		s.mu.Unlock()
-		http.Error(w, "the relay is full", http.StatusServiceUnavailable)
-		return
-	}
-	rm := &room2{}
-	code, err := s.newCodeLocked()
-	if err == nil {
-		rm.code = code
-		s.rooms2[code] = rm // Reserved first, so the view code cannot equal it.
-		rm.view, err = s.newCodeLocked()
-		if err != nil {
-			delete(s.rooms2, code)
-		}
-	}
+	rm, err := s.reserve2Locked("")
+	s.mu.Unlock()
 	if err != nil {
-		s.mu.Unlock()
-		s.cfg.Logger.Error("room code", "err", err)
-		http.Error(w, "no room code available", http.StatusServiceUnavailable)
+		s.refuseOpen(w, err)
 		return
+	}
+	s.host2(w, r, l, rm)
+}
+
+// reserve2Locked reserves a room and its two codes before the upgrade, so the
+// room count stays bounded, though nobody can reach the room until its host
+// has a connection. The caller holds s.mu.
+func (s *Server) reserve2Locked(key string) (*room2, error) {
+	if err := s.fullLocked(); err != nil {
+		return nil, err
+	}
+	rm := &room2{matchKey: key}
+	code, err := s.newCodeLocked()
+	if err != nil {
+		return nil, err
+	}
+	rm.code = code
+	s.rooms2[code] = rm // Reserved first, so the view code cannot equal it.
+	rm.view, err = s.newCodeLocked()
+	if err != nil {
+		delete(s.rooms2, code)
+		return nil, err
 	}
 	s.views[rm.view] = rm
-	s.mu.Unlock()
+	return rm, nil
+}
 
+// host2 upgrades the request of a reserved room's host and serves it.
+func (s *Server) host2(w http.ResponseWriter, r *http.Request, l *lease, rm *room2) {
 	c, err := ws.Accept(w, r, s.wsOptions2())
 	if err != nil {
-		s.cfg.Logger.Info("upgrade rejected", "route", "v2/new", "err", err)
-		s.closeRoom2(rm, "upgrade failed")
+		s.upgradeFailed("v2/new", err, l)
+		s.closeRoom2(rm, closeNone, "upgrade failed")
 		return
 	}
 	s.mu.Lock()
@@ -159,50 +186,92 @@ func (s *Server) handleNew2(w http.ResponseWriter, r *http.Request) {
 		closeQuietly(c)
 		return
 	}
+	ok := s.openLocked(rm, c)
+	s.mu.Unlock()
+	s.serveHost(rm, c, l, ok)
+}
+
+// openLocked sends the host's Welcome and opens the reserved room. A
+// quick-match room is listed as waiting. It reports whether the Welcome was
+// written. The caller holds s.mu.
+func (s *Server) openLocked(rm *room2, c *ws.Conn) bool {
 	// As in v1, the Welcome is written under the lock: nobody can reach the
 	// room before it is opened, and a few bytes fit in the socket buffer.
 	rm.tokens[0] = newToken()
-	if err := c.WriteMessage(welcome2(rm, 0)); err != nil {
-		s.mu.Unlock()
-		closeQuietly(c)
-		s.closeRoom2(rm, "welcome failed")
-		return
+	if c.WriteMessage(welcome2(rm, 0)) != nil {
+		return false
 	}
 	s.tokens[rm.tokens[0]] = tokenRef{rm, 0}
 	rm.conns[0] = c
 	rm.opened = true
 	rm.openedAt = s.now()
 	rm.timer = time.AfterFunc(s.cfg.JoinWindow, func() { s.expire2(rm) })
-	s.mu.Unlock()
+	if rm.matchKey != "" {
+		rm.waiting = true
+		s.waitBy[rm.addr]++
+		s.waiting[rm.matchKey] = append(s.waiting[rm.matchKey], rm)
+		s.rearmLocked(rm)
+	}
+	return true
+}
+
+// serveHost serves the host of a room that openLocked tried to open.
+func (s *Server) serveHost(rm *room2, c *ws.Conn, l *lease, opened bool) {
+	if !opened {
+		closeQuietly(c)
+		s.closeRoom2(rm, closeNone, "welcome failed")
+		return
+	}
+	s.stats.roomsOpened.Add(1)
 	s.cfg.Logger.Info("room opened", "room", rm.code, "version", 2)
-	s.serve2(rm, 0, c)
+	s.serve2(rm, 0, c, l)
 }
 
 func (s *Server) handleJoin2(w http.ResponseWriter, r *http.Request) {
+	l := s.admit(w, r, false)
+	if l == nil {
+		return
+	}
+	defer l.release()
 	code := strings.ToUpper(r.URL.Query().Get("room"))
 	s.mu.Lock()
 	rm := s.rooms2[code]
 	if rm == nil || !rm.opened {
 		s.mu.Unlock()
-		http.Error(w, "no such room", http.StatusNotFound)
+		l.strike()
+		s.refuse(w, refNotFound, 0, "no such room")
 		return
 	}
 	if rm.joined {
 		s.mu.Unlock()
-		http.Error(w, "the room is full", http.StatusConflict)
+		l.strike()
+		s.refuse(w, refTaken, 0, "the room is full")
 		return
 	}
 	rm.joined = true
+	s.unlistLocked(rm)
 	s.mu.Unlock()
+	s.guest2(w, r, l, rm)
+}
 
+// guest2 upgrades the request of a guest that has claimed rm's guest slot and
+// serves it.
+func (s *Server) guest2(w http.ResponseWriter, r *http.Request, l *lease, rm *room2) {
 	c, err := ws.Accept(w, r, s.wsOptions2())
 	if err != nil {
 		s.mu.Lock()
 		rm.joined = false
+		s.relistLocked(rm)
 		s.mu.Unlock()
-		s.cfg.Logger.Info("upgrade rejected", "route", "v2/join", "err", err)
+		s.upgradeFailed("v2/join", err, l)
 		return
 	}
+	s.seatGuest(rm, c, l, false)
+}
+
+// seatGuest seats an upgraded connection in rm's guest slot, which it has
+// claimed, and serves it.
+func (s *Server) seatGuest(rm *room2, c *ws.Conn, l *lease, match bool) {
 	ok := false
 	s.update(rm, func() []note {
 		if rm.closed {
@@ -217,11 +286,165 @@ func (s *Server) handleJoin2(w http.ResponseWriter, r *http.Request) {
 		sendLeftAndClose(c)
 		return
 	}
-	s.cfg.Logger.Info("guest joined", "room", code)
-	s.serve2(rm, 1, c)
+	if match {
+		s.stats.matchesMade.Add(1)
+	}
+	s.cfg.Logger.Info("guest joined", "room", rm.code)
+	s.serve2(rm, 1, c, l)
+}
+
+// validKey reports whether key is 1 to 64 characters of A-Z a-z 0-9 . _ - /.
+func validKey(key string) bool {
+	if key == "" || len(key) > 64 {
+		return false
+	}
+	for _, c := range []byte(key) {
+		ok := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' ||
+			c == '.' || c == '_' || c == '-' || c == '/'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// maxWaitingPerAddr bounds the quick-match rooms that one address key holds
+// waiting at once.
+const maxWaitingPerAddr = 2
+
+// matchableLocked returns the oldest room waiting for key that a caller from
+// addr may join: one that has not outlived its wait and, unless the relay
+// allows matches within one address, was not opened from addr. The caller
+// holds s.mu.
+func (s *Server) matchableLocked(key string, addr netip.Addr) *room2 {
+	for _, rm := range s.waiting[key] {
+		if s.now() >= rm.openedAt+s.cfg.MatchWait {
+			continue // Left for its timer to close.
+		}
+		if rm.addr == addr && !s.cfg.MatchSameAddress {
+			continue
+		}
+		return rm
+	}
+	return nil
+}
+
+// tooManyWaitingLocked reports whether addr already holds the most waiting
+// rooms it may.
+func (s *Server) tooManyWaitingLocked(addr netip.Addr) bool {
+	return !s.cfg.MatchSameAddress && s.waitBy[addr] >= maxWaitingPerAddr
+}
+
+// handleMatch joins the oldest waiting room of the key, as /v2/join would, or
+// opens a room that waits. The caller is upgraded first and then either seated
+// or listed under one hold of the lock, so two callers that arrive together
+// never both wait. A caller is never seated with a room opened from its own
+// address, and an address holds at most maxWaitingPerAddr waiting rooms; both
+// rules are off with Config.MatchSameAddress.
+func (s *Server) handleMatch(w http.ResponseWriter, r *http.Request) {
+	l := s.admit(w, r, true)
+	if l == nil {
+		return
+	}
+	defer l.release()
+	key := r.URL.Query().Get("key")
+	if !validKey(key) {
+		s.refuse(w, refBadRequest, 0, "the key must be 1 to 64 characters of A-Z a-z 0-9 . _ - /")
+		return
+	}
+	addr := l.e.key
+	s.mu.Lock()
+	var err error
+	if s.matchableLocked(key, addr) == nil {
+		if s.tooManyWaitingLocked(addr) {
+			s.mu.Unlock()
+			s.refuse(w, refConnsPerIP, time.Second, "too many waiting matches")
+			return
+		}
+		err = s.fullLocked()
+	}
+	s.mu.Unlock()
+	if err != nil {
+		s.refuseOpen(w, err)
+		return
+	}
+	c, err := ws.Accept(w, r, s.wsOptions2())
+	if err != nil {
+		s.upgradeFailed("v2/match", err, l)
+		return
+	}
+	s.mu.Lock()
+	if rm := s.matchableLocked(key, addr); rm != nil {
+		rm.joined = true
+		s.unlistLocked(rm)
+		s.mu.Unlock()
+		s.seatGuest(rm, c, l, true)
+		return
+	}
+	var rm *room2
+	if s.tooManyWaitingLocked(addr) {
+		err = errTooManyWaiting
+	} else {
+		rm, err = s.reserve2Locked(key)
+	}
+	if err != nil {
+		// The state changed after the checks before the upgrade.
+		s.mu.Unlock()
+		switch {
+		case errors.Is(err, errRoomsFull):
+			s.stats.refused[refMaxRooms].Add(1)
+		case errors.Is(err, errTooManyWaiting):
+			s.stats.refused[refConnsPerIP].Add(1)
+		}
+		sendLeftAndClose(c)
+		return
+	}
+	rm.addr = addr
+	ok := s.openLocked(rm, c)
+	s.mu.Unlock()
+	s.serveHost(rm, c, l, ok)
+}
+
+// unlistLocked stops a room waiting for a match.
+func (s *Server) unlistLocked(rm *room2) {
+	if !rm.waiting {
+		return
+	}
+	rm.waiting = false
+	s.waitBy[rm.addr]--
+	if s.waitBy[rm.addr] <= 0 {
+		delete(s.waitBy, rm.addr)
+	}
+	q := slices.DeleteFunc(s.waiting[rm.matchKey], func(o *room2) bool { return o == rm })
+	if len(q) == 0 {
+		delete(s.waiting, rm.matchKey)
+	} else {
+		s.waiting[rm.matchKey] = q
+	}
+}
+
+// relistLocked puts a room whose claiming guest failed to upgrade back at the
+// front of its queue, unless it no longer can wait.
+func (s *Server) relistLocked(rm *room2) {
+	if rm.matchKey == "" || rm.closed || rm.joined || rm.waiting || rm.conns[0] == nil ||
+		s.now() >= rm.openedAt+s.cfg.MatchWait {
+		return
+	}
+	rm.waiting = true
+	s.waitBy[rm.addr]++
+	s.waiting[rm.matchKey] = slices.Insert(s.waiting[rm.matchKey], 0, rm)
 }
 
 func (s *Server) handleResume(w http.ResponseWriter, r *http.Request) {
+	l := s.admit(w, r, false)
+	if l == nil {
+		return
+	}
+	defer l.release()
+	if !l.beginPending() {
+		s.refuse(w, refConnsPerIP, time.Second, "too many pending resumes")
+		return
+	}
 	s.mu.Lock()
 	if s.closed || s.pending >= s.cfg.MaxPending {
 		s.mu.Unlock()
@@ -236,11 +459,15 @@ func (s *Server) handleResume(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.pending--
 		s.mu.Unlock()
-		s.cfg.Logger.Info("upgrade rejected", "route", "v2/resume", "err", err)
+		s.upgradeFailed("v2/resume", err, l)
 		return
 	}
-	// The read deadline bounds how long an unauthenticated connection waits.
+	// A short read deadline bounds how long an unauthenticated connection
+	// waits; the client sends its credential first.
+	c.SetReadTimeout(s.resumeWait)
 	msg, err := c.ReadMessage(make([]byte, 1+tokenLen))
+	l.endPending()
+	c.SetReadTimeout(s.keepAlive)
 	s.mu.Lock()
 	s.pending--
 	var ref tokenRef
@@ -250,14 +477,18 @@ func (s *Server) handleResume(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	switch {
 	case err != nil:
-		s.cfg.Logger.Info("resume rejected", "err", err)
+		// Closing before authenticating holds a pending slot for nothing.
+		l.strike()
+		s.cfg.Logger.Info("resume rejected", "reason", reasonOf(err))
 		return
 	case len(msg) != 1+tokenLen || msg[0] != msgResume:
+		l.strike()
 		s.cfg.Logger.Info("resume rejected", "err", "malformed credential")
 		closeQuietly(c)
 		return
 	case ref.rm == nil:
 		// Unknown, or its room has ended; never logged, as it is a credential.
+		l.strike()
 		s.cfg.Logger.Info("resume rejected", "err", "unknown credential")
 		sendLeftAndClose(c)
 		return
@@ -282,7 +513,7 @@ func (s *Server) handleResume(w http.ResponseWriter, r *http.Request) {
 		closeQuietly(c)
 	default:
 		s.cfg.Logger.Info("player resumed", "room", rm.code, "slot", slot)
-		s.serve2(rm, slot, c)
+		s.serve2(rm, slot, c, l)
 	}
 }
 
@@ -309,22 +540,27 @@ func (s *Server) attachLocked(rm *room2, slot int, c *ws.Conn) []note {
 
 // serve2 reads one player's messages until the connection ends, then either
 // ends the room or holds the player's slot for a resume.
-func (s *Server) serve2(rm *room2, slot int, c *ws.Conn) {
+func (s *Server) serve2(rm *room2, slot int, c *ws.Conn, l *lease) {
 	buf := make([]byte, headerLen+s.cfg.MaxMessage)
 	b := newBucket(s.cfg.Rate)
-	terminal, reason := true, ""
+	terminal, kind, reason := true, closeLeft, ""
 read:
 	for {
 		msg, err := c.ReadMessage(buf)
 		if err != nil {
-			terminal, reason = closedOnPurpose(err), err.Error()
+			terminal, kind, reason = closedOnPurpose(err), l.readFailed(err), reasonOf(err)
 			break
 		}
 		if !b.take() {
-			reason = "rate limit"
+			kind, reason = closeViolation, "rate limit"
+			l.strike()
 			break
 		}
 		switch {
+		case len(msg) == 0:
+			kind, reason = closeViolation, "empty message"
+			l.strike()
+			break read
 		case msg[0] == msgData && len(msg) > headerLen:
 			s.forward(rm, 1-slot, msg)
 		case msg[0] == msgView && len(msg) > headerLen:
@@ -342,12 +578,13 @@ read:
 			reason = "ended"
 			break read
 		default:
-			reason = "protocol violation"
+			kind, reason = closeViolation, "protocol violation"
+			l.strike()
 			break read
 		}
 	}
 	if terminal {
-		s.closeRoom2(rm, reason)
+		s.closeRoom2(rm, kind, reason)
 		return
 	}
 	held := false
@@ -356,6 +593,8 @@ read:
 			return nil
 		}
 		held = true
+		s.unlistLocked(rm)
+		rm.matchKey = "" // A host that was lost is not matched again.
 		rm.conns[slot] = nil
 		rm.held[slot] = true
 		rm.lost[slot] = s.now()
@@ -402,7 +641,10 @@ func (s *Server) forward(rm *room2, to int, msg []byte) {
 	rm.last.Store(int64(s.now()))
 	if err := c.WriteMessage(msg); err != nil {
 		closeQuietly(c)
+		return
 	}
+	s.stats.messages.Add(1)
+	s.stats.bytes.Add(int64(len(msg) - headerLen))
 }
 
 // view queues a host's view payload for the spectator with that id. A full
@@ -446,17 +688,24 @@ func (w *watcher) write() {
 }
 
 func (s *Server) handleWatch(w http.ResponseWriter, r *http.Request) {
+	l := s.admit(w, r, false)
+	if l == nil {
+		return
+	}
+	defer l.release()
 	view := strings.ToUpper(r.URL.Query().Get("room"))
 	s.mu.Lock()
 	rm := s.views[view]
 	if rm == nil || !rm.opened {
 		s.mu.Unlock()
-		http.Error(w, "no such room", http.StatusNotFound)
+		l.strike()
+		s.refuse(w, refNotFound, 0, "no such room")
 		return
 	}
 	if rm.watching {
 		s.mu.Unlock()
-		http.Error(w, "the room already has a spectator", http.StatusConflict)
+		l.strike()
+		s.refuse(w, refTaken, 0, "the room already has a spectator")
 		return
 	}
 	rm.watching = true
@@ -467,7 +716,7 @@ func (s *Server) handleWatch(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		rm.watching = false
 		s.mu.Unlock()
-		s.cfg.Logger.Info("upgrade rejected", "route", "v2/watch", "err", err)
+		s.upgradeFailed("v2/watch", err, l)
 		return
 	}
 	wt := &watcher{c: c, q: make(chan []byte, s.cfg.ViewQueue)}
@@ -496,14 +745,19 @@ func (s *Server) handleWatch(w http.ResponseWriter, r *http.Request) {
 	for {
 		msg, err := c.ReadMessage(buf)
 		if err != nil {
-			reason = err.Error()
+			if violation(err) {
+				l.strike()
+			}
+			reason = reasonOf(err)
 			break
 		}
 		if !b.take() {
 			reason = "rate limit"
+			l.strike()
 			break
 		}
 		if len(msg) != 1 || msg[0] != msgKeepAlive {
+			l.strike()
 			break
 		}
 		s.mu.Lock()
@@ -550,13 +804,23 @@ func (s *Server) expire2(rm *room2) {
 		s.mu.Unlock()
 		return
 	}
-	if d := s.deadlineLocked(rm) - s.now(); d > 0 {
+	now := s.now()
+	if d := s.deadlineLocked(rm) - now; d > 0 {
 		rm.timer.Reset(d)
 		s.mu.Unlock()
 		return
 	}
+	kind := closeIdle
+	if rm.epoch == 0 {
+		kind = closeJoinWindow
+	}
+	for i, held := range rm.held {
+		if held && now >= rm.lost[i]+s.cfg.Rejoin {
+			kind = closeRejoin
+		}
+	}
 	s.mu.Unlock()
-	s.closeRoom2(rm, "expired")
+	s.closeRoom2(rm, kind, "expired")
 }
 
 // deadlineLocked is when the room expires: the join window before the first
@@ -569,6 +833,9 @@ func (s *Server) deadlineLocked(rm *room2) time.Duration {
 		d = rm.openedAt + s.cfg.JoinWindow
 	case rm.live:
 		d = time.Duration(rm.last.Load()) + s.cfg.Idle
+	}
+	if rm.waiting {
+		d = min(d, rm.openedAt+s.cfg.MatchWait)
 	}
 	for i, held := range rm.held {
 		if held {
@@ -587,7 +854,7 @@ func (s *Server) rearmLocked(rm *room2) {
 // closeRoom2 ends a room: every connected player and the spectator receive
 // PeerLeft, the spectator after the views already queued for it, and all
 // credentials stop working.
-func (s *Server) closeRoom2(rm *room2, reason string) {
+func (s *Server) closeRoom2(rm *room2, kind closeKind, reason string) {
 	rm.out[0].Lock()
 	defer rm.out[0].Unlock()
 	rm.out[1].Lock()
@@ -598,6 +865,7 @@ func (s *Server) closeRoom2(rm *room2, reason string) {
 		return
 	}
 	rm.closed = true
+	s.unlistLocked(rm)
 	delete(s.rooms2, rm.code)
 	delete(s.views, rm.view)
 	for _, t := range rm.tokens {
@@ -617,6 +885,9 @@ func (s *Server) closeRoom2(rm *room2, reason string) {
 		close(w.q)
 	}
 	s.mu.Unlock()
+	if kind != closeNone {
+		s.stats.closed[kind].Add(1)
+	}
 	if evict {
 		closeQuietly(w.c)
 	}
@@ -630,7 +901,7 @@ func (s *Server) closeRoom2(rm *room2, reason string) {
 
 func sendLeftAndClose(c *ws.Conn) {
 	//nolint:errcheck // The connection is closed next either way.
-	_ = c.WriteMessage([]byte{msgPeerLeft})
+	_ = c.WriteMessageTimeout([]byte{msgPeerLeft}, notifyTimeout)
 	closeQuietly(c)
 }
 

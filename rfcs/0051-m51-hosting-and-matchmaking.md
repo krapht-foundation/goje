@@ -1,6 +1,6 @@
 # RFC 0051: M51 — Hosting and matchmaking
 
-**Status:** Proposed. The routes, flags, limits, and tools are in [the relay hosting specification](../specs/relay-m51.md).
+**Status:** Implemented. See [Results](#results). The routes, flags, limits, and tools are in [the relay hosting specification](../specs/relay-m51.md).
 
 ## Problem and goal
 
@@ -54,11 +54,31 @@ The goal is a relay that a studio can run, limit, watch, and use to pair strange
 - **Review.** The review covers the relay, the WebSocket subset, and `netlink`, against the M16 and M18 notes and the new surface, with a table of findings and their disposition. No high finding stays open.
 - The container image builds and serves a match, and the checks of M1 to M50 pass.
 
+## Results
+
+- **Limits and match.** Per-address connection, open-rate, and strike limits, static blocks, the bounded address table, quick match with `netlink.Match`, TLS, the admin view, and the packaging are implemented and tested under `-race`. Chromium matches two pages through `netlink`'s browser build in `scripts/smoke-ws.mjs`. The container image builds at 16 MB and answers a WebSocket upgrade.
+- **Review.** The [security review](../docs/relay-security-review.md) found eleven items, none high, and four medium. Each was fixed with a test, accepted with a reason, or documented.
+- **Load.** The numbers are in the [hosting guide](../docs/relay-hosting.md#measured-capacity). On one Apple M4 Pro, with the tool and the relay sharing it, 500 rooms at 60 messages per second lose nothing and have a 99th percentile of 10 ms, 1,000 rooms at 45 lose nothing and have 21 ms, and 850 at 60 lose nothing with 117 ms. A flooding address was refused and then blocked in the 500-room and the 1,000-room runs, and the rooms' numbers did not change beyond noise. 1,000 callers on five keys made 500 rooms with no pair across keys.
+- **The capacity target was not met as written.** The evidence asked for 1,000 rooms at 60 messages per second with a 99th percentile under 50 ms. On this machine that load fails: 520 players were dropped in 20 seconds. The limit is the message rate of about 100,000 a second. The guide states the measured capacity, and the target is left to a run with the tool on a separate machine.
+
+## Deviations from the specification
+
+- A request that carries an `Origin` header never earns a strike when `-origin` is empty, and a refused `Origin` is answered before any limit, so that a web page cannot get its visitor blocked. The specification records both rules.
+- Quick match gives an address at most two waiting rooms and never pairs a caller with its own address, with `-match-same-address` to turn that off. One address may have two pending resumes, and the credential of a resume has 5 seconds.
+- Raw connections are bounded before the request is read, control frames are limited, shutdown has a 2-second deadline for farewells, logs carry classified reasons, `-admin` refuses a public address without `-admin-public`, and `-max-message` has an upper limit. All are in the specification.
+
+## Not checked
+
+- A load run with the tool on a separate machine, a real network, and a relay on a cloud host.
+- The systemd unit, the Caddy file, and the nginx file, which were written and read but not run.
+- WSS in the load tool, and the spectator and resume paths under load.
+
 ## Risks and open questions
 
 - **Addresses are not people.** A carrier-grade NAT puts many players behind one address, and the default limits are tuned for a home or an office. The guide lists the flags to raise, and a studio with a large audience should measure.
 - **IPv6.** An attacker holds many addresses in one network. The table keys IPv6 by its /64, which is the usual unit, and that is a guess about what an attacker holds.
 - **The proxy header is trusted.** A relay that is reachable directly, with the flag set, lets any client choose its own address. The guide says to set it only when the proxy is the sole way in.
+- **Capacity.** The measured capacity is about 500 rooms at 60 messages per second for 10 ms latency on a shared machine. A studio with a larger audience runs several relays, which this milestone does not coordinate.
 - **Load on loopback is not the internet.** The tool measures the relay's cost, not a network's. Real latency, loss, and a real fleet are for [M52](../ROADMAP.md) and for a studio's own staging.
 - **Quick match is open to the key's players.** Anyone who knows a game's key can wait in its queue. There is no way to keep a bad player out without an identity.
 - **Certificates.** Renewal needs a restart, and a missing or expired certificate stops the relay. An operator who needs more uses a proxy.

@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"sync"
 	"time"
 )
@@ -32,6 +33,10 @@ const (
 
 // maxControl is the largest payload of a control frame (RFC 6455 section 5.5).
 const maxControl = 125
+
+// maxControlRun is the most control frames ReadMessage accepts between two
+// data messages. A peer that sends more is flooding, not keeping alive.
+const maxControlRun = 16
 
 // closeTimeout bounds the courtesy close frame that Close sends, so closing a
 // connection to a peer that has stopped reading never waits for long.
@@ -91,6 +96,11 @@ type Options struct {
 	// rather than a browser page and is always allowed, because only browsers
 	// send the header and an origin check cannot stop other programs.
 	Origins []string
+	// Header is sent with the opening handshake by Dial and ignored by
+	// Accept. Headers the handshake itself defines or that frame the request
+	// (Host, Upgrade, Connection, Origin, Content-Length, Transfer-Encoding,
+	// and Sec-WebSocket-*) are dropped, so a caller cannot change them.
+	Header http.Header
 }
 
 func (o Options) limit() int {
@@ -126,6 +136,12 @@ type Conn struct {
 	// does not allocate.
 	hdr  [14]byte
 	ctrl [maxControl]byte
+	// run counts the control frames read since the last data message, and
+	// pong holds the payload of the latest ping that is not yet answered.
+	run     int
+	pong    [maxControl]byte
+	pongLen int
+	ponging bool
 
 	wmu  sync.Mutex
 	wbuf []byte
@@ -170,7 +186,16 @@ func (c *Conn) ReadMessage(buf []byte) ([]byte, error) {
 			if err := c.readPayload(buf); err != nil {
 				return nil, c.fail(err)
 			}
+			c.run = 0
+			if err := c.flushPong(); err != nil {
+				return nil, c.fail(err)
+			}
 			return buf, nil
+		}
+		c.run++
+		if c.run > maxControlRun {
+			return nil, c.fail(fmt.Errorf("%w: more than %d control frames between messages",
+				ErrProtocol, maxControlRun))
 		}
 		payload := c.ctrl[:n]
 		if err := c.readPayload(payload); err != nil {
@@ -178,14 +203,39 @@ func (c *Conn) ReadMessage(buf []byte) ([]byte, error) {
 		}
 		switch op {
 		case opPing:
-			if err := c.writeFrame(opPong, payload); err != nil {
-				return nil, c.fail(err)
+			// Only the latest pending ping is answered, as RFC 6455 section
+			// 5.5.2 allows, and only once the frames already received are read.
+			c.pongLen, c.ponging = copy(c.pong[:], payload), true
+			if c.br.Buffered() == 0 {
+				if err := c.flushPong(); err != nil {
+					return nil, c.fail(err)
+				}
 			}
 		case opClose:
 			return nil, c.closed(payload)
 		}
 		// A pong needs no answer.
 	}
+}
+
+// flushPong answers the pending ping, if any.
+func (c *Conn) flushPong() error {
+	if !c.ponging {
+		return nil
+	}
+	c.ponging = false
+	return c.writeFrame(opPong, c.pong[:c.pongLen])
+}
+
+// SetReadTimeout changes the deadline of each following ReadMessage call. It
+// must not run concurrently with ReadMessage.
+func (c *Conn) SetReadTimeout(d time.Duration) { c.readTimeout = d }
+
+// WriteMessageTimeout is WriteMessage with its own write deadline.
+func (c *Conn) WriteMessageTimeout(msg []byte, d time.Duration) error {
+	c.wmu.Lock()
+	defer c.wmu.Unlock()
+	return c.writeFrameLocked(opBinary, msg, d)
 }
 
 // readHeader reads and validates one frame header, including the mask key,

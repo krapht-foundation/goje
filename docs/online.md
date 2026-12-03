@@ -106,7 +106,7 @@ guest, _ := lockstep.New(cfg1, net.Link(1))
 
 Players do not connect to each other directly, because a browser cannot listen for connections. Both connect out to a relay, which pairs them by a room code and forwards each player's messages to the other without reading them. The relay knows nothing about your game.
 
-Run a relay with `go run ./cmd/relay -addr :8080`. It has limits that you can change with flags: `-max-rooms`, `-idle`, `-join-window`, `-rate`, `-max-message`, and `-origin` to accept browsers only from the pages you serve. It speaks plain `ws://`, so put a TLS-terminating proxy in front of it to serve `wss://`, which a page loaded over HTTPS requires. The [relay specification](../specs/relay-m16.md) lists the routes, limits, and the wire format.
+Run a relay with `go run ./cmd/relay -addr :8080`. It has limits that you can change with flags: `-max-rooms`, `-idle`, `-join-window`, `-rate`, `-max-message`, and `-origin` to accept browsers only from the pages you serve. It speaks plain `ws://`, so put a TLS-terminating proxy in front of it to serve `wss://`, which a page loaded over HTTPS requires. The [relay hosting guide](relay-hosting.md) explains how to run, limit, and watch a public relay. The [relay specification](../specs/relay-m16.md) lists the routes, limits, and the wire format.
 
 On each machine, [`netlink.Dial`](../netlink/netlink.go) connects to the relay and returns a connection that is a `lockstep.Link`. It works the same way natively and in the browser, where it uses the page's own `WebSocket`:
 

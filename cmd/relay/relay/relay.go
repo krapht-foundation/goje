@@ -8,9 +8,11 @@ package relay
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -34,13 +36,21 @@ const (
 	codeLen      = 6
 )
 
+// MaxMessageLimit is the largest Config.MaxMessage.
+const MaxMessageLimit = 1 << 20
+
 // Config holds the relay's limits. A zero field takes the default given in
-// its comment.
+// its comment. MaxConns, MaxConnsPerIP, OpenRate, and Strikes turn their limit
+// off when negative, which cmd/relay sets for the flag value zero.
 type Config struct {
 	// MaxRooms bounds open rooms of both versions, including rooms waiting
 	// for a guest; 256.
 	MaxRooms int
 	// Origins is the allow-list for browser Origin headers; empty allows all.
+	// A request whose Origin is not on a non-empty list is refused with 403
+	// before it is counted or struck. When the list is empty, a request that
+	// carries any Origin header comes from a page of any site, and its address
+	// is never struck, so that a page cannot get its visitors blocked.
 	Origins []string
 	// Idle closes a paired room after this long without a message; 30 s.
 	Idle time.Duration
@@ -50,7 +60,8 @@ type Config struct {
 	// bursts of up to one second's worth; 240.
 	Rate int
 	// MaxMessage is the largest message payload a client may send, in bytes;
-	// 2048. A v2 message adds a 9-byte header to it.
+	// 2048, and at most MaxMessageLimit, which a larger value is cut to. A v2 message adds a 9-byte
+	// header to it.
 	MaxMessage int
 	// Rejoin holds a v2 player's slot for this long after its transport is
 	// lost; 30 s.
@@ -61,6 +72,37 @@ type Config struct {
 	// ViewQueue bounds the messages waiting for a spectator; a spectator
 	// that falls this far behind is disconnected; 64.
 	ViewQueue int
+	// MaxConns bounds open connections of all kinds; 8192. Negative is off.
+	MaxConns int
+	// MaxConnsPerIP bounds open connections from one client address; 8.
+	// Negative is off.
+	MaxConnsPerIP int
+	// OpenRate is the rooms opened or matches begun per minute from one
+	// client address; 20. Negative is off.
+	OpenRate int
+	// Strikes is the strikes within StrikeWindow that block an address; 20.
+	// Negative is off.
+	Strikes int
+	// StrikeWindow is how long a strike counts; 10 min.
+	StrikeWindow time.Duration
+	// Ban is how long a blocked address is refused; 15 min.
+	Ban time.Duration
+	// Block lists networks that are always refused.
+	Block []netip.Prefix
+	// TrackMax bounds the addresses with counters; 65536.
+	TrackMax int
+	// ProxyHeader names the header in which a trusted proxy puts the client
+	// address; empty uses the peer address.
+	ProxyHeader string
+	// MatchWait is how long a quick-match room waits for a partner; 60 s.
+	MatchWait time.Duration
+	// MatchSameAddress lets quick match seat two callers of one address in a
+	// room and removes the cap of waiting rooms for an address. It is for
+	// tests and single-host setups; with it off, one address cannot fill a
+	// queue and then match itself.
+	MatchSameAddress bool
+	// LogAddr adds the address to the log lines of blocks and unblocks.
+	LogAddr bool
 	// Logger receives room events, never message contents; slog.Default().
 	Logger *slog.Logger
 }
@@ -81,6 +123,7 @@ func (c *Config) setDefaults() {
 	if c.MaxMessage <= 0 {
 		c.MaxMessage = 2048
 	}
+	c.MaxMessage = min(c.MaxMessage, MaxMessageLimit)
 	if c.Rejoin <= 0 {
 		c.Rejoin = 30 * time.Second
 	}
@@ -90,9 +133,33 @@ func (c *Config) setDefaults() {
 	if c.ViewQueue <= 0 {
 		c.ViewQueue = 64
 	}
+	c.MaxConns = orDefault(c.MaxConns, 8192)
+	c.MaxConnsPerIP = orDefault(c.MaxConnsPerIP, 8)
+	c.OpenRate = orDefault(c.OpenRate, 20)
+	c.Strikes = orDefault(c.Strikes, 20)
+	if c.StrikeWindow <= 0 {
+		c.StrikeWindow = 10 * time.Minute
+	}
+	if c.Ban <= 0 {
+		c.Ban = 15 * time.Minute
+	}
+	if c.TrackMax <= 0 {
+		c.TrackMax = 65536
+	}
+	if c.MatchWait <= 0 {
+		c.MatchWait = time.Minute
+	}
 	if c.Logger == nil {
 		c.Logger = slog.Default()
 	}
+}
+
+// orDefault maps zero to def and keeps a negative value, which means off.
+func orDefault(v, def int) int {
+	if v == 0 {
+		return def
+	}
+	return v
 }
 
 // Server is the relay's HTTP handler. Use New to create one.
@@ -100,12 +167,23 @@ type Server struct {
 	cfg   Config
 	mux   *http.ServeMux
 	start time.Time
+	// keepAlive is keepAliveTimeout and resumeWait is resumeAuthTimeout; tests
+	// shorten them.
+	keepAlive, resumeWait time.Duration
+
+	addrs addrTable
+	stats counters
 
 	mu     sync.Mutex
 	rooms  map[string]*room
 	rooms2 map[string]*room2 // v2 rooms by invitation code
 	views  map[string]*room2 // v2 rooms by spectator code
 	tokens map[[tokenLen]byte]tokenRef
+	// waiting lists the quick-match rooms that wait for a guest, by key,
+	// oldest first.
+	waiting map[string][]*room2
+	// waitBy counts the waiting rooms of each host address key.
+	waitBy map[netip.Addr]int
 	// pending counts resume connections not yet authenticated.
 	pending int
 	closed  bool
@@ -131,20 +209,35 @@ type room struct {
 func New(cfg Config) *Server {
 	cfg.setDefaults()
 	s := &Server{
-		cfg: cfg, mux: http.NewServeMux(), start: time.Now(), rooms: map[string]*room{},
-		rooms2: map[string]*room2{}, views: map[string]*room2{}, tokens: map[[tokenLen]byte]tokenRef{},
+		cfg:       cfg,
+		mux:       http.NewServeMux(),
+		start:     time.Now(),
+		keepAlive: keepAliveTimeout, resumeWait: resumeAuthTimeout,
+		rooms:   map[string]*room{},
+		rooms2:  map[string]*room2{},
+		views:   map[string]*room2{},
+		tokens:  map[[tokenLen]byte]tokenRef{},
+		waiting: map[string][]*room2{}, waitBy: map[netip.Addr]int{},
 	}
+	s.addrs.m = map[netip.Addr]*addrEntry{}
 	s.mux.HandleFunc("GET /new", s.handleNew)
 	s.mux.HandleFunc("GET /join", s.handleJoin)
 	s.mux.HandleFunc("GET /v2/new", s.handleNew2)
 	s.mux.HandleFunc("GET /v2/join", s.handleJoin2)
 	s.mux.HandleFunc("GET /v2/watch", s.handleWatch)
 	s.mux.HandleFunc("GET /v2/resume", s.handleResume)
+	s.mux.HandleFunc("GET /v2/match", s.handleMatch)
+	cfg.Logger.Info("relay limits",
+		"max_rooms", cfg.MaxRooms, "max_conns", max(cfg.MaxConns, 0),
+		"max_conns_per_ip", max(cfg.MaxConnsPerIP, 0), "open_rate", max(cfg.OpenRate, 0),
+		"strikes", max(cfg.Strikes, 0), "strike_window", cfg.StrikeWindow, "ban", cfg.Ban,
+		"blocked_networks", len(cfg.Block), "track_max", cfg.TrackMax,
+		"match_wait", cfg.MatchWait, "proxy_header", cfg.ProxyHeader, "log_addr", cfg.LogAddr)
 	return s
 }
 
-// ServeHTTP routes GET /new, GET /join?room=CODE, and the v2 routes of
-// specs/relay-m18.md.
+// ServeHTTP routes GET /new, GET /join?room=CODE, the v2 routes of
+// specs/relay-m18.md, and GET /v2/match?key=KEY of specs/relay-m51.md.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mux.ServeHTTP(w, r)
 }
@@ -164,12 +257,87 @@ func (s *Server) Close() {
 		rooms2 = append(rooms2, rm)
 	}
 	s.mu.Unlock()
+	// Rooms close in parallel, so a peer that never reads delays only its own
+	// room, and the wait is bounded: a room still closing after it has its
+	// connections closed, which ends the writes that hold it up.
+	var wg sync.WaitGroup
 	for _, rm := range rooms {
-		s.closeRoom(rm, -1, "shutdown")
+		wg.Go(func() { s.closeRoom(rm, -1, closeShutdown, "shutdown") })
 	}
 	for _, rm := range rooms2 {
-		s.closeRoom2(rm, "shutdown")
+		wg.Go(func() { s.closeRoom2(rm, closeShutdown, "shutdown") })
 	}
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(shutdownWait):
+		var stuck []*ws.Conn
+		s.mu.Lock()
+		for _, rm := range s.rooms {
+			stuck = append(stuck, rm.conns[:]...)
+		}
+		for _, rm := range s.rooms2 {
+			stuck = append(stuck, rm.conns[:]...)
+		}
+		s.mu.Unlock()
+		for _, c := range stuck {
+			if c != nil {
+				closeQuietly(c)
+			}
+		}
+	}
+}
+
+const (
+	// notifyTimeout bounds the write of a PeerLeft to a peer that may not read.
+	notifyTimeout = 2 * time.Second
+	// shutdownWait is how long Close waits for rooms to close politely.
+	shutdownWait = 2 * time.Second
+)
+
+var (
+	errClosed    = errors.New("relay: closed")
+	errRoomsFull = errors.New("relay: no room available")
+	// errTooManyWaiting is a caller's address having the most waiting rooms.
+	errTooManyWaiting = errors.New("relay: too many waiting rooms for the address")
+)
+
+// fullLocked reports why a new room cannot be opened, or nil.
+func (s *Server) fullLocked() error {
+	switch {
+	case s.closed:
+		return errClosed
+	case len(s.rooms)+len(s.rooms2) >= s.cfg.MaxRooms:
+		return errRoomsFull
+	}
+	return nil
+}
+
+// refuseOpen answers a failed room reservation.
+func (s *Server) refuseOpen(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, errRoomsFull):
+		s.refuse(w, refMaxRooms, 0, "the relay is full")
+	case errors.Is(err, errClosed):
+		http.Error(w, "the relay is full", http.StatusServiceUnavailable)
+	default:
+		s.cfg.Logger.Error("room code", "err", err)
+		http.Error(w, "no room code available", http.StatusServiceUnavailable)
+	}
+}
+
+// upgradeFailed records a request that ws.Accept answered with an error.
+// A failed handshake is a strike for a program, which can send a correct one.
+func (s *Server) upgradeFailed(route string, err error, l *lease) {
+	s.stats.refused[refBadRequest].Add(1)
+	if violation(err) {
+		l.strike()
+	}
+	s.cfg.Logger.Info("upgrade rejected", "route", route, "reason", reasonOf(err))
 }
 
 func (s *Server) wsOptions() ws.Options {
@@ -178,17 +346,20 @@ func (s *Server) wsOptions() ws.Options {
 }
 
 func (s *Server) handleNew(w http.ResponseWriter, r *http.Request) {
-	s.mu.Lock()
-	if s.closed || len(s.rooms)+len(s.rooms2) >= s.cfg.MaxRooms {
-		s.mu.Unlock()
-		http.Error(w, "the relay is full", http.StatusServiceUnavailable)
+	l := s.admit(w, r, true)
+	if l == nil {
 		return
 	}
-	code, err := s.newCodeLocked()
+	defer l.release()
+	s.mu.Lock()
+	err := s.fullLocked()
+	var code string
+	if err == nil {
+		code, err = s.newCodeLocked()
+	}
 	if err != nil {
 		s.mu.Unlock()
-		s.cfg.Logger.Error("room code", "err", err)
-		http.Error(w, "no room code available", http.StatusServiceUnavailable)
+		s.refuseOpen(w, err)
 		return
 	}
 	// The room is reserved before the upgrade so the room count stays bounded,
@@ -199,8 +370,8 @@ func (s *Server) handleNew(w http.ResponseWriter, r *http.Request) {
 
 	c, err := ws.Accept(w, r, s.wsOptions())
 	if err != nil {
-		s.cfg.Logger.Info("upgrade rejected", "route", "new", "err", err)
-		s.closeRoom(rm, -1, "upgrade failed")
+		s.upgradeFailed("new", err, l)
+		s.closeRoom(rm, -1, closeNone, "upgrade failed")
 		return
 	}
 	s.mu.Lock()
@@ -216,28 +387,36 @@ func (s *Server) handleNew(w http.ResponseWriter, r *http.Request) {
 	if err := c.WriteMessage(append([]byte{msgWelcome, 0}, code...)); err != nil {
 		s.mu.Unlock()
 		closeQuietly(c)
-		s.closeRoom(rm, -1, "welcome failed")
+		s.closeRoom(rm, -1, closeNone, "welcome failed")
 		return
 	}
 	rm.conns[0] = c
 	rm.timer = time.AfterFunc(s.cfg.JoinWindow, func() { s.expire(rm) })
 	s.mu.Unlock()
+	s.stats.roomsOpened.Add(1)
 	s.cfg.Logger.Info("room opened", "room", code)
-	s.serve(rm, 0)
+	s.serve(rm, 0, l)
 }
 
 func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request) {
+	l := s.admit(w, r, false)
+	if l == nil {
+		return
+	}
+	defer l.release()
 	code := strings.ToUpper(r.URL.Query().Get("room"))
 	s.mu.Lock()
 	rm := s.rooms[code]
 	if rm == nil || rm.conns[0] == nil {
 		s.mu.Unlock()
-		http.Error(w, "no such room", http.StatusNotFound)
+		l.strike()
+		s.refuse(w, refNotFound, 0, "no such room")
 		return
 	}
 	if rm.guest {
 		s.mu.Unlock()
-		http.Error(w, "the room is full", http.StatusConflict)
+		l.strike()
+		s.refuse(w, refTaken, 0, "the room is full")
 		return
 	}
 	rm.guest = true
@@ -248,7 +427,7 @@ func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		rm.guest = false
 		s.mu.Unlock()
-		s.cfg.Logger.Info("upgrade rejected", "route", "join", "err", err)
+		s.upgradeFailed("join", err, l)
 		return
 	}
 	if rm.closed {
@@ -265,13 +444,13 @@ func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request) {
 	// dropped as sent before pairing. The guest's messages are read only
 	// after PeerJoined is written, so the host learns of the guest first.
 	if err := c.WriteMessage(append([]byte{msgWelcome, 1}, code...)); err != nil {
-		s.closeRoom(rm, -1, "welcome failed")
+		s.closeRoom(rm, -1, closeLost, "welcome failed")
 		return
 	}
 	rm.last.Store(int64(time.Since(s.start)))
 	rm.paired.Store(true)
 	if err := rm.conns[0].WriteMessage([]byte{msgPeerJoined}); err != nil {
-		s.closeRoom(rm, -1, "host unreachable")
+		s.closeRoom(rm, -1, closeLost, "host unreachable")
 		return
 	}
 	s.mu.Lock()
@@ -280,13 +459,13 @@ func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	s.cfg.Logger.Info("room paired", "room", code)
-	s.serve(rm, 1)
+	s.serve(rm, 1, l)
 }
 
 // serve reads one player's messages and forwards them to the other until
 // either connection fails or a limit is broken, then closes the room. It runs
 // on the request's goroutine.
-func (s *Server) serve(rm *room, slot int) {
+func (s *Server) serve(rm *room, slot int, l *lease) {
 	c := rm.conns[slot]
 	// The forwarded message is the data type followed by the payload, so the
 	// payload is read directly after the type byte.
@@ -294,22 +473,24 @@ func (s *Server) serve(rm *room, slot int) {
 	buf[0] = msgData
 	rate := float64(s.cfg.Rate)
 	tokens, last := rate, time.Now()
-	leaver, reason := slot, "left"
+	leaver, kind, reason := slot, closeLeft, ""
 	for {
 		msg, err := c.ReadMessage(buf[1:])
 		if err != nil {
-			reason = err.Error()
+			kind, reason = l.readFailed(err), reasonOf(err)
 			break
 		}
 		if len(msg) == 0 {
-			reason = "empty message"
+			kind, reason = closeViolation, "empty message"
+			l.strike()
 			break
 		}
 		now := time.Now()
 		tokens = min(rate, tokens+now.Sub(last).Seconds()*rate)
 		last = now
 		if tokens < 1 {
-			reason = "rate limit"
+			kind, reason = closeViolation, "rate limit"
+			l.strike()
 			break
 		}
 		tokens--
@@ -319,11 +500,13 @@ func (s *Server) serve(rm *room, slot int) {
 		}
 		rm.last.Store(int64(time.Since(s.start)))
 		if err := rm.conns[1-slot].WriteMessage(buf[:1+len(msg)]); err != nil {
-			leaver, reason = 1-slot, err.Error()
+			leaver, kind, reason = 1-slot, closeLost, reasonOf(err)
 			break
 		}
+		s.stats.messages.Add(1)
+		s.stats.bytes.Add(int64(len(msg)))
 	}
-	s.closeRoom(rm, leaver, reason)
+	s.closeRoom(rm, leaver, kind, reason)
 }
 
 // expire runs from the room's timer. It closes a room that was not joined in
@@ -335,6 +518,7 @@ func (s *Server) expire(rm *room) {
 		s.mu.Unlock()
 		return
 	}
+	kind := closeJoinWindow
 	if rm.paired.Load() {
 		idle := time.Since(s.start) - time.Duration(rm.last.Load())
 		if idle < s.cfg.Idle {
@@ -342,15 +526,16 @@ func (s *Server) expire(rm *room) {
 			s.mu.Unlock()
 			return
 		}
+		kind = closeIdle
 	}
 	s.mu.Unlock()
-	s.closeRoom(rm, -1, "expired")
+	s.closeRoom(rm, -1, kind, "expired")
 }
 
 // closeRoom removes a room and closes both connections. When a player left a
 // paired room, the other player is told first. leaver is -1 when the relay
-// closes the room itself.
-func (s *Server) closeRoom(rm *room, leaver int, reason string) {
+// closes the room itself. kind is closeNone for a room that never opened.
+func (s *Server) closeRoom(rm *room, leaver int, kind closeKind, reason string) {
 	s.mu.Lock()
 	if rm.closed {
 		s.mu.Unlock()
@@ -363,9 +548,12 @@ func (s *Server) closeRoom(rm *room, leaver int, reason string) {
 	}
 	conns := rm.conns
 	s.mu.Unlock()
+	if kind != closeNone {
+		s.stats.closed[kind].Add(1)
+	}
 	if leaver >= 0 && rm.paired.Load() {
 		//nolint:errcheck // The room is closing; a peer that cannot be told is closed below.
-		_ = conns[1-leaver].WriteMessage([]byte{msgPeerLeft})
+		_ = conns[1-leaver].WriteMessageTimeout([]byte{msgPeerLeft}, notifyTimeout)
 	}
 	for _, c := range conns {
 		if c != nil {

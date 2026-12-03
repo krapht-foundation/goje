@@ -39,7 +39,7 @@ A connection accepts exactly these frames:
 
 Every other frame is a protocol error. The reader checks, in this order and before it reads the payload or allocates anything: the three reserved bits are zero; the opcode is binary, close, ping, or pong, so text (1), continuation (0), and unknown opcodes are rejected; FIN is set, so fragmented messages are rejected; frames to a server are masked and frames to a client are not; the length is in its shortest form (16-bit lengths are at least 126, 64-bit lengths are at least 65536 and have the top bit clear); a control frame is at most 125 bytes and a close frame is not one byte; and a data frame is not longer than the limit.
 
-`ReadMessage(buf)` returns the payload of the next binary frame, read into `buf` when its capacity suffices and into a new slice of the payload's length otherwise. While it waits, it answers each ping with a pong carrying the same payload and skips pongs. It answers a close frame with a close frame carrying the same status, or 1000 when the payload is empty, closes the connection, and returns a `ws.CloseError` that matches `ws.ErrClosed` and exposes the received code.
+`ReadMessage(buf)` returns the payload of the next binary frame, read into `buf` when its capacity suffices and into a new slice of the payload's length otherwise. While it waits, it answers pings with a pong carrying the same payload, answering only the latest of several that arrive together, and skips pongs. More than 16 control frames in a row, with no data message between them, is a protocol error. It answers a close frame with a close frame carrying the same status, or 1000 when the payload is empty, closes the connection, and returns a `ws.CloseError` that matches `ws.ErrClosed` and exposes the received code.
 
 Any read error closes the connection, after a courtesy close frame with status 1009 for a frame over the limit, 1002 for any other protocol error, and 1001 for a timeout or transport error. A connection is not usable after a read error, because the error may have struck in the middle of a frame.
 
@@ -55,6 +55,10 @@ Any read error closes the connection, after a courtesy close frame with status 1
 - Each `ReadMessage` call has a deadline of `Options.ReadTimeout` from its start when that is positive. When it is zero there is no read deadline, and the owner bounds idle connections some other way: the relay closes rooms from a timer, and the netlink client relies on the relay and on the lockstep session's peer timeout.
 - One goroutine may read while another writes. Writes, including the pongs and close frames the reader sends, are serialized by a mutex, and each frame is one `Write` call. `Close` is safe from any goroutine.
 - After the write buffer has grown to the largest frame, reading and writing a message with a reused buffer allocate nothing.
+
+## Timeouts
+
+`Conn.SetReadTimeout` sets how long one `ReadMessage` may wait, and `Conn.WriteMessageTimeout` writes with a deadline shorter than the default, for a farewell to a peer that may have stopped reading. `Dial` accepts `Options.Header`, extra request headers for the opening handshake. It cannot set `Host`, `Origin`, `Upgrade`, `Connection`, `Content-Length`, `Transfer-Encoding`, or any `Sec-WebSocket-` header, and it replaces newlines in values.
 
 ## Errors and limits
 

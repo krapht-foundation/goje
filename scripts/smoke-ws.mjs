@@ -9,7 +9,8 @@
  * netlink client, the WebAssembly probe running netlink's browser
  * implementation in the page, and a second browser socket. It then checks that
  * an oversized message closes the sender with status 1009 and that the host
- * receives PeerLeft. The message pattern matches `message` in the probe; keep
+ * receives PeerLeft. Last, a native and a WebAssembly probe match through
+ * netlink.Match on one key and exchange the messages as host and guest. The message pattern matches `message` in the probe; keep
  * the two in step. The wire contract is in specs/relay-m16.md.
  */
 
@@ -134,12 +135,12 @@ try {
     cwd: root, stdio: "inherit", env: { ...process.env, GOOS: "js", GOARCH: "wasm" },
   });
   const goroot = execFileSync(go, ["env", "GOROOT"], { encoding: "utf8" }).trim();
-  relay = spawn(relayPath, ["-addr", "127.0.0.1:0"], { stdio: ["ignore", "inherit", "pipe"] });
+  relay = spawn(relayPath, ["-addr", "127.0.0.1:0", "-match-same-address"], { stdio: ["ignore", "inherit", "pipe"] });
   const addr = await new Promise((resolve, reject) => {
     let log = "";
     relay.stderr.on("data", chunk => {
       log += chunk;
-      const match = /addr=(\S+)/.exec(log);
+      const match = /relay listening" addr=(\S+)/.exec(log);
       if (match) resolve(match[1]);
     });
     relay.on("exit", code => reject(new Error(`relay exited with ${code}: ${log}`)));
@@ -184,9 +185,9 @@ try {
     window.host = smoke.open(`${url}/new`);
     return smoke.welcome(window.host, 0);
   }, url);
-  const wasmRun = await page.evaluate(async ({ url, code, count }) => {
+  const runWasm = ({ args, expect }) => page.evaluate(async ({ args, expect, count }) => {
     const go = new Go();
-    go.argv = ["wsprobe", "-url", `${url}/join?room=${code}`, "-n", String(count)];
+    go.argv = ["wsprobe", ...args, "-n", String(count)];
     let exitCode = 0;
     go.exit = status => { exitCode = status; };
     // The Go runtime writes standard output and error through console.log.
@@ -195,18 +196,31 @@ try {
     try {
       const { instance } = await WebAssembly.instantiateStreaming(fetch("/wsprobe.wasm"), go.importObject);
       const run = go.run(instance);
-      await smoke.expect(window.host, [2], "PeerJoined");
-      await smoke.exchange(window.host, 0);
-      window.host.ws.close(1000);
-      await window.host.closed;
+      if (expect) {
+        await smoke.expect(window.host, [2], "PeerJoined");
+        await smoke.exchange(window.host, 0);
+        window.host.ws.close(1000);
+        await window.host.closed;
+      }
       await run;
     } finally {
       console.log = log;
     }
     return { exitCode, lines };
-  }, { url, code: wasmCode, count });
+  }, { args, expect, count });
+  const wasmRun = await runWasm({ args: ["-url", `${url}/join?room=${wasmCode}`], expect: true });
   assert.equal(wasmRun.exitCode, 0, `the WebAssembly probe failed: ${wasmRun.lines.join("\n")}`);
   assert.deepEqual(JSON.parse(wasmRun.lines.at(-1)), { slot: 1, code: wasmCode, sent: count, received: count });
+
+  // Quick match: a native and a WebAssembly player pair by key, one as host and one as guest.
+  const matchKey = "smoke/match-1.a_b";
+  const nativeMatch = promisify(execFile)(probePath, ["-base", url, "-key", matchKey, "-n", String(count)]);
+  const wasmMatch = await runWasm({ args: ["-base", url, "-key", matchKey], expect: false });
+  assert.equal(wasmMatch.exitCode, 0, `the WebAssembly match failed: ${wasmMatch.lines.join("\n")}`);
+  const matched = [JSON.parse((await nativeMatch).stdout), JSON.parse(wasmMatch.lines.at(-1))];
+  assert.deepEqual(matched.map(m => m.slot).sort(), [0, 1], "the matched players did not take both slots");
+  assert.equal(matched[0].code, matched[1].code, "the matched players are in different rooms");
+  for (const m of matched) assert.deepEqual([m.sent, m.received], [count, count]);
 
   // Two browser sockets, then an oversized message from the guest.
   const closeCode = await page.evaluate(async url => {
@@ -225,7 +239,8 @@ try {
   assert.equal(closeCode, 1009, "an oversized message did not close the sender with status 1009");
 
   console.log(`passed: Chromium ${browser.version()}, the native client, and the WebAssembly client `
-    + `exchanged ${count} messages each way through the relay, up to ${maxMessage} bytes, and an `
+    + `exchanged ${count} messages each way through the relay, up to ${maxMessage} bytes, a native and a `
+    + "WebAssembly player matched through netlink.Match and exchanged them too, and an "
     + "oversized message closed the sender");
 } finally {
   await browser.close();

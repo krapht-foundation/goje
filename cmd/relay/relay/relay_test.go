@@ -27,10 +27,27 @@ type testRelay struct {
 	url string // ws://host:port
 }
 
+// start runs a relay on a test server. Every test client shares one address,
+// so the per-address limits that cfg leaves at zero are turned off here; a
+// test of a limit sets it. TestDefaults covers the defaults.
 func start(tb testing.TB, cfg Config) testRelay {
 	tb.Helper()
+	return startWith(tb, cfg, nil)
+}
+
+// startWith is start with a hook that runs on the new Server before it serves.
+func startWith(tb testing.TB, cfg Config, hook func(*Server)) testRelay {
+	tb.Helper()
+	for _, limit := range []*int{&cfg.MaxConns, &cfg.MaxConnsPerIP, &cfg.OpenRate, &cfg.Strikes} {
+		if *limit == 0 {
+			*limit = -1
+		}
+	}
 	cfg.Logger = slog.New(slog.DiscardHandler)
 	s := New(cfg)
+	if hook != nil {
+		hook(s)
+	}
 	srv := httptest.NewServer(s)
 	tb.Cleanup(func() {
 		srv.Close()
