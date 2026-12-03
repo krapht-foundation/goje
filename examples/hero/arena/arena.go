@@ -1,17 +1,18 @@
-// Package arena is the reference action-game simulation for RFC 0021: one hero,
-// steered directly each tick, fights waves of chasing enemies in a collision
+// Package arena is the reference action-game simulation for RFC 0021: one to four heroes,
+// steered directly each tick, fight waves of chasing enemies in a collision
 // world. It owns game rules, not engine contracts: Goje supplies exact
 // arithmetic, collision, and routing, and this package decides what a swing, a
 // dash, and a wave mean. It draws nothing and reads no clock, so one level and
 // one command history give one result on every target.
 //
-// An Arena is for one goroutine. Call Step once per tick.
+// An Arena is for one goroutine. Call Step, or StepAll for several heroes, once per tick.
 package arena
 
 import (
 	"errors"
 	"fmt"
 	"image"
+	"slices"
 
 	"github.com/krapht-foundation/goje/engine/collide"
 	"github.com/krapht-foundation/goje/engine/fixed"
@@ -37,6 +38,8 @@ const (
 	DashCooldown = 60
 	// MaxEnemies is the most enemies alive at once. A wave waits for room.
 	MaxEnemies = 32
+	// MaxHeroes is the most heroes in one arena.
+	MaxHeroes = 4
 
 	// Distances are in 1/256 tile per tick and durations in ticks.
 	heroSpeed    fixed.Num = 24
@@ -166,10 +169,12 @@ const (
 	GameLost
 )
 
-// Event is one thing that happened during the last Step.
+// Event is one thing that happened during the last Step. Hero is the index of the hero that
+// swung, dashed, struck, or was hurt, and is 0 for every other event.
 type Event struct {
 	Kind EventKind
 	ID   uint64
+	Hero int
 }
 
 // Hero is the player's character. Callers read it; only the Arena changes it.
@@ -205,6 +210,9 @@ func (h *Hero) Dashing() bool { return h.dashLeft > 0 }
 // Invulnerable reports whether damage is ignored: during a dash and after a hit.
 func (h *Hero) Invulnerable() bool { return h.dashLeft > 0 || h.hurt > 0 }
 
+// down reports whether the hero has no health left.
+func (h *Hero) down() bool { return h.HP <= 0 }
+
 // Enemy is one chasing body.
 type Enemy struct {
 	ID    uint64
@@ -215,7 +223,7 @@ type Enemy struct {
 
 	stun     int
 	push     fixed.Vec2
-	hitBy    int // The swing that last struck this enemy.
+	hitBy    [MaxHeroes]int // The swing of each hero that last struck this enemy.
 	way      fixed.Vec2
 	hasWay   bool
 	repathAt uint64
@@ -230,7 +238,8 @@ type Arena struct {
 	solid         []bool
 	walk          func(x, y int) bool
 
-	hero    Hero
+	heroes  []Hero
+	hero    *Hero // The first of heroes.
 	enemies []Enemy
 	spawns  []fixed.Vec2
 	seq     int // Enemies spawned, which turns the spawn points.
@@ -248,16 +257,27 @@ type Arena struct {
 	hits    []uint64
 	struck  []collide.Hit // What the swing's query found, reused every tick.
 	scratch []grid.Cell
+	one     [1]Command // Step's command, as the slice StepAll takes.
 }
 
 // New builds an arena from a decoded level. Exactly one placement of kind
 // "hero" is the hero's start, and at least one of kind "spawn" is a place an
 // enemy can appear. Any other placement kind is an error, as is a placement
 // inside a wall. A solid zone blocks bodies whose height overlaps its own.
-func New(board level.Board) (*Arena, error) { return NewWithSwing(board, DefaultSwing) }
+func New(board level.Board) (*Arena, error) { return NewWithHeroes(board, DefaultSwing, 1) }
 
 // NewWithSwing is New with the swing a hero clip gives. See SwingFromClip.
 func NewWithSwing(board level.Board, swing Swing) (*Arena, error) {
+	return NewWithHeroes(board, swing, 1)
+}
+
+// NewWithHeroes builds an arena with n heroes, from 1 to MaxHeroes. Hero 0 starts on the hero
+// placement and each other hero on the nearest walkable cell, by distance and then in row
+// order, that no hero starts on.
+func NewWithHeroes(board level.Board, swing Swing, n int) (*Arena, error) {
+	if n < 1 || n > MaxHeroes {
+		return nil, fmt.Errorf("arena: %d heroes, want 1 to %d", n, MaxHeroes)
+	}
 	w, h := board.Size()
 	if w == 0 {
 		return nil, errors.New("arena: the level is empty")
@@ -269,9 +289,10 @@ func NewWithSwing(board level.Board, swing Swing) (*Arena, error) {
 	a := &Arena{
 		width: w, height: h, solid: make([]bool, w*h), trace: 14695981039346656037,
 		enemies: make([]Enemy, 0, 64), pending: make([]Kind, 0, 16),
-		events: make([]Event, 0, 32), hits: make([]uint64, 0, 8),
+		events: make([]Event, 0, 32), hits: make([]uint64, 0, 8), heroes: make([]Hero, n),
 		scratch: make([]grid.Cell, 0, w*h), waveWait: waveDelay, swing: swing,
 	}
+	a.hero = &a.heroes[0]
 	a.walk = func(x, y int) bool { return !a.solid[y*a.width+x] }
 	for _, s := range solids {
 		if s.Vertical.Overlaps(collide.Interval{Bottom: 0, Top: BodyTop}) {
@@ -294,6 +315,8 @@ func NewWithSwing(board level.Board, swing Swing) (*Arena, error) {
 }
 
 func (a *Arena) place(board level.Board) error {
+	n := len(a.heroes)
+	var start image.Point
 	heroes := 0
 	for p := range board.Placements() {
 		if a.solid[p.Y*a.width+p.X] {
@@ -306,13 +329,13 @@ func (a *Arena) place(board level.Board) error {
 		switch p.Kind {
 		case "hero":
 			heroes++
-			a.hero = Hero{
-				Body: collide.Shape{
-					ID: uint64(p.ID), Footprint: bodyAt(c),
-					Vertical: collide.Interval{Bottom: 0, Top: BodyTop},
-				},
-				HP: HeroHP, Facing: fixed.Vec2{Y: fixed.One},
+			start = image.Pt(p.X, p.Y)
+			// The other heroes take the IDs just below enemyBase, which no placement ID reaches
+			// unless it is this close to the limit.
+			if int64(p.ID)+int64(n) > int64(enemyBase) {
+				return fmt.Errorf("arena: placement ID %d is too large for %d heroes", p.ID, n)
 			}
+			a.heroes[0] = a.newHero(uint64(p.ID), c)
 		case "spawn":
 			a.spawns = append(a.spawns, c)
 		default:
@@ -322,14 +345,53 @@ func (a *Arena) place(board level.Board) error {
 	if heroes != 1 || len(a.spawns) == 0 {
 		return errors.New("arena: the level needs one hero placement and at least one spawn placement")
 	}
-	if err := a.bodies.Set(a.hero.Body); err != nil {
-		return fmt.Errorf("arena: hero: %w", err)
+	cells := make([]image.Point, 1, n)
+	cells[0] = start
+	for i := 1; i < n; i++ {
+		best, bestDist := image.Point{}, -1
+		for y := range a.height {
+			for x := range a.width {
+				at := image.Pt(x, y)
+				if a.solid[y*a.width+x] || slices.Contains(cells, at) {
+					continue
+				}
+				if d := (x-start.X)*(x-start.X) + (y-start.Y)*(y-start.Y); bestDist < 0 || d < bestDist {
+					best, bestDist = at, d
+				}
+			}
+		}
+		if bestDist < 0 {
+			return fmt.Errorf("arena: no free cell for hero %d", i)
+		}
+		cells = append(cells, best)
+		a.heroes[i] = a.newHero(enemyBase-uint64(i), fixed.Vec2{
+			X: fixed.FromInt(best.X) + fixed.One/2,
+			Y: fixed.FromInt(best.Y) + fixed.One/2,
+		})
+	}
+	for i := range a.heroes {
+		if err := a.bodies.Set(a.heroes[i].Body); err != nil {
+			return fmt.Errorf("arena: hero %d: %w", i, err)
+		}
 	}
 	return nil
 }
 
-// Hero returns the hero. It is valid until the next Step.
-func (a *Arena) Hero() *Hero { return &a.hero }
+func (a *Arena) newHero(id uint64, c fixed.Vec2) Hero {
+	return Hero{
+		Body: collide.Shape{
+			ID: id, Footprint: bodyAt(c),
+			Vertical: collide.Interval{Bottom: 0, Top: BodyTop},
+		},
+		HP: HeroHP, Facing: fixed.Vec2{Y: fixed.One},
+	}
+}
+
+// Heroes returns the heroes. It is valid until the next Step and must not be modified.
+func (a *Arena) Heroes() []Hero { return a.heroes }
+
+// Hero returns the first hero. It is valid until the next Step.
+func (a *Arena) Hero() *Hero { return a.hero }
 
 // Enemies returns every enemy ever spawned, dead ones included, in spawn order.
 // The slice is valid until the next Step and must not be modified.
@@ -351,22 +413,39 @@ func (a *Arena) Ticks() uint64 { return a.tick }
 // on the whole history, so a single differing step on any target changes it.
 func (a *Arena) Trace() uint64 { return a.trace }
 
-// Step advances the game one tick: the hero acts, a swing hits, enemies move,
-// touching enemies hurt, waves spawn, and timers run down. Once the game is won or
+// Step advances the game one tick for a one-hero arena: the hero acts, a swing hits, enemies
+// move, touching enemies hurt, waves spawn, and timers run down. Once the game is won or
 // lost, Step does nothing. An error means a rule was broken, such as two bodies
 // overlapping, and the arena must be discarded.
 func (a *Arena) Step(cmd Command) error {
+	a.one[0] = cmd
+	return a.StepAll(a.one[:])
+}
+
+// StepAll is Step with one command for each hero, in the order of Heroes. A hero that is down
+// ignores its command.
+func (a *Arena) StepAll(cmds []Command) error {
+	if len(cmds) != len(a.heroes) {
+		return fmt.Errorf("arena: %d commands for %d heroes", len(cmds), len(a.heroes))
+	}
 	a.events = a.events[:0]
 	if a.phase != Fighting {
 		return nil
 	}
 	a.tick++
-	a.command(cmd)
-	if err := a.moveHero(cmd.Move); err != nil {
-		return err
+	for i := range a.heroes {
+		if a.heroes[i].down() {
+			continue
+		}
+		a.command(i, cmds[i])
+		if err := a.moveHero(i, cmds[i].Move); err != nil {
+			return err
+		}
 	}
-	if err := a.strike(); err != nil {
-		return err
+	for i := range a.heroes {
+		if err := a.strike(i); err != nil {
+			return err
+		}
 	}
 	for i := range a.enemies {
 		if e := &a.enemies[i]; e.Alive {
@@ -375,22 +454,24 @@ func (a *Arena) Step(cmd Command) error {
 			}
 		}
 	}
-	a.hurtHero()
+	a.hurtHeroes()
 	if err := a.advanceWaves(); err != nil {
 		return err
 	}
-	h := &a.hero
-	h.swing = max(h.swing-1, 0)
-	h.dashLeft = max(h.dashLeft-1, 0)
-	h.cooling = max(h.cooling-1, 0)
-	h.hurt = max(h.hurt-1, 0)
+	for i := range a.heroes {
+		h := &a.heroes[i]
+		h.swing = max(h.swing-1, 0)
+		h.dashLeft = max(h.dashLeft-1, 0)
+		h.cooling = max(h.cooling-1, 0)
+		h.hurt = max(h.hurt-1, 0)
+	}
 	a.fold()
 	return nil
 }
 
 // command starts a dash or a swing and turns the hero toward its movement.
-func (a *Arena) command(cmd Command) {
-	h := &a.hero
+func (a *Arena) command(i int, cmd Command) {
+	h := &a.heroes[i]
 	move := clampMove(cmd.Move)
 	if move != (fixed.Vec2{}) && !h.Swinging() && !h.Dashing() {
 		h.Facing = move
@@ -398,15 +479,15 @@ func (a *Arena) command(cmd Command) {
 	switch {
 	case cmd.Dash && h.cooling == 0 && !h.Swinging() && !h.Dashing():
 		h.dashDir, h.dashLeft, h.cooling = h.Facing, dashTicks, DashCooldown
-		a.events = append(a.events, Event{Kind: Dashed})
+		a.events = append(a.events, Event{Kind: Dashed, Hero: i})
 	case cmd.Attack && !h.Swinging() && !h.Dashing():
 		h.swing, h.swingSeq = SwingTicks, h.swingSeq+1
-		a.events = append(a.events, Event{Kind: Swung})
+		a.events = append(a.events, Event{Kind: Swung, Hero: i})
 	}
 }
 
-func (a *Arena) moveHero(move fixed.Vec2) error {
-	h := &a.hero
+func (a *Arena) moveHero(i int, move fixed.Vec2) error {
+	h := &a.heroes[i]
 	var step fixed.Vec2
 	switch {
 	case h.Dashing():
@@ -435,12 +516,12 @@ func (a *Arena) moveBody(body *collide.Shape, step fixed.Vec2) error {
 	return nil
 }
 
-// strike tests the swing's hitbox while it is live. Each enemy takes one hit
-// per swing, however many ticks the hitbox is live.
-func (a *Arena) strike() error {
-	h := &a.hero
+// strike tests the swing's hitbox of hero i while it is live. Each enemy takes one hit
+// per swing of each hero, however many ticks the hitbox is live.
+func (a *Arena) strike(i int) error {
+	h := &a.heroes[i]
 	elapsed := SwingTicks - h.swing
-	if !h.Swinging() || elapsed < a.swing.From || elapsed >= a.swing.To {
+	if h.down() || !h.Swinging() || elapsed < a.swing.From || elapsed >= a.swing.To {
 		return nil
 	}
 	c := center(h.Body.Footprint).Add(h.Facing.WithLength(a.swing.Reach))
@@ -458,15 +539,15 @@ func (a *Arena) strike() error {
 	for _, hit := range a.struck {
 		id := hit.ID
 		e := a.Enemy(id)
-		if e == nil || !e.Alive || e.hitBy == h.swingSeq {
+		if e == nil || !e.Alive || e.hitBy[i] == h.swingSeq {
 			continue
 		}
-		e.hitBy, e.HP = h.swingSeq, e.HP-1
-		a.events = append(a.events, Event{Kind: Struck, ID: id})
+		e.hitBy[i], e.HP = h.swingSeq, e.HP-1
+		a.events = append(a.events, Event{Kind: Struck, ID: id, Hero: i})
 		if e.HP <= 0 {
 			e.Alive = false
 			a.bodies.Remove(id)
-			a.events = append(a.events, Event{Kind: Defeated, ID: id})
+			a.events = append(a.events, Event{Kind: Defeated, ID: id, Hero: i})
 			continue
 		}
 		e.stun, e.push = knockStun, h.Facing.WithLength(knockSpeed)
@@ -485,15 +566,15 @@ func (a *Arena) Enemy(id uint64) *Enemy {
 	return &a.enemies[id-enemyBase]
 }
 
-// walkEnemy moves a struck enemy by its push, and any other enemy toward the hero.
+// walkEnemy moves a struck enemy by its push, and any other enemy toward the nearest hero.
 func (a *Arena) walkEnemy(e *Enemy) error {
 	if e.stun > 0 {
 		e.stun--
 		return a.moveBody(&e.Body, e.push)
 	}
-	c, hc := center(e.Body.Footprint), center(a.hero.Body.Footprint)
+	c := center(e.Body.Footprint)
 	if !e.hasWay || a.tick >= e.repathAt || c == e.way {
-		a.aim(e, c, hc)
+		a.aim(e, c, a.nearestHero(c))
 	}
 	d := e.way.Sub(c)
 	step := d.WithLength(kinds[e.Kind].speed)
@@ -504,6 +585,23 @@ func (a *Arena) walkEnemy(e *Enemy) error {
 		return nil
 	}
 	return a.moveBody(&e.Body, step)
+}
+
+// nearestHero returns the center of the hero that is not down and nearest to c, by squared
+// distance and then by index. When every hero is down it returns the first.
+func (a *Arena) nearestHero(c fixed.Vec2) fixed.Vec2 {
+	best, nearest := center(a.hero.Body.Footprint), fixed.Num(-1)
+	for i := range a.heroes {
+		h := &a.heroes[i]
+		if h.down() {
+			continue
+		}
+		hc := center(h.Body.Footprint)
+		if d := hc.Sub(c).LengthSq(); nearest < 0 || d < nearest {
+			best, nearest = hc, d
+		}
+	}
+	return best
 }
 
 // aim picks the enemy's next waypoint: the middle of the next cell on the
@@ -527,26 +625,36 @@ func (a *Arena) aim(e *Enemy, c, hc fixed.Vec2) {
 	}
 }
 
-// hurtHero costs the hero one health for the first enemy that touches it, unless it
-// is immune.
-func (a *Arena) hurtHero() {
-	h := &a.hero
-	if h.Invulnerable() {
-		return
-	}
-	for i := range a.enemies {
-		e := &a.enemies[i]
-		if !e.Alive || e.stun > 0 || !e.Body.Footprint.Expand(touch).Overlaps(h.Body.Footprint) {
+// hurtHeroes costs each hero that is not down or immune one health for the first enemy that
+// touches it. A hero that falls stops blocking bodies, and the game is lost when all have fallen.
+func (a *Arena) hurtHeroes() {
+	left := 0
+	for i := range a.heroes {
+		h := &a.heroes[i]
+		if h.down() {
 			continue
 		}
-		h.HP--
-		h.hurt = hurtTicks
-		a.events = append(a.events, Event{Kind: Hurt, ID: e.ID})
-		if h.HP <= 0 {
-			a.phase = Lost
-			a.events = append(a.events, Event{Kind: GameLost})
+		if !h.Invulnerable() {
+			for j := range a.enemies {
+				e := &a.enemies[j]
+				if !e.Alive || e.stun > 0 || !e.Body.Footprint.Expand(touch).Overlaps(h.Body.Footprint) {
+					continue
+				}
+				h.HP--
+				h.hurt = hurtTicks
+				a.events = append(a.events, Event{Kind: Hurt, ID: e.ID, Hero: i})
+				break
+			}
 		}
-		return
+		if h.down() {
+			a.bodies.Remove(h.Body.ID)
+		} else {
+			left++
+		}
+	}
+	if left == 0 {
+		a.phase = Lost
+		a.events = append(a.events, Event{Kind: GameLost})
 	}
 }
 
@@ -623,10 +731,15 @@ func (a *Arena) spawn() error {
 }
 
 func (a *Arena) fold() {
-	h := &a.hero
+	h := a.hero
 	t := mix(a.trace, a.tick)
 	t = mixInts(t, int64(h.Body.Footprint.Min.X), int64(h.Body.Footprint.Min.Y), int64(h.HP),
 		int64(h.swing), int64(h.dashLeft), int64(h.cooling), int64(h.hurt))
+	for i := 1; i < len(a.heroes); i++ {
+		h := &a.heroes[i]
+		t = mixInts(t, int64(h.Body.Footprint.Min.X), int64(h.Body.Footprint.Min.Y), int64(h.HP),
+			int64(h.swing), int64(h.dashLeft), int64(h.cooling), int64(h.hurt))
+	}
 	for i := range a.enemies {
 		e := &a.enemies[i]
 		t = mix(t, e.ID)

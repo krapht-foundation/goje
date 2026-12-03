@@ -1,6 +1,6 @@
 # RFC 0050: M50 — Rollback for action games
 
-**Status:** Proposed. The protocol, the rules, and the arena changes are in [the rollback specification](../specs/rollback-m50.md).
+**Status:** Implemented. See [Results](#results). The protocol, the rules, and the arena changes are in [the rollback specification](../specs/rollback-m50.md).
 
 ## Problem and goal
 
@@ -46,6 +46,25 @@ The goal is a rollback session in the engine that two peers can run with Hero's 
 - **The slow link.** Two peers play 3,600 ticks of Hero's rules with scripted commands over a link with latency up to the window and bursty delivery. Both end with the same hash, and it equals the hash of a single run that had every input at its tick. Neither peer stalls when the latency fits the window. The same link under lockstep with the same input delay stalls, and the test records by how much. The number of rollbacks and the deepest one are recorded.
 - **Beyond the window.** A link slower than the window stalls, recovers when it speeds up, and still ends with equal hashes.
 - The tests pass natively and as WebAssembly. Every M1 to M49 test and pinned hash is unchanged.
+
+## Results
+
+- The arena has one to four heroes, and one hero gives the golden hash and every existing test unchanged. `Save`, `Load`, and `Hash` pass the round-trip tests over seeded games, and `Load` rejects 55 malformed snapshots without changing the arena.
+- The session passes the cases above, natively and as WebAssembly, and a 15-second fuzz run of the message handler found nothing. A steady `Advance`, with rollbacks, allocates nothing.
+- On the simulated link, two peers play 3,602 ticks, five games of Hero's rules, with a window of 8 ticks and a delay of 2. With latency from 0 to 8 update rounds, and with bursts, neither peer stalls and both end in the hash of a reference run that had every input. The deepest replay is 7 ticks. Lockstep with the same delay stalls on every link of two rounds or more, about 900 stalls at two rounds and about 11,700 at eight. A link of 20 rounds stalls about 3,430 times, recovers, and still ends in the same hash.
+- During fights an arena step took about 1 µs and a save about 100 ns.
+
+## Deviations from the specification
+
+- `Submit` returns `ErrAhead` and records nothing when the local inputs are more than `Window + Delay + 1` ticks past the confirmed tick, which keeps a stalled game from sending more than the receiver accepts.
+- `ErrStalled` and `ErrPeerLeft` belong to `engine/rollback` and are not lockstep's.
+- A Hash for a tick beyond the receiver's own inputs, or from a peer whose hashes lag by more than the hash ring holds, is a protocol error.
+- The latency of the test link is counted in update rounds, because `MemoryNet` counts receiver polls.
+
+## Not checked
+
+- A live match over a relay or a real network, and the picture of a correction, which no screen shows yet.
+- The step cost of a game heavier than the arena.
 
 ## Risks and open questions
 

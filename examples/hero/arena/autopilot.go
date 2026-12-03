@@ -6,12 +6,19 @@ import "github.com/krapht-foundation/goje/engine/fixed"
 // reaches one tile but starts slowly, so a longer range lets it land before the enemy arrives.
 const swingRange fixed.Num = 384 // 1.5 tiles.
 
-// Autopilot returns the command of a simple player: walk toward the nearest enemy and
-// swing when it is within reach. Smokes and tests use it to play a whole game without
-// a person. It reads the rules only through the exported accessors, so it is not part of the
-// simulation and its choices are not replayed.
-func (a *Arena) Autopilot() Command {
-	hero := center(a.hero.Body.Footprint)
+// Autopilot is AutopilotFor the first hero.
+func (a *Arena) Autopilot() Command { return a.AutopilotFor(0) }
+
+// AutopilotFor returns the command of a simple player for hero i: walk toward the nearest enemy
+// and swing when it is within reach. A hero that is down gets the zero command. Smokes and tests
+// use it to play a whole game without a person. It reads the rules only through the exported
+// accessors, so it is not part of the simulation and its choices are not replayed.
+func (a *Arena) AutopilotFor(i int) Command {
+	h := &a.heroes[i]
+	if h.down() {
+		return Command{}
+	}
+	hero := center(h.Body.Footprint)
 	var best fixed.Vec2
 	nearest := fixed.Num(-1)
 	for i := range a.enemies {
@@ -29,7 +36,7 @@ func (a *Arena) Autopilot() Command {
 	}
 	// Once the hit window has passed, back away: the hero is faster than a grunt, so it
 	// can strike again without being touched.
-	if h := &a.hero; h.Swinging() && h.SwingElapsed() >= a.swing.To {
+	if h.Swinging() && h.SwingElapsed() >= a.swing.To {
 		away := best.WithLength(fixed.One)
 		return Command{Move: fixed.Vec2{X: away.X.Neg(), Y: away.Y.Neg()}}
 	}
