@@ -99,6 +99,7 @@ func extraSmokeCases() []smokeCase {
 		{"--online-host", runOnlineHostSmoke, "online outpost hosted from a native window"},
 		{"--sprite", runSpriteSmoke, "exported scout clip airborne with its painted cyan stripe " +
 			"on motion ticks 13 and 16, planted on tick 17, and reset"},
+		{"--autotile", runAutotileSmoke, "ground cells drawn with the set's edge and interior tiles"},
 		{
 			"--shortcut", func() error { return runAuthoredSmoke(true) },
 			"custom tile, moved lookout, shortcut crossing, arrival, and reset",

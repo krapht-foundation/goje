@@ -1,0 +1,6 @@
+{
+  "version": 2,
+  "level": "levels/small.json",
+  "ground": "art/ground.png",
+  "autotile": "art/set.png"
+}

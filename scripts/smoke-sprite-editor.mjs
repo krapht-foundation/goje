@@ -96,8 +96,9 @@ async function repaint(browser, output) {
       await page.mouse.up();
     }
 
-    const pending = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Download PNG" }).click();
+    // A plain PNG is one frame, so its sheet is the same pixels; the JSON is not used here.
+    const pending = page.waitForEvent("download", event => event.suggestedFilename().endsWith(".png"));
+    await page.getByRole("button", { name: "Download sheet and clips", exact: true }).click();
     const download = await pending;
     const bytes = await readFile(await download.path());
     const painted = PNG.sync.read(bytes);

@@ -9,6 +9,9 @@ button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: -
 #palette { display: flex; flex-wrap: wrap; gap: .25rem; }
 #palette button { width: 1.75rem; height: 1.75rem; padding: 0; border: 1px solid #0008; background: var(--swatch); }
 #palette button[aria-pressed="true"] { outline: 3px solid currentColor; outline-offset: 1px; }
+#layers, #clips, #frames { display: flex; flex-wrap: wrap; gap: .25rem; width: 100%; margin: 0; padding: 0; list-style: none; }
+#layers { flex-direction: column; flex-wrap: nowrap; }
+#layers li { display: flex; align-items: center; gap: .5rem; }
 .viewport { max-width: 100%; max-height: 70vh; overflow: auto; }
 #grid {
   --z: 16;

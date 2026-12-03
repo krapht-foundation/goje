@@ -14,13 +14,16 @@ import (
 
 const manifestName = "goje.json"
 
-// Project holds the decoded level and ground tile. The caller owns the result.
+// Project holds the decoded level, ground tile, and optional autotile set.
+// The caller owns the result.
 type Project struct {
 	Level  level.Board
 	Ground image.Image
+	// Autotile is nil when the manifest has no autotile field.
+	Autotile *tile.Set
 }
 
-// Load reads a v1 project from a filesystem rooted at the directory containing
+// Load reads a v1 or v2 project from a filesystem rooted at the directory containing
 // goje.json. The filesystem must enforce its own root boundary. Load closes
 // every file it opens and returns a zero Project if any file fails validation.
 func Load(root fs.FS) (Project, error) {
@@ -36,7 +39,15 @@ func Load(root fs.FS) (Project, error) {
 	if err != nil {
 		return Project{}, fmt.Errorf("ground: %w", err)
 	}
-	return Project{Level: board, Ground: ground}, nil
+	loaded := Project{Level: board, Ground: ground}
+	if manifest.autotile != "" {
+		set, err := readRegular(root, manifest.autotile, tile.DecodeSet)
+		if err != nil {
+			return Project{}, fmt.Errorf("autotile: %w", err)
+		}
+		loaded.Autotile = &set
+	}
+	return loaded, nil
 }
 
 func readRegular[T any](

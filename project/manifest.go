@@ -16,8 +16,9 @@ const (
 )
 
 type manifest struct {
-	level  string
-	ground string
+	level    string
+	ground   string
+	autotile string
 }
 
 func decodeManifest(r io.Reader) (manifest, error) {
@@ -38,6 +39,7 @@ func decodeManifest(r io.Reader) (manifest, error) {
 	}
 	var result manifest
 	var seenVersion bool
+	var version int
 	// Read only scalar tokens. Unknown fields and nested values cannot become
 	// data structures or overwrite an earlier declaration.
 	for decoder.More() {
@@ -51,7 +53,8 @@ func decodeManifest(r io.Reader) (manifest, error) {
 				return manifest{}, errors.New(`duplicate field "version"`)
 			}
 			seenVersion = true
-			if err := readVersion(decoder); err != nil {
+			version, err = readVersion(decoder)
+			if err != nil {
 				return manifest{}, err
 			}
 		case "level":
@@ -60,6 +63,10 @@ func decodeManifest(r io.Reader) (manifest, error) {
 			}
 		case "ground":
 			if err := readAssetPath(decoder, "ground", ".png", &result.ground); err != nil {
+				return manifest{}, err
+			}
+		case "autotile":
+			if err := readAssetPath(decoder, "autotile", ".png", &result.autotile); err != nil {
 				return manifest{}, err
 			}
 		default:
@@ -81,6 +88,9 @@ func decodeManifest(r io.Reader) (manifest, error) {
 	if result.ground == "" {
 		return manifest{}, errors.New(`missing field "ground"`)
 	}
+	if version == 1 && result.autotile != "" {
+		return manifest{}, errors.New(`field "autotile" needs project version 2`)
+	}
 	return result, nil
 }
 
@@ -95,19 +105,22 @@ func readDelimiter(decoder *json.Decoder, want json.Delim) error {
 	return nil
 }
 
-func readVersion(decoder *json.Decoder) error {
+func readVersion(decoder *json.Decoder) (int, error) {
 	value, err := decoder.Token()
 	if err != nil {
-		return fmt.Errorf("version: %w", err)
+		return 0, fmt.Errorf("version: %w", err)
 	}
 	number, ok := value.(json.Number)
 	if !ok || strings.ContainsAny(string(number), ".eE") {
-		return errors.New("version must be a JSON integer")
+		return 0, errors.New("version must be a JSON integer")
 	}
-	if number != "1" {
-		return fmt.Errorf("unsupported project version %.64s (want 1)", number)
+	switch number {
+	case "1":
+		return 1, nil
+	case "2":
+		return 2, nil
 	}
-	return nil
+	return 0, fmt.Errorf("unsupported project version %.64s (want 1 or 2)", number)
 }
 
 func readAssetPath(decoder *json.Decoder, field, ext string, dest *string) error {

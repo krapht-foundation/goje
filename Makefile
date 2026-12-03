@@ -51,7 +51,7 @@ lint: $(GOLANGCI) ## Run the Go lint policy in .golangci.yml
 test: ## Run headless Go tests
 	$(GO) test ./...
 
-WASM_PACKAGES := ./engine/fixed ./engine/rng ./engine/gmath ./locale ./engine/effects ./engine/collide ./internal/collidebench ./engine/dynamics ./internal/dynamicsbench ./examples/skirmish ./examples/hero/arena ./examples/hero ./examples/hero/control ./internal/skirmishbench ./font ./ui ./engine/flow ./engine/action ./engine/replay ./engine/save ./engine ./engine/vision ./engine/lockstep ./engine/matchlog ./netlink/... ./audio ./internal/sound ./internal/soundmaker ./level ./internal/leveleditor ./internal/fonteditor ./cmd/playground
+WASM_PACKAGES := ./tile ./project ./internal/tilemaker ./engine/fixed ./engine/rng ./engine/gmath ./locale ./engine/effects ./engine/collide ./internal/collidebench ./engine/dynamics ./internal/dynamicsbench ./examples/skirmish ./examples/hero/arena ./examples/hero ./examples/hero/control ./internal/skirmishbench ./font ./ui ./engine/flow ./engine/action ./engine/replay ./engine/save ./engine ./engine/vision ./engine/lockstep ./engine/matchlog ./netlink/... ./audio ./internal/sound ./internal/soundmaker ./level ./internal/leveleditor ./internal/fonteditor ./internal/pixelproject ./cmd/playground
 WASM_TEST = GOOS=js GOARCH=wasm $(GO) test -exec="$$($(GO) env GOROOT)/lib/wasm/go_js_wasm_exec"
 
 test-wasm: ## Run the simulation tests as WebAssembly under Node
@@ -170,8 +170,8 @@ build-pixel-art: ## Build the standalone browser Pixel Art Maker
 serve-pixel-art: build-pixel-art ## Serve the Pixel Art Maker on loopback (PIXEL_ART_PORT=8084 by default)
 	$(NODE) scripts/pixel-art-server.mjs "$(PIXEL_ART_PORT)"
 
-smoke-pixel-art: build-pixel-art ## Verify artwork editing and PNG handoff in Chromium
-	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-pixel-art.mjs
+smoke-pixel-art: build-pixel-art ## Verify layers, timeline, palette, playback, project files, and sheet export in Chromium
+	GO="$(GO)" PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-pixel-art.mjs
 
 .PHONY: build-sound-maker serve-sound-maker smoke-sound-maker
 build-sound-maker: ## Build the standalone browser Sound Maker
@@ -199,7 +199,7 @@ serve-font-editor: build-font-editor ## Serve the Font Editor on loopback (FONT_
 smoke-font-editor: build-font-editor ## Edit a glyph in Chromium and check the export with fontcheck and font.Decode
 	GO="$(GO)" PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-font-editor.mjs
 
-.PHONY: build-sprite-editor serve-sprite-editor smoke-sprite-editor smoke-sprite-roundtrip
+.PHONY: build-sprite-editor serve-sprite-editor smoke-sprite-editor smoke-sprite-roundtrip smoke-sprite-roundtrip-clips smoke-pixel-art-roundtrip
 build-sprite-editor: ## Build the standalone browser Sprite Clip Editor
 	mkdir -p "$(SPRITE_EDITOR_WEB_DIR)"
 	GOOS=js GOARCH=wasm $(GO) build -o "$(SPRITE_EDITOR_WEB_DIR)/spriteeditor.wasm" ./cmd/spriteeditor
@@ -212,11 +212,12 @@ serve-sprite-editor: build-sprite-editor ## Serve the Sprite Clip Editor on loop
 smoke-sprite-editor: build-sprite-editor ## Verify clip editing, playback, and JSON handoff in Chromium
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-sprite-editor.mjs
 
-smoke-sprite-roundtrip: build-pixel-art build-sprite-editor ## Paint, animate, and play both editor downloads on desktop and web
-	@set -eu; tmp=$$(mktemp -d "$(BUILD_DIR)/sprite-roundtrip.XXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
+# One scratch round trip: $(1) writes tomato.png and tomato.json into "$$tmp", and then both games play them.
+define sprite_roundtrip
+set -eu; tmp=$$(mktemp -d "$(BUILD_DIR)/sprite-roundtrip.XXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
 		export PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)"; \
 		mkdir -p "$$tmp/courtyard/web" "$$tmp/beacon/web"; \
-		$(NODE) scripts/smoke-sprite-editor.mjs "$$tmp"; \
+		$(1) "$$tmp"; \
 		png="$$tmp/tomato.png"; \
 		$(GO) run ./cmd/spritecheck "$$png" "$$tmp/tomato.json"; \
 		cp cmd/playground/*.go cmd/playground/goje.json cmd/playground/outpost_music.json "$$tmp/courtyard/"; \
@@ -237,6 +238,15 @@ smoke-sprite-roundtrip: build-pixel-art build-sprite-editor ## Paint, animate, a
 		$(PYTHON) -c 'import subprocess, sys; subprocess.run(sys.argv[1:], check=True, timeout=30)' "$$tmp/beacon-smoke" --sprite; \
 		$(NODE) scripts/smoke-web.mjs --sprite "$$tmp/courtyard/web"; \
 		$(NODE) scripts/smoke-beacon.mjs sprite "$$tmp/beacon/web"
+endef
+
+smoke-sprite-roundtrip: smoke-sprite-roundtrip-clips smoke-pixel-art-roundtrip ## Paint, animate, and play both editor paths on desktop and web
+
+smoke-sprite-roundtrip-clips: build-pixel-art build-sprite-editor ## Paint in the Pixel Art Maker, animate in the Sprite Clip Editor, and play both downloads
+	@$(call sprite_roundtrip,$(NODE) scripts/smoke-sprite-editor.mjs)
+
+smoke-pixel-art-roundtrip: build-pixel-art ## Author clips in the Pixel Art Maker alone and play its sheet and JSON
+	@$(call sprite_roundtrip,$(NODE) scripts/smoke-pixel-art-sheet.mjs)
 
 smoke-level-roundtrip: build-level-editor build-tile-maker ## Play both browser exports on desktop and web
 	@set -eu; tmp=$$(mktemp -d "$(BUILD_DIR)/level-roundtrip.XXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
@@ -257,6 +267,24 @@ smoke-level-roundtrip: build-level-editor build-tile-maker ## Play both browser 
 		install -m 0644 web/playground/index.html "$$($(GO) env GOROOT)/lib/wasm/wasm_exec.js" "$$tmp/web/"; \
 		$(PYTHON) -c 'import subprocess, sys; subprocess.run(sys.argv[1:], check=True, timeout=30)' "$$tmp/playground-smoke" --shortcut; \
 		$(NODE) scripts/smoke-web.mjs "$$tmp/web"
+
+.PHONY: smoke-tileset-roundtrip
+smoke-tileset-roundtrip: build-tile-maker ## Draw the playground's ground from a downloaded tile set on desktop and web
+	@set -eu; tmp=$$(mktemp -d "$(BUILD_DIR)/tileset-roundtrip.XXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
+		export PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)"; \
+		mkdir -p "$$tmp/playground" "$$tmp/web"; \
+		cp cmd/playground/*.go cmd/playground/goje.json cmd/playground/outpost_music.json "$$tmp/playground/"; \
+		cp -R cmd/playground/levels cmd/playground/art cmd/playground/sounds "$$tmp/playground/"; \
+		set="$$tmp/playground/art/set.png"; \
+		$(NODE) scripts/smoke-tile-maker.mjs "$$tmp/tile.png" "$$set"; \
+		printf '%s\n' '{"version":2,"level":"levels/courtyard.json","ground":"art/ground.png","autotile":"art/set.png"}' > "$$tmp/playground/goje.json"; \
+		$(GO) run ./cmd/projectcheck "$$tmp/playground" | tee "$$tmp/check.txt"; \
+		grep -q ', autotile set)' "$$tmp/check.txt"; \
+		$(GO) build -tags goje_smoke -o "$$tmp/playground-smoke" "$$tmp/playground"; \
+		GOOS=js GOARCH=wasm $(GO) build -o "$$tmp/web/playground.wasm" "$$tmp/playground"; \
+		install -m 0644 web/playground/index.html "$$($(GO) env GOROOT)/lib/wasm/wasm_exec.js" "$$tmp/web/"; \
+		$(PYTHON) -c 'import subprocess, sys; subprocess.run(sys.argv[1:], check=True, timeout=30)' "$$tmp/playground-smoke" --autotile; \
+		$(NODE) scripts/smoke-web.mjs --autotile "$$tmp/web" "$$set"
 
 .PHONY: smoke-zone-roundtrip
 smoke-zone-roundtrip: build-level-editor ## Author the yard's zones in the Level Builder and play them on desktop and web

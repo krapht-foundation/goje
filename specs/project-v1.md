@@ -27,3 +27,7 @@ Paths are case-sensitive, at most 128 bytes, and relative to the manifest direct
 `project.Load` receives an already rooted `fs.FS`, validates the manifest and both paths, then opens the referenced regular files and delegates to the level and tile decoders. The level is limited to 256 KiB. The ground tile is exactly 32 × 16 pixels and limited to 64 KiB. The loader does not enumerate the directory, mutate files, or fetch URLs. It returns no partial project on failure. Placement meaning and scene creation remain the game's responsibility.
 
 The supplied filesystem must enforce its own root boundary. An embedded filesystem is suitable for desktop and web builds. The native `projectcheck PROJECT_DIR` uses `os.Root` for the selected directory: in-root relative symlinks are allowed, while absolute and escaping symlinks are rejected. Validate a stable directory; native validation does not isolate hostile mounts or promise a snapshot while another process changes the tree.
+
+## Version 2
+
+Version 2 adds an optional `autotile` path to a [tile set](tile-set-v1.md), and a reader of version 2 reads this version too. See [the tile set specification](tile-set-v1.md#manifest-version-2).

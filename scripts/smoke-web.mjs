@@ -1,6 +1,7 @@
 /** @file Verify the reference scenes with real Chromium input and rendered canvas pixels. */
 
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 
 import { chromium } from "playwright";
 import { PNG } from "pngjs";
@@ -1262,11 +1263,47 @@ async function smokeAuthored(browser, url, shortcut, sprite = false) {
   }
 }
 
-const mode = ["--sprite", "--yard", "--terrace", "--crowd", "--outpost"].find(flag => flag === process.argv[2]);
+/**
+ * Check that an authored-level ground cell on the edge of the walkable region and one in the middle show
+ * the downloaded set's tile 14 and tile 15.
+ * @param {import("playwright").Browser} browser - Running Chromium instance.
+ * @param {string} url - Loopback playground URL.
+ * @param {string} setPath - The 128 × 64 set PNG that the playground project names.
+ * @returns {Promise<void>} Resolves when both cells show their tiles.
+ */
+async function smokeAutotile(browser, url, setPath) {
+  const sheet = PNG.sync.read(await readFile(setPath));
+  assert.equal(sheet.width, 128);
+  assert.equal(sheet.height, 64);
+  // The grid is drawn along the diamond sides and hides the edge lines, so probe the pixel (16, 4) inside the
+  // diamond, which the Tile Maker smoke marks in tile 14 and leaves plain in tile 15. Colors come from the set.
+  /** @param {number} mask - Tile number. @returns {[number, number, number]} RGB of its pixel (16, 4). */
+  const tilePixel = mask => {
+    const at = ((16 * Math.floor(mask / 4) + 4) * sheet.width + 32 * (mask % 4) + 16) * 4;
+    return [sheet.data[at], sheet.data[at + 1], sheet.data[at + 2]];
+  };
+  const edge = tilePixel(14), interior = tilePixel(15);
+  assert.notDeepEqual(edge, interior, "the set's edge and interior tiles must differ at the probe");
+  const page = await browser.newPage({ viewport: { width: 880, height: 400 }, deviceScaleFactor: 2 });
+  try {
+    await page.clock.install();
+    await page.goto(url, { timeout: 15_000 });
+    // Cell (6, 0) has no ground to its north (tile 14) and cell (2, 5) has ground on all sides. Centers are at
+    // logical (240, 92) and (96, 100) in the 320 × 200 view, and the probe is 4 rows above each center.
+    await waitCourtyard(page.locator("#goje"), "autotile ground", frame =>
+      pixelIs(frame, 240 + 240 * 4, 88 * 4, edge) && pixelIs(frame, 240 + 96 * 4, 96 * 4, interior));
+  } finally {
+    await page.close();
+  }
+}
+
+const mode = ["--sprite", "--yard", "--terrace", "--crowd", "--outpost", "--autotile"].find(flag => flag === process.argv[2]);
 const sprite = mode === "--sprite";
 const editedDirectory = process.argv[mode ? 3 : 2];
-if (process.argv.length > (mode ? 4 : 3) || (mode && editedDirectory === undefined)) {
-  throw new Error("Usage: node scripts/smoke-web.mjs [EDITED_WEB_DIR | --sprite SPRITE_WEB_DIR | --yard YARD_WEB_DIR | --terrace TERRACE_WEB_DIR | --crowd CROWD_WEB_DIR | --outpost OUTPOST_WEB_DIR]");
+const autotile = mode === "--autotile";
+if (process.argv.length > (mode ? 4 : 3) + (autotile ? 1 : 0) || (mode && editedDirectory === undefined) ||
+    (autotile && process.argv[4] === undefined)) {
+  throw new Error("Usage: node scripts/smoke-web.mjs [EDITED_WEB_DIR | --sprite SPRITE_WEB_DIR | --yard YARD_WEB_DIR | --terrace TERRACE_WEB_DIR | --crowd CROWD_WEB_DIR | --outpost OUTPOST_WEB_DIR | --autotile TILESET_WEB_DIR SET_PNG]");
 }
 const server = await servePlayground(0, editedDirectory);
 try {
@@ -1276,6 +1313,9 @@ try {
       await smokeOutpost(browser, `http://127.0.0.1:${server.address().port}/?fixture=outpost`);
       console.log("Browser smoke passed: the Level Builder's outpost level played with drag selection, groups, " +
         "orders, hold, pause, save, load, and replay");
+    } else if (autotile) {
+      await smokeAutotile(browser, `http://127.0.0.1:${server.address().port}/`, process.argv[4]);
+      console.log("Browser smoke passed: authored ground drew the downloaded set's edge and interior tiles");
     } else if (mode === "--yard") {
       await smokeYard(browser, `http://127.0.0.1:${server.address().port}/?fixture=yard`);
       console.log("Browser smoke passed: Level Builder zones drove the yard's slide along a wall, doorway lamp, " +

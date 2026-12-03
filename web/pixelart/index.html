@@ -9,15 +9,17 @@
 <body>
   <main>
     <h1>Goje Pixel Art Maker</h1>
-    <p>Paint a transparent sprite sheet and download it as a PNG. Files stay in this browser.</p>
-    <fieldset id="sheet" disabled>
-      <legend>Sheet</legend>
+    <p>Paint a layered, animated sprite and download its sheet and clips for a game. Files stay in this browser.</p>
+    <fieldset id="project" disabled>
+      <legend>Project</legend>
       <label>Width <input id="width" type="number" min="1" max="512" step="1" value="48" required></label>
       <label>Height <input id="height" type="number" min="1" max="512" step="1" value="32" required></label>
-      <button id="new" type="button">New sheet</button>
-      <button id="open" type="button">Open PNG</button>
-      <input id="file" type="file" accept=".png,image/png" hidden>
-      <button id="export" type="button" disabled>Download PNG</button>
+      <button id="new" type="button">New project</button>
+      <button id="open" type="button">Open PNG or project</button>
+      <input id="file" type="file" accept=".png,.json,image/png,application/json" hidden>
+      <label>Name <input id="name" type="text" value="sprite" maxlength="64"></label>
+      <button id="save" type="button" disabled>Download project</button>
+      <button id="export" type="button" disabled>Download sheet and clips</button>
     </fieldset>
     <fieldset id="tools" disabled>
       <legend>Tools</legend>
@@ -26,18 +28,9 @@
       <button id="pencil" type="button" aria-pressed="true">Pencil</button>
       <button id="eraser" type="button" aria-pressed="false">Eraser</button>
       <label>Color <input id="color" type="color" value="#386bb0"></label>
-      <div id="palette" role="group" aria-label="Palette">
-        <button type="button" data-color="#000000" aria-label="Black" title="Black" aria-pressed="false" style="--swatch: #000000"></button>
-        <button type="button" data-color="#ffffff" aria-label="White" title="White" aria-pressed="false" style="--swatch: #ffffff"></button>
-        <button type="button" data-color="#7f7f7f" aria-label="Gray" title="Gray" aria-pressed="false" style="--swatch: #7f7f7f"></button>
-        <button type="button" data-color="#d83a3a" aria-label="Red" title="Red" aria-pressed="false" style="--swatch: #d83a3a"></button>
-        <button type="button" data-color="#f08a24" aria-label="Orange" title="Orange" aria-pressed="false" style="--swatch: #f08a24"></button>
-        <button type="button" data-color="#f4d03f" aria-label="Yellow" title="Yellow" aria-pressed="false" style="--swatch: #f4d03f"></button>
-        <button type="button" data-color="#3fa34d" aria-label="Green" title="Green" aria-pressed="false" style="--swatch: #3fa34d"></button>
-        <button type="button" data-color="#386bb0" aria-label="Blue" title="Blue" aria-pressed="true" style="--swatch: #386bb0"></button>
-        <button type="button" data-color="#7d4bb3" aria-label="Purple" title="Purple" aria-pressed="false" style="--swatch: #7d4bb3"></button>
-        <button type="button" data-color="#8b5a2b" aria-label="Brown" title="Brown" aria-pressed="false" style="--swatch: #8b5a2b"></button>
-      </div>
+    </fieldset>
+    <fieldset id="view" disabled>
+      <legend>View</legend>
       <label>Zoom
         <select id="zoom">
           <option value="1">1×</option>
@@ -48,20 +41,70 @@
           <option value="32">32×</option>
         </select>
       </label>
+      <label>Onion skin frames
+        <select id="onion">
+          <option value="0" selected>0</option>
+          <option value="1">1</option>
+          <option value="2">2</option>
+          <option value="3">3</option>
+        </select>
+      </label>
+      <button id="play" type="button">Play</button>
+      <output id="playhead" aria-label="Playing frame"></output>
+    </fieldset>
+    <fieldset id="palette-panel" disabled>
+      <legend>Palette</legend>
+      <div id="palette" role="group" aria-label="Palette swatches"></div>
+      <button id="add-swatch" type="button">Add swatch</button>
+      <button id="replace-swatch" type="button">Replace swatch color</button>
+      <button id="remove-swatch" type="button">Remove swatch</button>
+      <button id="fill-artwork" type="button">Fill from artwork</button>
+      <button id="fill-png" type="button">Fill from PNG</button>
+      <input id="palette-file" type="file" accept=".png,image/png" hidden>
+      <button id="download-palette" type="button">Download palette PNG</button>
+    </fieldset>
+    <fieldset id="layer-panel" disabled>
+      <legend>Layers (top first)</legend>
+      <ul id="layers" aria-label="Layers"></ul>
+      <label>Layer name <input id="layer-name" type="text" maxlength="32"></label>
+      <button id="add-layer" type="button">Add layer</button>
+      <button id="rename-layer" type="button">Rename layer</button>
+      <button id="layer-up" type="button">Move layer up</button>
+      <button id="layer-down" type="button">Move layer down</button>
+      <button id="remove-layer" type="button">Remove layer</button>
+    </fieldset>
+    <fieldset id="timeline" disabled>
+      <legend>Timeline</legend>
+      <ul id="clips" aria-label="Clips"></ul>
+      <label>Clip name <input id="clip-name" type="text" maxlength="32"></label>
+      <button id="add-clip" type="button">Add clip</button>
+      <button id="rename-clip" type="button">Rename clip</button>
+      <button id="clip-up" type="button">Move clip earlier</button>
+      <button id="clip-down" type="button">Move clip later</button>
+      <button id="remove-clip" type="button">Remove clip</button>
+      <ul id="frames" aria-label="Frames of the active clip"></ul>
+      <button id="add-frame" type="button">Add frame</button>
+      <button id="copy-frame" type="button">Copy frame</button>
+      <button id="frame-left" type="button">Move frame left</button>
+      <button id="frame-right" type="button">Move frame right</button>
+      <button id="remove-frame" type="button">Remove frame</button>
+      <label>Frame ticks <input id="ticks" type="number" min="1" step="1" value="6"></label>
+      <label>Pivot X <input id="pivot-x" type="number" min="0" step="1" value="0"></label>
+      <label>Pivot Y <input id="pivot-y" type="number" min="0" step="1" value="0"></label>
     </fieldset>
     <p id="status" role="status">Loading the Pixel Art Maker…</p>
-    <p id="keys">Focus the grid, use arrow keys to move, then Enter or Space to edit a pixel. Escape cancels a drag.</p>
-    <p><output id="coordinate" aria-label="Active pixel"></output> · <output id="dirty">No sheet open</output></p>
+    <p id="keys">Focus the grid, use arrow keys to move, then Enter or Space to edit a pixel. Escape cancels a drag. Playing pauses editing.</p>
+    <p><output id="coordinate" aria-label="Active pixel"></output> · <output id="dirty">No project open</output></p>
     <div class="viewport">
-      <div id="grid" role="group" aria-label="Sprite sheet editing grid" aria-describedby="keys coordinate" hidden>
+      <div id="grid" role="group" aria-label="Sprite editing grid" aria-describedby="keys coordinate" hidden>
         <canvas id="art" width="1" height="1" aria-hidden="true"></canvas>
         <div id="lines" aria-hidden="true"></div>
         <div id="cursor" aria-hidden="true"></div>
       </div>
     </div>
     <figure id="preview" hidden>
-      <figcaption>Sheet at 1×</figcaption>
-      <canvas id="native" width="1" height="1" aria-label="Sheet at native size"></canvas>
+      <figcaption>Frame at 1×</figcaption>
+      <canvas id="native" width="1" height="1" aria-label="Frame at native size"></canvas>
     </figure>
   </main>
   <script src="wasm_exec.js"></script>

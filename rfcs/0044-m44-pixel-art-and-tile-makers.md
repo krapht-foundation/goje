@@ -1,6 +1,6 @@
 # RFC 0044: M44 — Pixel Art Maker and Tile Maker
 
-**Status:** Proposed. The formats and behavior are in [the pixel art project specification](../specs/pixel-art-project-v1.md) and [the tile set specification](../specs/tile-set-v1.md).
+**Status:** Implemented in [`internal/pixelproject`](../internal/pixelproject/project.go), [`tile`](../tile/set.go), [`project`](../project/manifest.go), and the two browser editors, to [the pixel art project specification](../specs/pixel-art-project-v1.md) and [the tile set specification](../specs/tile-set-v1.md). See [Results](#results).
 
 ## Problem and goal
 
@@ -22,7 +22,7 @@ The goal is that a developer can draw a layered, animated sprite in the Pixel Ar
 
 | Decision | Direction | Consequence |
 | --- | --- | --- |
-| Where the editing code lives | Go keeps the document, its history, and every file codec in `internal/pixelart` and `internal/tilemaker`. The browser keeps pointer and keyboard events, drawing the view, and file handoff, as in M10. | The rules are tested headlessly on native and WebAssembly, and a browser smoke checks that the page shows and downloads what Go holds. |
+| Where the editing code lives | Go keeps the document, its history, and every file codec in `internal/pixelproject` and `internal/tilemaker`. `internal/pixelart`, the flat one-sheet document that the Font Editor builds on, is unchanged. The browser keeps pointer and keyboard events, drawing the view, and file handoff, as in M10. | The rules are tested headlessly on native and WebAssembly, and a browser smoke checks that the page shows and downloads what Go holds. |
 | Layers are shared by every frame | A cel is the pixels of one layer in one frame. A layer's name, visibility, and place are the same in every frame. | A hidden shadow layer is hidden in the whole sprite. A frame costs one cel for each layer. |
 | Clips own their frames | A clip is a name and a list of frames, and a frame belongs to one clip. | There is no range arithmetic when a frame is inserted or removed, and a sheet clip has the frames it lists. A frame used by two clips is copied. |
 | One pivot for the document | The pivot is a point of the canvas, and every exported frame has it. | The common case, a sprite that stands on one point, is one field. A pivot that moves between frames is for the Sprite Clip Editor in M45. |
@@ -39,7 +39,7 @@ The goal is that a developer can draw a layered, animated sprite in the Pixel Ar
 ## Plan
 
 1. [`specs/pixel-art-project-v1.md`](../specs/pixel-art-project-v1.md) and [`specs/tile-set-v1.md`](../specs/tile-set-v1.md): the files, the limits, the export, the mask, the manifest, and the errors.
-2. `internal/pixelart`: layers, frames, clips, palette, onion skin frames, the history, the project codec, and the export, with tests on native and WebAssembly. A plain PNG opens as before, and the M10 tests pass unchanged.
+2. `internal/pixelproject`: layers, frames, clips, palette, onion skin frames, the history, the project codec, and the export, with tests on native and WebAssembly. A plain PNG opens as before, and the M10 tests pass unchanged.
 3. The browser Pixel Art Maker: a layer panel, a palette panel, a timeline with a play button and onion skin controls, and project and export downloads, all with labeled keyboard controls. Each feature has a step in its Chromium smoke.
 4. `tile` and `project`: `tile.Set`, `tile.Mask`, `DecodeSet`, `EncodeSet`, and manifest version 2, with tests, and `projectcheck` reporting the set.
 5. The Tile Maker's set mode: variant selection, edge generation, the preview map, and the download, with a Chromium smoke.
@@ -57,6 +57,28 @@ The goal is that a developer can draw a layered, animated sprite in the Pixel Ar
 - **Browser smokes.** The Pixel Art Maker's smoke draws on two layers, hides one, reorders, adds a frame and a clip, sets a duration, plays a clip, shows onion skin, edits and imports a palette, saves and reopens the project, and compares the downloaded sheet and JSON with the intended pixels and clips. The Tile Maker's smoke generates a set, paints one variant, toggles cells in the preview, and compares the preview and the downloaded PNG with the expected pixels.
 - **A game.** The sheet and JSON downloaded from Chromium, with no edit, play in scratch builds of the beacon and the courtyard, and the set and manifest drive the playground's ground, with rendered pixels checked on native OpenGL and Chromium WebGL. The reference assets do not change.
 - Every M1 to M43 test and pinned hash is unchanged.
+
+## Results
+
+Measured on the implementation, with the packages' tests, the Chromium smokes, and the round trips.
+
+- **Layers.** The flattened frame equals hand-computed pixels for visible and hidden layers and for a translucent pixel over an opaque one. Reordering changes which pixels show. Removing a layer and undoing it gives a project file with the same bytes, with every frame's cel back.
+- **Frames and clips.** An export of two clips with different durations decodes with `sprite.Decode` to the authored clips, order, ticks, and pivot, and identical frames share one rectangle. A sheet that would be over 512 pixels high is refused and the project is unchanged. A project that does not fit in the history budget evicts the oldest edits first.
+- **Onion skin.** The neighbors are those of the active clip, with none before the first frame and none after the last. The Chromium smoke finds the tinted neighbors in the editing view and none in the 1× preview or the downloaded sheet.
+- **Palette.** Changing a swatch recolors exactly its pixels in every frame and undo restores them, including a pixel that already had the new color. Filling from artwork and from a PNG keeps pixel order, and the palette PNG reads back as the same swatches.
+- **Files.** The project round trips to the same bytes and the same export. Each class of malformed file is refused, and so is a file whose cels would hold more than 64 MiB: the case of 65 cels of 512 × 512 pixels is refused and 64 are accepted.
+- **Autotiling.** `tile.Mask` is tested on a board with an edge, a corner, a pillar, and an island, with the outside of the level as not ground. The set decodes only at 128 × 64 pixels, and the manifest reads versions 1 and 2 and refuses `autotile` in version 1. Edge generation is deterministic, leaves tile 15 and every transparent pixel as they were.
+- **Browser smokes.** `make smoke-pixel-art` covers the editing, layers, timeline, playback, onion skin, palette, project files, and sheet export, and checks the sheet with `spritecheck`. `make smoke-tile-maker` covers the single tile and the set mode. An edit shows in the 1× preview in 1.9 ms on a 24 × 12 sheet and 3.4 ms on a 512 × 512 sheet, and a download starts in about 45 ms, on one run in Chromium 159 on macOS arm64.
+- **A game.** `make smoke-sprite-roundtrip` plays the sheet and clips downloaded from the Pixel Art Maker, with no Sprite Clip Editor step, in scratch builds of the beacon and the courtyard on desktop and in Chromium, as well as the old path through the Sprite Clip Editor. `make smoke-tileset-roundtrip` draws the playground's ground from a set downloaded from the Tile Maker on desktop and in Chromium.
+
+What the work changed in the design:
+
+- **The layered project is a new package.** `internal/pixelart` is the document that the Font Editor builds on, and the layered project shares none of its model, so `internal/pixelproject` holds it and the flat document is unchanged.
+- **Dirty is the content, not the history.** The project keeps a hash of its pixels that it updates one pixel at a time, so painting a pixel and erasing it again is clean, and a stroke costs no scan of the cels.
+- **A sheet download does not mark the project saved.** A sheet has lost the layers, so only a project download does.
+- **The 64 MiB bound applies while editing.** Without it an editor could build a project that no reader may open, so painting on a new cel and copying a frame are refused over the bound.
+- **The preview shows which tile is chosen, not the edge lines.** The playground draws its grid over the ground, which hides the generated edge lines in the rendered check. The round trip checks one pixel that the smoke paints in a variant, so it proves that the right tile is chosen for each mask, and the edge lines are checked in the Tile Maker's own smoke.
+- **A tile set is read at either of two sizes.** The Tile Maker opens a 128 × 64 set or a 32 × 16 tile, which fills all 16 variants, and refuses any other size with both named.
 
 ## Risks and open questions
 

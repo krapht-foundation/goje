@@ -15,6 +15,7 @@ import (
 	"github.com/krapht-foundation/goje/platform"
 	projectdata "github.com/krapht-foundation/goje/project"
 	"github.com/krapht-foundation/goje/sprite"
+	"github.com/krapht-foundation/goje/tile"
 )
 
 //go:embed goje.json levels/*.json art/*.png art/tomato.json sounds/*.wav outpost_music.json
@@ -34,6 +35,8 @@ type authoredCourtyard struct {
 	camera     engine.Camera
 	items      []engine.WorldItem
 	ground     []point // Cell centers in projected pixels, independent of the camera.
+	autotile   []image.Rectangle
+	regions    []image.Rectangle // Atlas region of each ground cell, parallel to ground, when autotile is set.
 	route      []grid.Cell
 	cell       grid.Cell // Last center reached; route[next] is the active edge's endpoint.
 	next       int
@@ -48,6 +51,7 @@ type authoredProject struct {
 	layout     courtyardlevel.Layout
 	atlas      image.Image
 	idle, move sprite.Clip
+	autotile   []image.Rectangle // Atlas regions by mask, or nil to draw the plain ground tile.
 }
 
 // Load the manifest once, then apply courtyard rules before opening a host.
@@ -70,12 +74,43 @@ func loadAuthored(root fs.FS) (authoredProject, error) {
 		return authoredProject{}, errors.New("scout sprite must have idle and move clips")
 	}
 	atlas, offset := packCourtyardAtlas(loaded.Ground, sheet.Image())
+	var regions []image.Rectangle
+	if loaded.Autotile != nil {
+		atlas, regions = packAutotile(atlas, *loaded.Autotile)
+	}
 	return authoredProject{
-		layout: layout,
-		atlas:  atlas,
-		idle:   idle.InAtlas(offset),
-		move:   move.InAtlas(offset),
+		layout:   layout,
+		atlas:    atlas,
+		idle:     idle.InAtlas(offset),
+		move:     move.InAtlas(offset),
+		autotile: regions,
 	}, nil
+}
+
+// packAutotile appends the set below the atlas, so no existing region moves,
+// and returns the region of each mask.
+func packAutotile(atlas *image.NRGBA, set tile.Set) (*image.NRGBA, []image.Rectangle) {
+	origin := image.Pt(0, atlas.Bounds().Max.Y)
+	size := set.Image().Bounds().Size()
+	packed := image.NewNRGBA(
+		image.Rectangle{Max: image.Pt(max(atlas.Bounds().Max.X, size.X), origin.Y+size.Y)},
+	)
+	draw.Draw(packed, atlas.Bounds(), atlas, image.Point{}, draw.Src)
+	draw.Draw(
+		packed,
+		image.Rectangle{Min: origin, Max: origin.Add(size)},
+		set.Image(),
+		set.Image().Bounds().Min,
+		draw.Src,
+	)
+	regions := make([]image.Rectangle, 16)
+	for mask := range regions {
+		regions[mask] = set.Variant(uint8(mask)).
+			Sub(set.Image().Bounds().Min).
+			Add(origin)
+		// #nosec G115 -- mask < 16.
+	}
+	return packed, regions
 }
 
 func packCourtyardAtlas(ground, pixels image.Image) (*image.NRGBA, image.Point) {
@@ -107,7 +142,10 @@ func decodeScout(root fs.FS) (_ *sprite.Sheet, err error) {
 // Restart captures the validated layout and clips, not the filesystem or atlas.
 func (p authoredProject) factory() engine.SceneFactory {
 	layout, idle, move := p.layout, p.idle, p.move
-	return func() engine.Scene { return &authoredCourtyard{layout: layout, idle: idle, move: move} }
+	autotile := p.autotile
+	return func() engine.Scene {
+		return &authoredCourtyard{layout: layout, idle: idle, move: move, autotile: autotile}
+	}
 }
 
 func (p authoredProject) config() platform.Config {
@@ -149,6 +187,7 @@ func (s *authoredCourtyard) Enter() error {
 		},
 	)
 	s.ground = make([]point, 0, w*h)
+	s.regions = s.regions[:0]
 	// Wall IDs live above the entire file ID range, so depth ties stay stable.
 	wallID := uint64(1 << 32)
 	for y := range h {
@@ -156,6 +195,10 @@ func (s *authoredCourtyard) Enter() error {
 			if s.layout.Board.Walkable(x, y) {
 				px, py := courtyardProjection.Project(float64(x)+0.5, float64(y)+0.5, 0)
 				s.ground = append(s.ground, point{px, py})
+				if s.autotile != nil {
+					mask := tile.Mask(s.layout.Board.Walkable, x, y)
+					s.regions = append(s.regions, s.autotile[mask])
+				}
 			} else {
 				s.items = append(s.items, engine.WorldItem{
 					ID: wallID, GroundX: float64(x) + 0.5, GroundY: float64(y) + 0.5,
@@ -285,9 +328,13 @@ func (s *authoredCourtyard) Draw(canvas engine.Canvas) {
 
 func (s *authoredCourtyard) drawGround(canvas engine.Canvas, zoom float32) {
 	canvas.Clear(color.NRGBA{R: 20, G: 28, B: 41, A: 255})
-	for _, tile := range s.ground {
-		x, y := s.camera.ToLogical(tile.x, tile.y)
-		canvas.Image(groundRegion, float32(x)-16*zoom, float32(y)-8*zoom, 32*zoom, 16*zoom)
+	for i, cell := range s.ground {
+		x, y := s.camera.ToLogical(cell.x, cell.y)
+		region := groundRegion
+		if s.autotile != nil {
+			region = s.regions[i]
+		}
+		canvas.Image(region, float32(x)-16*zoom, float32(y)-8*zoom, 32*zoom, 16*zoom)
 	}
 	s.drawGrid(canvas)
 }

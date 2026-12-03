@@ -6,6 +6,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/krapht-foundation/goje/project"
@@ -16,13 +17,13 @@ func main() {
 		fmt.Fprintln(os.Stderr, "usage: projectcheck PROJECT_DIR")
 		os.Exit(2)
 	}
-	if err := check(os.Args[1]); err != nil {
+	if err := check(os.Args[1], os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "projectcheck: %v\n", err)
 		os.Exit(1)
 	}
 }
 
-func check(directory string) (err error) {
+func check(directory string, out io.Writer) (err error) {
 	root, err := os.OpenRoot(directory)
 	if err != nil {
 		return fmt.Errorf("open project root: %w", err)
@@ -34,8 +35,20 @@ func check(directory string) (err error) {
 	}
 	width, height := loaded.Level.Size()
 	bounds := loaded.Ground.Bounds()
-	if _, err := fmt.Printf("%s: valid v1 project (level %d × %d cells, ground %d × %d pixels)\n",
-		directory, width, height, bounds.Dx(), bounds.Dy()); err != nil {
+	autotile := "no autotile set"
+	if loaded.Autotile != nil {
+		autotile = "autotile set"
+	}
+	if _, err := fmt.Fprintf(
+		out,
+		"%s: valid project (level %d × %d cells, ground %d × %d pixels, %s)\n",
+		directory,
+		width,
+		height,
+		bounds.Dx(),
+		bounds.Dy(),
+		autotile,
+	); err != nil {
 		return fmt.Errorf("write validation result: %w", err)
 	}
 	return nil

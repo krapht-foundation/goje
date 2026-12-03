@@ -13,12 +13,42 @@ import (
 )
 
 func main() {
+	// Both modes keep their own document, so switching modes discards nothing.
 	doc := new(tilemaker.Document)
+	set := new(tilemaker.Set)
+	setMode := false
 	var candidate *tilemaker.Document
+	var setCandidate *tilemaker.Set
+	// target is the document that the editing calls act on.
+	target := func() *tilemaker.Document {
+		if setMode {
+			return set.Active()
+		}
+		return doc
+	}
+	dirty := func() bool {
+		if setMode {
+			return set.Dirty()
+		}
+		return doc.Dirty()
+	}
 	uint8Array := js.Global().Get("Uint8Array")
 	api := map[string]any{
-		"width": tile.Width, "height": tile.Height, "maxBytes": tile.MaxPNGBytes,
-		"newTile": callback(func(_ []js.Value) any { doc = new(tilemaker.Document); return nil }),
+		"width":         tile.Width,
+		"height":        tile.Height,
+		"maxBytes":      tile.MaxPNGBytes,
+		"previewWidth":  tilemaker.PreviewWidth,
+		"previewHeight": tilemaker.PreviewHeight,
+		"previewCells":  tilemaker.PreviewCells,
+		"setMode":       callback(func(args []js.Value) any { setMode = args[0].Bool(); return nil }),
+		"newTile": callback(func(_ []js.Value) any {
+			if setMode {
+				set = new(tilemaker.Set)
+			} else {
+				doc = new(tilemaker.Document)
+			}
+			return nil
+		}),
 		"stageOpen": callback(func(args []js.Value) any {
 			input := args[0]
 			size := input.Length()
@@ -28,17 +58,58 @@ func main() {
 			data := make([]byte, size)
 			js.CopyBytesToGo(data, input)
 			var err error
-			candidate, err = tilemaker.Open(bytes.NewReader(data))
+			candidate, setCandidate = nil, nil
+			if setMode {
+				setCandidate, err = tilemaker.OpenSet(bytes.NewReader(data))
+			} else {
+				candidate, err = tilemaker.Open(bytes.NewReader(data))
+			}
 			if err != nil {
 				return err.Error()
 			}
 			return ""
 		}),
 		"finishOpen": callback(func(args []js.Value) any {
-			if args[0].Bool() && candidate != nil {
-				doc = candidate
+			if args[0].Bool() {
+				if candidate != nil {
+					doc = candidate
+				}
+				if setCandidate != nil {
+					set = setCandidate
+				}
 			}
-			candidate = nil
+			candidate, setCandidate = nil, nil
+			return nil
+		}),
+		"selectVariant": callback(func(args []js.Value) any { return set.Select(args[0].Int()) }),
+		"generateEdges": callback(func(args []js.Value) any {
+			packed := args[0].Int()
+			return set.GenerateEdges(
+				color.NRGBA{
+					R: uint8(packed >> 16 & 255),
+					G: uint8(packed >> 8 & 255),
+					B: uint8(packed & 255),
+				},
+			)
+		}),
+		"toggleCell": callback(
+			func(args []js.Value) any { return set.Toggle(args[0].Int(), args[1].Int()) },
+		),
+		"ground": callback(
+			func(args []js.Value) any { return set.Ground(args[0].Int(), args[1].Int()) },
+		),
+		// cellAt returns x + 8 y for the preview cell under a pixel, or -1.
+		"cellAt": callback(func(args []js.Value) any {
+			x, y, ok := tilemaker.PreviewCell(args[0].Int(), args[1].Int())
+			if !ok {
+				return -1
+			}
+			return x + tilemaker.PreviewCells*y
+		}),
+		"renderPreview": callback(func(args []js.Value) any {
+			frame := make([]byte, 4*tilemaker.PreviewWidth*tilemaker.PreviewHeight)
+			set.RenderPreview(frame)
+			js.CopyBytesToJS(args[0], frame)
 			return nil
 		}),
 		"begin": callback(func(args []js.Value) any {
@@ -51,31 +122,45 @@ func main() {
 					A: 255,
 				}
 			}
-			return doc.Begin(point(args), ink)
+			return target().Begin(point(args), ink)
 		}),
-		"extend": callback(func(args []js.Value) any { doc.Extend(point(args)); return nil }),
+		"extend": callback(func(args []js.Value) any { target().Extend(point(args)); return nil }),
 		"end": callback(func(args []js.Value) any {
 			if args[0].Bool() {
-				doc.Commit()
+				target().Commit()
 			} else {
-				doc.Cancel()
+				target().Cancel()
 			}
 			return nil
 		}),
-		"undo":         callback(func(_ []js.Value) any { return doc.Undo() }),
-		"redo":         callback(func(_ []js.Value) any { return doc.Redo() }),
-		"markExported": callback(func(_ []js.Value) any { doc.MarkExported(); return nil }),
+		"undo": callback(func(_ []js.Value) any { return target().Undo() }),
+		"redo": callback(func(_ []js.Value) any { return target().Redo() }),
+		"markExported": callback(func(_ []js.Value) any {
+			if setMode {
+				set.MarkExported()
+			} else {
+				doc.MarkExported()
+			}
+			return nil
+		}),
 		"snapshot": callback(func(args []js.Value) any {
-			pixels := doc.Snapshot()
+			active := target()
+			pixels := active.Snapshot()
 			js.CopyBytesToJS(args[0], pixels[:])
 			return map[string]any{
-				"dirty":   doc.Dirty(),
-				"canUndo": doc.CanUndo(),
-				"canRedo": doc.CanRedo(),
+				"dirty":   dirty(),
+				"canUndo": active.CanUndo(),
+				"canRedo": active.CanRedo(),
 			}
 		}),
 		"exportPNG": callback(func(_ []js.Value) any {
-			data, err := doc.ExportPNG()
+			var data []byte
+			var err error
+			if setMode {
+				data, err = set.ExportPNG()
+			} else {
+				data, err = doc.ExportPNG()
+			}
 			if err != nil {
 				return err.Error()
 			}

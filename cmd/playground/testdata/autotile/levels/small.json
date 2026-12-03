@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "rows": [
+    "...#",
+    "....",
+    "...."
+  ],
+  "placements": [
+    { "id": 1, "kind": "scout", "x": 0, "y": 0 },
+    { "id": 2, "kind": "lookout", "x": 3, "y": 2 }
+  ]
+}

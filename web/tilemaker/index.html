@@ -12,6 +12,8 @@
     <p>Draw a 32 × 16 ground tile. Files stay in this browser.</p>
     <fieldset id="controls" disabled>
       <legend>Tile controls</legend>
+      <button id="mode-tile" type="button" aria-pressed="true">Single tile</button>
+      <button id="mode-set" type="button" aria-pressed="false">Tile set</button>
       <button id="new" type="button">New tile</button>
       <button id="open" type="button">Open PNG</button>
       <input id="file" type="file" accept=".png,image/png" hidden>
@@ -23,6 +25,13 @@
       <button id="eraser" type="button" aria-pressed="false">Eraser</button>
       <label><input id="guide-toggle" type="checkbox" checked> Diamond guide</label>
     </fieldset>
+    <fieldset id="set-controls" disabled hidden>
+      <legend>Tile set controls</legend>
+      <label>Edge color <input id="edge-color" type="color" value="#1e1e1e"></label>
+      <button id="generate" type="button">Generate edges</button>
+      <button id="download-set" type="button">Download set</button>
+    </fieldset>
+    <div id="variants" role="group" aria-label="Tile variants" hidden></div>
     <p id="status" role="status">Loading the Tile Maker…</p>
     <p id="keys">Use arrow keys to move, then Enter or Space to edit a pixel.</p>
     <p><output id="coordinate" aria-label="Active pixel">(0, 0)</output> · <output id="dirty">Saved</output></p>
@@ -42,6 +51,14 @@
         <canvas id="repeat" width="64" height="32" aria-label="Isometric repeat preview"></canvas>
       </figure>
     </div>
+    <figure id="map-figure" hidden>
+      <figcaption>Preview map, 8 × 8 cells. Click a cell, or use arrow keys and Enter or Space, to toggle ground.</figcaption>
+      <div id="map" role="group" aria-label="Preview map" aria-describedby="map-cell">
+        <canvas id="map-canvas" width="256" height="128" aria-hidden="true"></canvas>
+        <div id="map-cursor" aria-hidden="true"></div>
+      </div>
+      <output id="map-cell" aria-live="polite">Cell (0, 0): not ground</output>
+    </figure>
   </main>
   <script src="wasm_exec.js"></script>
   <script type="module" src="tilemaker.mjs"></script>

@@ -57,6 +57,7 @@ A plain PNG that meets the sprite sheet limits opens as a document of that size,
 - Changing a palette swatch to a new color recolors every pixel of every cel that has the old color, with full alpha, to the new color, and keeps its alpha channel as it was. If the new color is already a swatch, the change is refused. Removing a swatch does not change any pixel.
 - Filling the palette from the artwork lists the unique opaque colors of the visible layers of every frame in order of first appearance, going through clips, frames, then layers from the bottom up and pixels in rows, and keeps at most 256. Filling it from a PNG lists the unique colors of the PNG in the same way, ignoring fully transparent pixels. Both replace the palette and are one transaction. A palette downloaded as a PNG is one row of one pixel for each swatch.
 - Dirty state compares the document with its last successful open, creation, or project download.
+- The cels of an open project hold at most 64 MiB of pixels, as a file may. An edit that would pass it, painting on a transparent cel or copying a frame, is refused.
 
 ## Onion skinning
 

@@ -35,7 +35,7 @@ This roadmap says where Goje is, what it still lacks, and the order in which the
 | Input | Keyboard, pointer, touch, and gamepad state per tick. | No action map or rebinding; gamepads are checked only with synthetic state. | 7 |
 | Audio | Overlapping cues, positional sound, looping music, a mixer, a sound maker, and a music score. | No noise, filters, or buses beyond cues and one music track. | 8 |
 | Networking | Lockstep matches, a relay, live watching, rejoin, and match logs. | No rollback, no non-lockstep model, and no desync diagnostics beyond hashes. | 9 |
-| Tools | Level Builder, Tile Maker, Pixel Art Maker, Sprite Clip Editor, Sound Maker, Font Editor. Video tools are planned. | No layers, palettes, animation timelines, hitbox editing, or hot reload; no asset pipeline beyond the project file. | 8 |
+| Tools | Level Builder, Tile Maker, Pixel Art Maker, Sprite Clip Editor, Sound Maker, Font Editor. Video tools are planned. | No hitbox editing or hot reload; no asset pipeline beyond the project file. | 8 |
 | Build and release | `goje new`, `build`, `package`, signing, signed updates, installable web apps. | No Windows or Linux hardware checks, Safari or Firefox, notarization, installers, or a published release. | 10 |
 | Mobile | Touch input works in the browser. | No native Android or iOS distribution. | 10 |
 
@@ -141,7 +141,7 @@ Outcome: authoring that matches what the runtime can now do, with fewer manual s
 
 | Milestone | Adds | Evidence |
 | --- | --- | --- |
-| M44 Pixel Art Maker and Tile Maker ([RFC 0044](rfcs/0044-m44-pixel-art-and-tile-makers.md)) | Layers, palettes, onion skinning, and an animation timeline; autotiling in the Tile Maker. | Each feature has a browser smoke, and an authored sheet loads in a game with no hand edits. |
+| M44 Pixel Art Maker and Tile Maker ([RFC 0044](rfcs/0044-m44-pixel-art-and-tile-makers.md)) | Layers, palettes, onion skinning, and an animation timeline; autotiling in the Tile Maker. | Done: the Pixel Art Maker has layers, a palette, onion skinning, and a timeline, saves a project file, and exports a sprite sheet and clips that play in the beacon and the courtyard with no hand edit, and the Tile Maker draws a set of 16 autotiling ground tiles that the playground draws from, each with a Chromium smoke and a round trip on desktop and web. See [RFC 0044](rfcs/0044-m44-pixel-art-and-tile-makers.md). |
 | M45 Sprite Clip Editor and Level Builder | Hitbox and event editing for M31, elevation and height data for M36, layers, and reusable prefabs in levels. A new level format version with a spec and a migration. | A level and a clip authored only in the editors drive a game's collision and combat. |
 | M46 Sound and music tools | A noise waveform and simple filters in the Sound Maker, closing the gap that Hero's cues exposed, and buses or ducking in the mixer. | The swing and hit cues of Hero are redone with noise, and the mixer smoke covers the new behavior. |
 | M47 Asset pipeline | A versioned build step that packs images with `platform.Pack`, validates every file, and reloads a changed asset in a running game. | Editing a file in a running game shows the change without a restart, on both targets. |

@@ -39,9 +39,15 @@ func Open(source io.Reader) (*Document, error) {
 		return nil, err
 	}
 	doc := new(Document)
-	draw.Draw(doc.image(), bounds, decoded, decoded.Bounds().Min, draw.Src)
-	doc.saved = doc.pixels
+	doc.load(decoded, decoded.Bounds().Min)
 	return doc, nil
+}
+
+// load replaces the pixels with the tile whose upper-left corner is at from
+// and makes them the saved image. It does not touch the history.
+func (d *Document) load(source image.Image, from image.Point) {
+	draw.Draw(d.image(), bounds, source, from, draw.Src)
+	d.saved = d.pixels
 }
 
 // Snapshot returns the current pixels, including an active stroke.
@@ -53,22 +59,21 @@ func (d *Document) Dirty() bool { return d.pixels != d.saved }
 // ExportPNG encodes the last committed state. It does not mark a download as
 // saved; the caller does that only after successfully handing off the bytes.
 func (d *Document) ExportPNG() ([]byte, error) {
+	pixels := d.committed()
+	return tile.EncodePNG(pixelImage(&pixels))
+}
+
+// committed returns the pixels without an active stroke.
+func (d *Document) committed() Pixels {
 	if d.active {
-		pixels := d.history[d.slot(d.index)]
-		return tile.EncodePNG(pixelImage(&pixels))
+		return d.history[d.slot(d.index)]
 	}
-	return tile.EncodePNG(d.image())
+	return d.pixels
 }
 
 // MarkExported records the committed pixels after a synchronous download
 // handoff. Call it before accepting another edit.
-func (d *Document) MarkExported() {
-	if d.active {
-		d.saved = d.history[d.slot(d.index)]
-		return
-	}
-	d.saved = d.pixels
-}
+func (d *Document) MarkExported() { d.saved = d.committed() }
 
 // Begin starts a stroke at an in-bounds pixel and captures the tool for the
 // entire gesture. An eraser uses alpha zero; a pencil paints opaquely.
@@ -116,6 +121,25 @@ func (d *Document) Commit() bool {
 	if d.pixels == d.history[d.slot(d.index)] {
 		return false
 	}
+	d.push()
+	return true
+}
+
+// replace sets the pixels as one transaction and reports whether they changed.
+func (d *Document) replace(pixels Pixels) bool {
+	if d.active || pixels == d.pixels {
+		return false
+	}
+	if d.count == 0 {
+		d.history[0], d.count = d.pixels, 1
+	}
+	d.pixels = pixels
+	d.push()
+	return true
+}
+
+// push records the pixels as the newest transaction, dropping any redo tail.
+func (d *Document) push() {
 	if d.index == historyLimit {
 		d.first = d.slot(1)
 	} else {
@@ -123,7 +147,6 @@ func (d *Document) Commit() bool {
 	}
 	d.count = d.index + 1
 	d.history[d.slot(d.index)] = d.pixels
-	return true
 }
 
 // Cancel rolls back an active stroke without changing undo or redo history.

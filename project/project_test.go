@@ -3,12 +3,14 @@ package project_test
 import (
 	"embed"
 	"fmt"
+	"image"
 	"io/fs"
 	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/krapht-foundation/goje/project"
+	"github.com/krapht-foundation/goje/tile"
 )
 
 //go:embed testdata/valid
@@ -58,7 +60,12 @@ func TestRejectManifest(t *testing.T) {
 		"unknown nested":    {`{"extra":{"version":1}}`, `unknown field "extra"`},
 		"null path":         {`{"ground":null}`, "ground must be"},
 		"nested path":       {`{"ground":[]}`, "ground must be"},
-		"unknown version":   {`{"version":2}`, "unsupported project version 2"},
+		"unknown version":   {`{"version":3}`, "unsupported project version 3"},
+		"v1 autotile":       {`{"version":1,"level":"a.json","ground":"g.png","autotile":"s.png"}`, `"autotile" needs project version 2`},
+		"autotile first":    {`{"autotile":"s.png","level":"a.json","ground":"g.png","version":1}`, `"autotile" needs project version 2`},
+		"dup autotile":      {`{"autotile":"s.png","autotile":"s.png"}`, `duplicate field "autotile"`},
+		"null autotile":     {`{"version":2,"autotile":null}`, "autotile must be"},
+		"autotile ext":      {`{"version":2,"autotile":"s.json"}`, "autotile must be a portable relative"},
 		"null version":      {`{"version":null}`, "version must be a JSON integer"},
 		"fractional":        {`{"version":1.0}`, "version must be a JSON integer"},
 		"exponent":          {`{"version":1e0}`, "version must be a JSON integer"},
@@ -111,6 +118,64 @@ func TestRejectAssets(t *testing.T) {
 	}
 }
 
+func TestLoadAutotile(t *testing.T) {
+	set, err := tile.EncodeSet(image.NewNRGBA(image.Rect(0, 0, 128, 64)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ground, err := fs.ReadFile(assets, "testdata/valid/art/stone.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := func(manifest string) fstest.MapFS {
+		return fstest.MapFS{
+			"goje.json":         {Data: []byte(manifest)},
+			"levels/arena.json": validBoard(),
+			"art/stone.png":     {Data: ground},
+		}
+	}
+	const v2 = `{"version":2,"level":"levels/arena.json","ground":"art/stone.png","autotile":"art/set.png"}`
+	t.Run("version 2 with set", func(t *testing.T) {
+		root := base(v2)
+		root["art/set.png"] = &fstest.MapFile{Data: set}
+		loaded, err := project.Load(root)
+		if err != nil || loaded.Autotile == nil || loaded.Autotile.Image().Bounds().Dx() != 128 {
+			t.Fatalf("Load = %v, set %v", err, loaded.Autotile)
+		}
+	})
+	t.Run("version 2 without set", func(t *testing.T) {
+		loaded, err := project.Load(
+			base(`{"version":2,"level":"levels/arena.json","ground":"art/stone.png"}`),
+		)
+		if err != nil || loaded.Autotile != nil {
+			t.Fatalf("Load = %v, set %v", err, loaded.Autotile)
+		}
+	})
+	t.Run("version 1 has no set", func(t *testing.T) {
+		loaded, err := project.Load(base(validManifest))
+		if err != nil || loaded.Autotile != nil {
+			t.Fatalf("Load = %v, set %v", err, loaded.Autotile)
+		}
+	})
+	for name, tc := range map[string]struct {
+		file       *fstest.MapFile
+		diagnostic string
+	}{
+		"missing set":   {nil, `stat "art/set.png"`},
+		"directory":     {&fstest.MapFile{Mode: fs.ModeDir}, `"art/set.png" is not a regular file`},
+		"single tile":   {&fstest.MapFile{Data: ground}, "128 × 64"},
+		"oversized set": {&fstest.MapFile{Data: make([]byte, 64<<10+1)}, "tile set PNG exceeds"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := base(v2)
+			if tc.file != nil {
+				root["art/set.png"] = tc.file
+			}
+			assertRejected(t, root, tc.diagnostic)
+		})
+	}
+}
+
 func validBoard() *fstest.MapFile {
 	return &fstest.MapFile{Data: []byte(`{"version":1,"rows":["."],"placements":[]}`)}
 }
@@ -121,7 +186,8 @@ func assertRejected(t *testing.T, root fs.FS, diagnostic string) {
 	if err == nil || !strings.Contains(err.Error(), diagnostic) {
 		t.Fatalf("load error = %v, want %q", err, diagnostic)
 	}
-	if width, height := loaded.Level.Size(); width != 0 || height != 0 || loaded.Ground != nil {
+	if width, height := loaded.Level.Size(); width != 0 || height != 0 || loaded.Ground != nil ||
+		loaded.Autotile != nil {
 		t.Fatal("load exposed a partial project")
 	}
 }

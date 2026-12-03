@@ -100,13 +100,18 @@ From the Goje checkout, `make smoke-sound-roundtrip` automates this on scratch c
 
 ## Draw pixel art in the browser
 
-Run `make serve-pixel-art` with Go and Node installed, then open `http://127.0.0.1:8084/`. Set `PIXEL_ART_PORT` to use a different port. The editor runs on loopback and never uploads your files.
+Run `make serve-pixel-art` with Go and Node installed, then open `http://127.0.0.1:8084/`. Set `PIXEL_ART_PORT` to use a different port. The editor runs on loopback and never uploads your files. The formats and limits are in the [pixel art project specification](../specs/pixel-art-project-v1.md).
 
-1. Enter a width and height and choose **New sheet**, or choose **Open PNG**. Each axis can be 1–512 pixels. Imports and downloads must fit within 1 MiB. Opening a file or creating a sheet never overwrites the original.
-2. Choose a palette color or set your own. Click or drag to draw with the **Pencil** or clear pixels with the **Eraser**. To work by keyboard, focus the sheet and use the arrow keys and **Enter** or **Space**. **Undo** and **Redo** operate on whole strokes or individual keyboard edits.
-3. Inspect the zoomed sheet and the 1× preview, then choose **Download PNG**. The download contains only the artwork, without the checkerboard or pixel grid. To animate it, open the exact PNG in the [Sprite Clip Editor](#author-sprite-clips-in-the-browser).
+1. Enter a width and height and choose **New project**, or choose **Open PNG or project**. A `.png` opens as a project with one layer and one frame, and a `.json` opens as a project file. Each axis can be 1–512 pixels, and a PNG can be at most 1 MiB. If you have unsaved changes, the editor asks before it replaces them. A file that is refused never asks and never replaces your work. The editor never overwrites a file you opened.
+2. Choose a color or a palette swatch. Click or drag on the grid with the **Pencil**, or clear pixels with the **Eraser**. To work by keyboard, focus the grid and use the arrow keys and **Enter** or **Space**. **Escape** cancels a drag. **Undo** and **Redo** operate on any editing step, including layer, frame, clip, and palette changes, and the zoom, the active layer, the active frame, and the onion skin setting are not part of the history.
+3. **Layers** are listed top first and are shared by every frame. Select a layer to paint on it, then add, rename, move up or down, or remove it, and use its checkbox to show or hide it. A hidden layer is left out of the grid, the 1× preview, and every download. A project has 1–16 layers.
+4. The **Timeline** lists the clips and the frames of the active clip. Select a clip or a frame to paint on it, add, rename, move, or remove a clip, add, copy, move, or remove a frame, and set a frame's duration in ticks (60 a second). The **Pivot X** and **Pivot Y** fields set one pivot, measured from the upper left of the canvas, for every frame. A frame that is identical to an earlier one is exported once and shares its rectangle.
+5. Set **Onion skin frames** from 0 to 3 to draw that many previous frames in red and next frames in green, faintly, behind the active frame in the grid. They are part of the view only: the 1× preview and every download never show them.
+6. Choose **Play** to loop the active clip from the active frame in the 1× preview, at its durations. Playing pauses editing until you choose **Stop**, and it changes nothing in the project.
+7. The **Palette** keeps up to 256 swatches that are saved with the project. Select a swatch to use its color. **Add swatch** adds the current color. **Replace swatch color** changes the selected swatch to the current color and recolors every pixel that had the old color, on every frame. **Remove swatch** keeps the pixels. **Fill from artwork** lists the opaque colors of the visible layers, and **Fill from PNG** lists the colors of a PNG you choose. **Download palette PNG** writes one pixel for each swatch.
+8. Use the **Name** field to name the downloads. **Download project** writes `NAME.goje-art.json`, which keeps the layers, frames, clips, and palette, and marks the project saved. **Download sheet and clips** writes `NAME.png`, a sprite sheet of the flattened frames, and `NAME.json`, its [version 1 clips](../specs/sprite-sheet-v1.md). A game loads the pair with `sprite.Decode`, with no step in the Sprite Clip Editor, and `go run ./cmd/spritecheck NAME.png NAME.json` validates it. The sheet must fit 512 pixels on each axis and 1 MiB, or the download is refused with a message. Downloading the sheet does not mark the project saved, so the editor still asks before it discards your changes.
 
-Run `make setup-web` once, then `make smoke-pixel-art` to edit, download, and reopen artwork in Chromium. The smoke reports edit-to-preview and download-handoff timings for a small sheet and a 512 × 512 sheet; these are observations, not CI limits.
+Run `make setup-web` once, then `make smoke-pixel-art` to exercise the editor in Chromium: keyboard and pointer painting, two layers with one hidden and a reorder, frames, clips, and durations, playback on a controlled clock, onion skin, every palette action, saving and reopening a project, and the downloaded sheet and clips, which `spritecheck` validates. The smoke reports edit-to-preview and download-handoff timings for a small canvas and a 512 × 512 canvas; these are observations, not CI limits.
 
 ## Author sprite clips in the browser
 
@@ -121,11 +126,15 @@ Run `make setup-web` once, then `make smoke-sprite-editor` to exercise keyboard 
 
 ## Paint, animate, and play a sprite
 
-1. In the **Pixel Art Maker**, open the [tomato PNG](../sprite/testdata/tomato.png), repaint part of the sheet, and choose **Download PNG**.
-2. In the **Sprite Clip Editor**, open the downloaded PNG with the [original sidecar](../sprite/testdata/tomato.json). Edit the clip frames or their timing and choose **Download JSON**.
-3. Validate the two downloads together with `go run ./cmd/spritecheck SHEET.png CLIPS.json`. To see them in a game, copy the files as `tomato.png` and `tomato.json` into a scratch copy of the courtyard's `cmd/playground/art/` or Beacon's `examples/beacon/assets/` and rebuild.
+There are two ways to get a sprite into a game. In both, the downloads are not changed on the way.
 
-Run `make smoke-sprite-roundtrip` to exercise this workflow in Chromium and play both exact downloads in scratch builds of Beacon and the authored courtyard on desktop OpenGL and Chromium WebGL. On headless Linux, use `xvfb-run -a make smoke-sprite-roundtrip`. The smoke paints a cyan stripe on the tomato's hop, moves the hop to the first slot of `move`, and extends it from 8 to 16 ticks. Both games show the stripe and the clear space below the actor at motion ticks 13 and 16, land on tick 17, and return to the standing pose on reset. The checked-in assets are not overwritten.
+**Directly from the Pixel Art Maker.** Author the layers, frames, and clips in the **Pixel Art Maker**, choose **Download sheet and clips**, and validate `NAME.png` and `NAME.json` together with `go run ./cmd/spritecheck NAME.png NAME.json`.
+
+**With the Sprite Clip Editor.** In the Pixel Art Maker, open the [tomato PNG](../sprite/testdata/tomato.png), repaint part of the sheet, and choose **Download sheet and clips**. In the **Sprite Clip Editor**, open the downloaded PNG with the [original sidecar](../sprite/testdata/tomato.json), edit the clip frames or their timing, and choose **Download JSON**. Validate the PNG and the new JSON with `spritecheck`. Use this path for frames of different sizes, a pivot that changes by frame, and events.
+
+To see either result in a game, copy the files as `tomato.png` and `tomato.json` into a scratch copy of the courtyard's `cmd/playground/art/` or Beacon's `examples/beacon/assets/` and rebuild. The game needs `idle` and `move` clips.
+
+Run `make smoke-sprite-roundtrip` to exercise both paths in Chromium and play the exact downloads in scratch builds of Beacon and the authored courtyard on desktop OpenGL and Chromium WebGL. On headless Linux, use `xvfb-run -a make smoke-sprite-roundtrip`. The first path paints a cyan stripe on the tomato's hop, moves the hop to the first slot of `move`, and extends it from 8 to 16 ticks. The second path opens the tomato's frames as a project in the Pixel Art Maker, paints the same stripe, and sets the same durations and order with the timeline alone. Both games show the stripe and the clear space below the actor at motion ticks 13 and 16, land on tick 17, and return to the standing pose on reset. The checked-in assets are not overwritten. Run `make smoke-sprite-roundtrip-clips` or `make smoke-pixel-art-roundtrip` for one path.
 
 ## Draw a ground tile in the browser
 
@@ -137,6 +146,18 @@ Run `make serve-tile-maker` with Go and Node installed, then open `http://127.0.
 4. Choose **Export PNG** to download a copy. The editor never overwrites the original and preserves intermediate alpha on untouched pixels. Reopen the download or validate it for the playground using the instructions below.
 
 Run `make setup-web` once, then `make smoke-tile-maker` to exercise the controls and check the downloaded PNG in Chromium. The smoke reports stroke time (including browser input and two animation frames) and export time (from initiating the click to the download event), not Go CPU time.
+
+### Draw a set of ground tiles that join
+
+A level shows the same tile in every cell, so the ground has no edge where it ends. A tile set fixes that: it holds 16 tiles, one for each combination of the four neighbors of a cell that are ground, and a game draws each cell with the tile for its neighbors. See the [tile set specification](../specs/tile-set-v1.md) for the layout.
+
+1. Choose **Tile set**. The editor shows 16 variant buttons, each named by the neighbors it stands for. Variant 15 is the tile in the middle of ground, and variant 0 is a cell with no ground beside it.
+2. Paint variant 15 as an ordinary tile, or open a 32 × 16 PNG, which fills all 16 variants with it. Choose an edge color and **Generate edges** to draw a line along each side of the diamond that has no neighbor. This replaces variants 0 to 14, one undo step for each, and leaves variant 15 as it was.
+3. Select any variant and repaint it with the pencil and the eraser, as for a single tile.
+4. The 8 × 8 preview map draws the set the way a game would. Click a cell, or move to it with the arrow keys and press **Enter**, to turn it into ground or back, and check the edges and corners.
+5. Choose **Download set** for a 128 × 64 PNG, at most 64 KiB. Open the PNG again with **Open set PNG**.
+
+To use a set, add its path as `autotile` to a version 2 `goje.json` next to `ground`, which stays a plain tile. Run `go run ./cmd/projectcheck PROJECT_DIR` to check it. In a game, `project.Load` returns the set as `Project.Autotile`, and `tile.Mask` gives the tile number for a cell. The authored courtyard draws its ground from the set when the project has one. `make smoke-tileset-roundtrip` downloads a set from the Tile Maker in Chromium, builds the playground with it, and checks the rendered ground on desktop and in the browser.
 
 ## Validate custom ground art
 
