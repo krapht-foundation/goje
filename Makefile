@@ -51,7 +51,7 @@ lint: $(GOLANGCI) ## Run the Go lint policy in .golangci.yml
 test: ## Run headless Go tests
 	$(GO) test ./...
 
-WASM_PACKAGES := ./engine/fixed ./engine/rng ./engine/gmath ./locale ./engine/effects ./engine/collide ./internal/collidebench ./examples/skirmish ./examples/hero/arena ./examples/hero ./examples/hero/control ./internal/skirmishbench ./font ./ui ./engine/replay ./engine/save ./engine ./engine/vision ./engine/lockstep ./engine/matchlog ./netlink/... ./audio ./internal/sound ./internal/soundmaker ./level ./internal/leveleditor ./internal/fonteditor ./cmd/playground
+WASM_PACKAGES := ./engine/fixed ./engine/rng ./engine/gmath ./locale ./engine/effects ./engine/collide ./internal/collidebench ./engine/dynamics ./internal/dynamicsbench ./examples/skirmish ./examples/hero/arena ./examples/hero ./examples/hero/control ./internal/skirmishbench ./font ./ui ./engine/replay ./engine/save ./engine ./engine/vision ./engine/lockstep ./engine/matchlog ./netlink/... ./audio ./internal/sound ./internal/soundmaker ./level ./internal/leveleditor ./internal/fonteditor ./cmd/playground
 WASM_TEST = GOOS=js GOARCH=wasm $(GO) test -exec="$$($(GO) env GOROOT)/lib/wasm/go_js_wasm_exec"
 
 test-wasm: ## Run the simulation tests as WebAssembly under Node
@@ -456,6 +456,17 @@ benchmark-collide: ## Measure collision with 2,048 bodies natively and in Chromi
 	GOOS=js GOARCH=wasm $(GO) build -o "$(BUILD_DIR)/collide-web/collidebench.wasm" ./cmd/collidebench
 	install -m 0644 "$$($(GO) env GOROOT)/lib/wasm/wasm_exec.js" "$(BUILD_DIR)/collide-web/"
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/benchmark-collide.mjs "$(BUILD_DIR)/collide-web" "$(BENCHMARK_REPEATS)"
+
+.PHONY: benchmark-dynamics
+benchmark-dynamics: ## Measure dynamics with 2,048 bodies natively, in Node as WebAssembly, and in Chromium
+	$(GO) build -o "$(BUILD_DIR)/dynamicsbench" ./cmd/dynamicsbench
+	i=0; while [ $$i -lt "$(BENCHMARK_REPEATS)" ]; do "$(BUILD_DIR)/dynamicsbench"; i=$$((i + 1)); done
+	GOOS=js GOARCH=wasm $(GO) build -o "$(BUILD_DIR)/dynamicsbench.wasm" ./cmd/dynamicsbench
+	GOOS=js GOARCH=wasm $(GO) run -exec="$$($(GO) env GOROOT)/lib/wasm/go_js_wasm_exec" ./cmd/dynamicsbench
+	mkdir -p "$(BUILD_DIR)/dynamics-web"
+	cp "$(BUILD_DIR)/dynamicsbench.wasm" "$(BUILD_DIR)/dynamics-web/"
+	install -m 0644 "$$($(GO) env GOROOT)/lib/wasm/wasm_exec.js" "$(BUILD_DIR)/dynamics-web/"
+	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/benchmark-collide.mjs "$(BUILD_DIR)/dynamics-web" "$(BENCHMARK_REPEATS)" dynamicsbench
 
 .PHONY: benchmark-skirmish
 benchmark-skirmish: ## Measure a 128 against 128 battle natively, in Node as WebAssembly, and in Chromium
