@@ -445,7 +445,7 @@ func (s *Sim) checkUnit(u *Unit, bodies *collide.Bodies) error {
 		return fmt.Errorf("%w: unit %d is outside the board", errSnapshot, u.ID)
 	}
 	for _, hit := range s.world.Overlaps(s.hits[:0], f, u.Body.Vertical) {
-		if !hit.Trigger {
+		if hit.Source != collide.Trigger {
 			return fmt.Errorf("%w: unit %d is inside a solid", errSnapshot, u.ID)
 		}
 	}
@@ -486,6 +486,7 @@ func (s *Sim) decodeBolt(d *decoder, seq uint64, earlier []Bolt) (Bolt, error) {
 				Max: fixed.Vec2{X: x + boltSize, Y: y + boltSize},
 			},
 			Vertical: collide.Interval{Bottom: boltBottom, Top: boltTop},
+			Kind:     collide.Circle,
 		},
 	}, nil
 }

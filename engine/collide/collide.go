@@ -54,16 +54,29 @@ func (i Interval) Overlaps(o Interval) bool {
 // Shape is a footprint on the ground plane with a vertical extent. Solids,
 // triggers, and moving bodies all use it. The ID is chosen by the game and must
 // be unique among the solids of a world and among its triggers.
+//
+// Footprint is the shape's bounding rectangle, and Kind is its outline inside
+// it. Two shapes interact only if each one's Layer shares a bit with the other's
+// Mask. A zero Layer is layer 1 and a zero Mask is every layer, so a shape that
+// sets neither interacts with everything.
 type Shape struct {
 	ID        uint64
 	Footprint fixed.Rect
 	Vertical  Interval
+	Kind      Kind
+	Layer     uint32
+	Mask      uint32
 }
 
-// Hit identifies a shape returned by World.Overlaps.
+// Hit identifies a shape that a query found. Fraction and Normal are set only by
+// Raycast and Sweep: Fraction is how far along the cast the hit is, and Normal is
+// the unit vector of the surface that was entered, pointing away from the shape. A
+// cast that started inside the shape has fraction 0 and a zero normal.
 type Hit struct {
-	ID      uint64
-	Trigger bool
+	ID       uint64
+	Source   Source
+	Fraction Fraction
+	Normal   fixed.Vec2
 }
 
 // Contact describes what shortened one axis of a move. A zero Contact means
@@ -135,7 +148,7 @@ func (w *World) Overlaps(dst []Hit, rect fixed.Rect, v Interval) []Hit {
 	slices.SortFunc(dst[start:], compareHits)
 	start = len(dst)
 	w.triggers.each(w, rect, v, func(s *Shape) bool {
-		dst = append(dst, Hit{ID: s.ID, Trigger: true})
+		dst = append(dst, Hit{ID: s.ID, Source: Trigger})
 		return true
 	})
 	slices.SortFunc(dst[start:], compareHits)
@@ -165,16 +178,15 @@ func (w *World) Move(body Shape, dx, dy fixed.Num) (Result, error) {
 // A body that already overlaps another body returns ErrEmbedded, as it does
 // for a solid. Games must not place bodies on top of each other.
 func (w *World) MoveAmong(bodies *Bodies, body Shape, dx, dy fixed.Num) (Result, error) {
-	fp := body.Footprint
-	if fp.Empty() || body.Vertical.Empty() {
-		return Result{}, fmt.Errorf("%w: body %d is empty", ErrInvalid, body.ID)
+	if !body.wellFormed() {
+		return Result{}, fmt.Errorf("%w: body %d is empty or malformed", ErrInvalid, body.ID)
 	}
-	if !w.contains(fp) {
+	if !w.contains(body.Footprint) {
 		return Result{}, fmt.Errorf("%w: body %d", ErrOutside, body.ID)
 	}
 	embedded, blocker := false, uint64(0)
-	w.solids.each(w, fp, body.Vertical, func(s *Shape) bool {
-		if !embedded || s.ID < blocker {
+	w.solids.each(w, body.Footprint, body.Vertical, func(s *Shape) bool {
+		if body.interacts(s) && body.meets(s) && (!embedded || s.ID < blocker) {
 			embedded, blocker = true, s.ID
 		}
 		return true
@@ -182,9 +194,8 @@ func (w *World) MoveAmong(bodies *Bodies, body Shape, dx, dy fixed.Num) (Result,
 	if embedded {
 		return Result{}, fmt.Errorf("%w: body %d and solid %d", ErrEmbedded, body.ID, blocker)
 	}
-	embedded = false
-	bodies.each(fp, body.Vertical, body.ID, func(s *Shape) bool {
-		if !embedded || s.ID < blocker {
+	bodies.each(body.Footprint, body.Vertical, body.ID, func(s *Shape) bool {
+		if body.interacts(s) && body.meets(s) && (!embedded || s.ID < blocker) {
 			embedded, blocker = true, s.ID
 		}
 		return true
@@ -227,19 +238,32 @@ func (w *World) sweep(bodies *Bodies, body Shape, vertical bool, d fixed.Num) (f
 		region = transpose(region)
 	}
 
+	reach := func(s *Shape) (fixed.Num, bool) {
+		if !body.interacts(s) {
+			return 0, false
+		}
+		if body.Kind == Box && s.Kind == Box {
+			// The region covers the mover's width, so every box in it is in the way.
+			sf := s.Footprint
+			if vertical {
+				sf = transpose(sf)
+			}
+			if d < 0 {
+				return fp.Min.X.Sub(sf.Max.X), true
+			}
+			return sf.Min.X.Sub(fp.Max.X), true
+		}
+		// Turn both shapes so that the move goes toward larger X.
+		n, ok := axisReach(body.geom().orient(vertical, d < 0), s.geom().orient(vertical, d < 0))
+		return fixed.Num(n), ok // #nosec G115 -- the reach is below the sweep distance, which is a Num.
+	}
+
 	// A solid in the region cannot overlap the body: Move rejected that case
 	// and each axis stops flush, so every distance here is at least zero.
 	best, contact := d.Abs(), Contact{}
 	w.solids.each(w, region, body.Vertical, func(s *Shape) bool {
-		sf := s.Footprint
-		if vertical {
-			sf = transpose(sf)
-		}
-		distance := sf.Min.X.Sub(fp.Max.X)
-		if d < 0 {
-			distance = fp.Min.X.Sub(sf.Max.X)
-		}
-		if distance < best || (contact.Blocked && distance == best && s.ID < contact.Solid) {
+		distance, ok := reach(s)
+		if ok && (distance < best || (contact.Blocked && distance == best && s.ID < contact.Solid)) {
 			best, contact = distance, Contact{Blocked: true, Solid: s.ID}
 		}
 		return true
@@ -254,15 +278,8 @@ func (w *World) sweep(bodies *Bodies, body Shape, vertical bool, d fixed.Num) (f
 	// Solids and the edge win ties, so a body only shortens the move if it is
 	// strictly nearer, or ties with another body that has a higher ID.
 	bodies.each(region, body.Vertical, body.ID, func(s *Shape) bool {
-		sf := s.Footprint
-		if vertical {
-			sf = transpose(sf)
-		}
-		distance := sf.Min.X.Sub(fp.Max.X)
-		if d < 0 {
-			distance = fp.Min.X.Sub(sf.Max.X)
-		}
-		if distance < best || (contact.Body != 0 && distance == best && s.ID < contact.Body) {
+		distance, ok := reach(s)
+		if ok && (distance < best || (contact.Body != 0 && distance == best && s.ID < contact.Body)) {
 			best, contact = distance, Contact{Blocked: true, Body: s.ID}
 		}
 		return true
@@ -311,7 +328,7 @@ func (w *World) newIndex(kind string, shapes []Shape) (index, error) {
 		if i > 0 && s.ID == ix.shapes[i-1].ID {
 			return index{}, fmt.Errorf("%w: duplicate %s ID %d", ErrInvalid, kind, s.ID)
 		}
-		if s.Footprint.Empty() || s.Vertical.Empty() || !w.contains(s.Footprint) {
+		if !s.wellFormed() || !w.contains(s.Footprint) {
 			return index{}, fmt.Errorf(
 				"%w: %s %d must be non-empty and inside the board",
 				ErrInvalid,

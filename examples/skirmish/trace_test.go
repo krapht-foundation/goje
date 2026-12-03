@@ -10,9 +10,9 @@ import (
 // every target. They change only when the rules do, and the Wasm test run must
 // reproduce them. Update them together with the specification.
 const (
-	wantCrowdTrace  uint64 = 8444938424902188760
+	wantCrowdTrace  uint64 = 10503174130459760701
 	wantSquadsTrace uint64 = 14811442038904706399
-	wantOrdersTrace uint64 = 16928502377189695761
+	wantOrdersTrace uint64 = 8777022750483037397
 )
 
 func TestCrowdTraceIsPinned(t *testing.T) {

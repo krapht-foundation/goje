@@ -1,7 +1,7 @@
 package skirmish
 
 import (
-	"errors"
+	"fmt"
 
 	"github.com/krapht-foundation/goje/engine/collide"
 	"github.com/krapht-foundation/goje/engine/fixed"
@@ -37,9 +37,10 @@ const (
 	fnvPrime   = 1099511628211
 )
 
-// Bolt is a projectile. It is swept through the world each tick, so a fast bolt
-// cannot skip over a thin wall or unit. It is not stored in the world's bodies,
-// so units walk through bolts and bolts do not block each other.
+// Bolt is a projectile. It is a circle swept along its own straight line each tick, so
+// a fast bolt cannot skip over a thin wall or unit and cannot cut a corner. It is not
+// stored in the world's bodies, so units walk through bolts and bolts do not block each
+// other.
 type Bolt struct {
 	ID       uint64
 	Body     collide.Shape
@@ -207,7 +208,7 @@ func (s *Sim) reportTriggers() {
 // fire lets every ready unit shoot, in ascending ID order: a unit attacking a
 // target shoots only that target, every other unit its nearest enemy in range,
 // and a unit that holds its fire does not shoot. A held weapon still cools down.
-func (s *Sim) fire() {
+func (s *Sim) fire() error {
 	for i := range s.units {
 		u := &s.units[i]
 		if !u.Alive || u.HP <= 0 {
@@ -221,10 +222,13 @@ func (s *Sim) fire() {
 			continue
 		}
 		if target, ok := s.weaponTarget(u); ok {
-			s.spawn(u, target)
+			if err := s.spawn(u, target); err != nil {
+				return fmt.Errorf("skirmish: unit %d fires: %w", u.ID, err)
+			}
 			u.cooldown = weaponCooldown
 		}
 	}
+	return nil
 }
 
 // weaponTarget picks whom u shoots at this tick. With vision on, a target must
@@ -241,11 +245,11 @@ func (s *Sim) weaponTarget(u *Unit) (*Unit, bool) {
 
 // spawn fires a bolt from u toward target. A bolt that starts on a wall or unit
 // is spent at once, and one that would start off the board is dropped.
-func (s *Sim) spawn(u, target *Unit) {
+func (s *Sim) spawn(u, target *Unit) error {
 	aim := target.Center().Sub(u.Center())
 	velocity := aim.WithLength(boltSpeed)
 	if velocity == (fixed.Vec2{}) {
-		return
+		return nil
 	}
 	at := u.Center().Add(aim.WithLength(muzzle))
 	half := boltSize / 2
@@ -261,55 +265,65 @@ func (s *Sim) spawn(u, target *Unit) {
 				Max: fixed.Vec2{X: at.X.Add(half), Y: at.Y.Add(half)},
 			},
 			Vertical: collide.Interval{Bottom: boltBottom, Top: boltTop},
+			Kind:     collide.Circle,
 		},
 	}
 	b.ID = b.Body.ID
 	if f := b.Body.Footprint; f.Min.X < 0 || f.Min.Y < 0 ||
 		f.Max.X > fixed.FromInt(s.width) || f.Max.Y > fixed.FromInt(s.height) {
-		return
+		return nil
 	}
-	if !s.settle(&b) {
+	spent, err := s.settle(&b)
+	if err != nil {
+		return err
+	}
+	if !spent {
 		s.bolts = append(s.bolts, b)
 	}
+	return nil
 }
 
 // settle reports whether a bolt already overlaps a wall or a unit, as it does
-// when it starts there or a unit walks into it. A unit it overlaps takes the
-// damage, the lowest ID first.
-func (s *Sim) settle(b *Bolt) bool {
-	for _, h := range s.world.Overlaps(s.hits[:0], b.Body.Footprint, b.Body.Vertical) {
-		if !h.Trigger {
-			return true
+// when it starts there. A unit it overlaps takes the damage, the lowest ID first.
+func (s *Sim) settle(b *Bolt) (bool, error) {
+	var err error
+	s.hits, err = s.world.Query(s.hits[:0], s.bodies, b.Body)
+	if err != nil || len(s.hits) == 0 {
+		return false, err
+	}
+	// Solids come first, then bodies by ID, then triggers, which never stop a bolt.
+	if hit := s.hits[0]; hit.Source != collide.Trigger {
+		if hit.Source == collide.Body {
+			s.hurt(hit.ID)
 		}
+		return true, nil
 	}
-	s.ids = s.bodies.Overlaps(s.ids[:0], b.Body.Footprint, b.Body.Vertical)
-	if len(s.ids) == 0 {
-		return false
-	}
-	s.hurt(s.ids[0])
-	return true
+	return false, nil
 }
 
 // flyBolts moves every bolt, in the order they were fired. A bolt that is
-// stopped by anything, or runs out of life, is removed, and a unit it stopped at takes damage.
+// stopped by anything, or leaves the board, or runs out of life, is removed, and
+// a unit it hit takes damage. A bolt that already overlaps a unit, as when a unit
+// walks into it, hits that unit at once.
 func (s *Sim) flyBolts() error {
 	live := s.bolts[:0]
 	for _, b := range s.bolts {
-		result, err := s.world.MoveAmong(s.bodies, b.Body, b.Velocity.X, b.Velocity.Y)
+		hit, ok, err := s.world.Sweep(s.bodies, b.Body, b.Velocity)
 		if err != nil {
-			if !errors.Is(err, collide.ErrEmbedded) {
-				return err
+			return fmt.Errorf("skirmish: bolt %d: %w", b.ID, err)
+		}
+		if ok {
+			if hit.Source == collide.Body {
+				s.hurt(hit.ID)
 			}
-			s.settle(&b)
 			continue
 		}
-		b.Body = result.Body
+		b.Body.Footprint = b.Body.Footprint.Translate(b.Velocity)
 		b.Life--
-		if result.X.Blocked || result.Y.Blocked {
-			s.hurt(max(result.X.Body, result.Y.Body))
-			continue
-		}
-		if b.Life > 0 {
+		f := b.Body.Footprint
+		onBoard := f.Min.X >= 0 && f.Min.Y >= 0 &&
+			f.Max.X <= fixed.FromInt(s.width) && f.Max.Y <= fixed.FromInt(s.height)
+		if b.Life > 0 && onBoard {
 			live = append(live, b)
 		}
 	}

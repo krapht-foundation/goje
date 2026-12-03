@@ -26,6 +26,19 @@ At 60 ticks per second the fixed step is 16.7 ms. The measured scene uses well u
 
 The unit tests also confirm the index against a scan of every shape, and `Move` against a unit-step reference, on randomized small worlds. A warm tick allocated nothing under `testing.AllocsPerRun`.
 
+## Casts and round shapes
+
+[M34](../rfcs/0034-m34-queries-and-shapes.md) added round shapes, layers, and queries. The same scene also runs a cast phase after each tick. For each of the 2,048 bodies it casts one ray from the body's center and sweeps one circle of the body's size, each along the body's velocity for 16 ticks, against the 680 pillars. The phase reads the bodies and does not change the hash above. It has its own hash, `CastHash`, which folds in the ID and fraction of every hit.
+
+Measured on the same machine, with three runs per target:
+
+| Target | Cast phase median / p95 / p99 (µs), 4,096 casts | Per cast, median (ns) | Allocations |
+| --- | ---: | ---: | ---: |
+| Native arm64 | 167.8 / 179.2 / 189.2 | about 41 | 0 |
+| Chromium WebAssembly | 500.2 / 600.3 / 699.9 | about 122 | 0 |
+
+All six runs gave the cast hash `7257618160111814955`, so native and Chromium found the same hits at the same fractions, and the movement hash stayed `2488111921216595907`. The boxes-only movement did not change in behavior, and it costs a little more: measured side by side on the same machine on the same day, the median of the movement phase was about 82 µs before M34 and about 90 µs after, because a shape is larger and each candidate asks for its kind and layers. Chromium's median movement phase was 300 µs as before. The cast phase is a scene with boxes as obstacles, so it measures the ray and the sweep arithmetic and not the 128-bit square root of a disc entry. The unit tests check that, against floating-point sampling, but no benchmark prices a scene of many discs.
+
 ## Measure a crowd and a fight
 
 The `skirmishbench` program runs the [skirmish simulation](../specs/skirmish-m13.md) on a 64 × 64 board with 128 scouts against 128 guards. The board has one wall tile in about twelve, an alarm line across its height, and open bands at the edges and in the middle. Each army starts on a lattice with every other row and column free, so that no unit is walled in by idle neighbors, which is how the router treats units that have no order. Every scout is ordered toward the middle of the board across the alarm line. That wakes every guard, so the run covers a crowd walking, the alarm, jams and repaths, bolts, and deaths. It draws nothing and reads no input.
@@ -47,13 +60,13 @@ Measured on the same machine as above, with five runs on native and Chromium and
 | Node WebAssembly | 3,448 / 3,705 / 3,792 | 3,924 | 0 |
 | Chromium WebAssembly | 3,600 / 3,900 / 4,000 | 4,400 | 0 |
 
-Every run, on every target, ended with 109 scouts and 84 guards alive and the trace `1130702823205054636`, so the three targets simulated the same 900 ticks. At 60 ticks per second the fixed step is 16.7 ms. The 256-unit battle spends about 7% of that natively and about 22% in Chromium, and the worst tick in any run is about a quarter of a frame, under the half-frame line the RFC set for revisiting the repath spacing. Chromium's clock advances in steps of about 100 µs, so its values are rounded.
+Every run, on every target, ended with 112 scouts and 83 guards alive and the trace `17126491644117990975`, so the three targets simulated the same 900 ticks. M34 changed this trace on purpose, since bolts now fly a straight line, and the battle's medians stayed near 1.2 ms natively and 3.6 ms in Chromium. At 60 ticks per second the fixed step is 16.7 ms. The 256-unit battle spends about 7% of that natively and about 22% in Chromium, and the worst tick in any run is about a quarter of a frame, under the half-frame line the RFC set for revisiting the repath spacing. Chromium's clock advances in steps of about 100 µs, so its values are rounded.
 
 This is one scenario on one machine. The battle's units jam and repath, but the board is open enough that few orders give up, and it does not measure a worst-case board, such as a long maze in which many units ask for routes at once. It does not measure Linux or other browsers, and it does not include drawing 256 units. The first ticks, before every tile a unit visits has been used, can allocate while collision buckets and the trigger tracker grow to fit; the measurement starts after 300 ticks, and `Step` allocates nothing once they have.
 
 ### Group orders
 
-`make benchmark-skirmish` also prints a second report for the same battle in which no scout has a standing order. The scouts form six squads, and every 120 ticks each squad receives a group order: an attack-move to a cell that sweeps across the board, a move, or an attack on the guard nearest to it. This measures what a player's commands add to the crowd, including the route searches that `Sim.OrderGroup` starts for every ordered unit at once. The three targets again produced the same trace, `13621971378015380758`, and ended with 98 scouts and 59 guards alive.
+`make benchmark-skirmish` also prints a second report for the same battle in which no scout has a standing order. The scouts form six squads, and every 120 ticks each squad receives a group order: an attack-move to a cell that sweeps across the board, a move, or an attack on the guard nearest to it. This measures what a player's commands add to the crowd, including the route searches that `Sim.OrderGroup` starts for every ordered unit at once. The three targets again produced the same trace, `1177176457535499000`, and ended with 96 scouts and 56 guards alive.
 
 | Target | Tick median / p95 / p99 (µs) | Worst tick (µs) | Allocations |
 | --- | ---: | ---: | ---: |

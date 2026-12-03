@@ -54,7 +54,9 @@ func (t *Tracker) Update(dst []Event, bodies []Shape) []Event {
 	for i := range bodies {
 		body := &bodies[i]
 		t.world.triggers.each(t.world, body.Footprint, body.Vertical, func(s *Shape) bool {
-			t.cur = append(t.cur, pair{trigger: s.ID, body: body.ID})
+			if body.interacts(s) && body.meets(s) {
+				t.cur = append(t.cur, pair{trigger: s.ID, body: body.ID})
+			}
 			return true
 		})
 	}

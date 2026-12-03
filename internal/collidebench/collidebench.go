@@ -39,6 +39,7 @@ type Scene struct {
 	speeds  []fixed.Vec2
 	events  []collide.Event
 	hits    uint64
+	casts   uint64
 	// Solids is the number of solid pillars in the scene.
 	Solids int
 }
@@ -144,6 +145,46 @@ func (s *Scene) Step() (move, trigger time.Duration, err error) {
 	return moved.Sub(start), time.Since(moved), nil
 }
 
+// castReach is how many ticks of its own speed each body looks ahead.
+const castReach = 16
+
+// Cast looks ahead of every body twice: a ray from its center, and a sweep of a
+// circle of its size, each along its own velocity for castReach ticks, against
+// the pillars. It folds what each finds into CastHash and returns the time spent.
+// It reads the bodies and never moves them, so it does not change Hash.
+func (s *Scene) Cast() (time.Duration, error) {
+	start := time.Now()
+	reach := fixed.FromInt(castReach)
+	for i := range s.bodies {
+		body := s.bodies[i]
+		delta := s.speeds[i].Scale(reach)
+		ray, rayHit, err := s.world.Raycast(nil, collide.Ray{
+			Origin: body.Footprint.Center(), Delta: delta, Vertical: body.Vertical,
+		})
+		if err != nil {
+			return 0, fmt.Errorf("cast from body %d: %w", body.ID, err)
+		}
+		body.Kind = collide.Circle
+		sweep, sweepHit, err := s.world.Sweep(nil, body, delta)
+		if err != nil {
+			return 0, fmt.Errorf("sweep body %d: %w", body.ID, err)
+		}
+		for _, h := range []struct {
+			hit collide.Hit
+			ok  bool
+		}{{ray, rayHit}, {sweep, sweepHit}} {
+			s.casts = s.casts*1099511628211 ^ h.hit.ID<<20 ^ uint64(h.hit.Fraction)<<1
+			if h.ok {
+				s.casts ^= 1
+			}
+		}
+	}
+	return time.Since(start), nil
+}
+
+// CastHash summarizes everything Cast has found so far.
+func (s *Scene) CastHash() uint64 { return s.casts }
+
 // Hash summarizes every body position and every trigger event so far. Equal
 // hashes after equal tick counts mean two runs produced the same state.
 func (s *Scene) Hash() uint64 {
@@ -165,11 +206,15 @@ type Report struct {
 	Bodies, Solids, Triggers, Ticks int
 	// Move, Trigger, and Tick are per-tick costs of moving, of events, and of both.
 	Move, Trigger, Tick Stats
+	// Cast is the per-tick cost of Cast, which is separate from Tick.
+	Cast Stats
 	// Mallocs counts heap allocations during the measured ticks.
 	Mallocs uint64
 	// Hash is Scene.Hash after warm-up and the measured ticks.
 	// The ",string" option keeps all 64 bits when a browser parses the JSON.
 	Hash uint64 `json:",string"`
+	// CastHash is Scene.CastHash after the same ticks, in the same form.
+	CastHash uint64 `json:",string"`
 }
 
 // Run warms the scene up for warmup ticks and then measures ticks ticks.
@@ -182,8 +227,12 @@ func Run(warmup, ticks int) (Report, error) {
 		if _, _, err := scene.Step(); err != nil {
 			return Report{}, err
 		}
+		if _, err := scene.Cast(); err != nil {
+			return Report{}, err
+		}
 	}
 	moves, triggers, totals := make([]float64, ticks), make([]float64, ticks), make([]float64, ticks)
+	casts := make([]float64, ticks)
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 	for i := range ticks {
@@ -192,12 +241,27 @@ func Run(warmup, ticks int) (Report, error) {
 			return Report{}, err
 		}
 		moves[i], triggers[i], totals[i] = micros(move), micros(trigger), micros(move+trigger)
+		cast, err := scene.Cast()
+		if err != nil {
+			return Report{}, err
+		}
+		casts[i] = micros(cast)
 	}
 	runtime.ReadMemStats(&after)
 	return Report{
-		Bodies: Bodies, Solids: scene.Solids, Triggers: Triggers, Ticks: ticks,
-		Move: percentiles(moves), Trigger: percentiles(triggers), Tick: percentiles(totals),
-		Mallocs: after.Mallocs - before.Mallocs, Hash: scene.Hash(),
+		Bodies:   Bodies,
+		Solids:   scene.Solids,
+		Triggers: Triggers,
+		Ticks:    ticks,
+		Move: percentiles(
+			moves,
+		),
+		Trigger:  percentiles(triggers),
+		Tick:     percentiles(totals),
+		Cast:     percentiles(casts),
+		Mallocs:  after.Mallocs - before.Mallocs,
+		Hash:     scene.Hash(),
+		CastHash: scene.CastHash(),
 	}, nil
 }
 

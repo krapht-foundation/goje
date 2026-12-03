@@ -394,7 +394,9 @@ func (s *Sim) Step() error {
 		}
 	}
 	s.reportTriggers()
-	s.fire()
+	if err := s.fire(); err != nil {
+		return err
+	}
 	if err := s.flyBolts(); err != nil {
 		return err
 	}

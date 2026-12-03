@@ -57,7 +57,7 @@ func TestFromLevelBuildsWallsAndZones(t *testing.T) {
 		ground,
 	); !slices.Equal(
 		got,
-		[]collide.Hit{{ID: 6, Trigger: true}},
+		[]collide.Hit{{ID: 6, Source: collide.Trigger}},
 	) {
 		t.Errorf("door overlaps = %+v, want trigger 6", got)
 	}

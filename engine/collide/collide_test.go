@@ -298,7 +298,12 @@ func TestOverlapsListsSolidsThenTriggersByID(t *testing.T) {
 		[]collide.Shape{solid(4, tiles(0, 0, 8, 8)), solid(1, tiles(2, 2, 4, 4))},
 	)
 	got := world.Overlaps(nil, tiles(2, 2, 4, 4), ground)
-	want := []collide.Hit{{ID: 2}, {ID: 8}, {ID: 1, Trigger: true}, {ID: 4, Trigger: true}}
+	want := []collide.Hit{
+		{ID: 2},
+		{ID: 8},
+		{ID: 1, Source: collide.Trigger},
+		{ID: 4, Source: collide.Trigger},
+	}
 	if !slices.Equal(got, want) {
 		t.Errorf("Overlaps = %v, want %v", got, want)
 	}
@@ -354,7 +359,11 @@ func referenceOverlaps(
 		start := len(hits)
 		for _, s := range list {
 			if s.Footprint.Overlaps(r) && s.Vertical.Overlaps(v) {
-				hits = append(hits, collide.Hit{ID: s.ID, Trigger: kind == 1})
+				hit := collide.Hit{ID: s.ID}
+				if kind == 1 {
+					hit.Source = collide.Trigger
+				}
+				hits = append(hits, hit)
 			}
 		}
 		slices.SortFunc(hits[start:], func(a, b collide.Hit) int { return int(a.ID) - int(b.ID) })

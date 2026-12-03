@@ -27,7 +27,7 @@ This roadmap says where Goje is, what it still lacks, and the order in which the
 | Rendering | Rectangles, lines, and nearest-neighbor image regions with a tint, depth-sorted by the game, one launch image. | No textured particles, no render targets, no shadows or lighting. | 5 |
 | Animation | Sprite clips with frame durations and a player. | No events or hitboxes in clips, no state machines, no skeletal or blended animation. | 5 |
 | Text and UI | A bitmap font, a font editor, menus, and HUD text. | No wrapping, alignment, or layout system; no non-bitmap fonts; no localization. | 5, 7 |
-| Collision | Axis-aligned footprints with a vertical range, bodies with an overlap index, triggers, and level-built worlds. | No rays, sweeps, circles, capsules, rotated boxes, layers, or masks. | 6 |
+| Collision | Boxes, circles, and axis-aligned capsules with a vertical range, bodies with an overlap index, triggers, level-built worlds, collision layers and masks, and point, ray, sweep, and shape queries ([RFC 0034](rfcs/0034-m34-queries-and-shapes.md)). | No rotated shapes, no multi-hit casts, and no smooth sliding along a curve. | 6 |
 | Physics | Kinematic movement with sliding and knockback, written per game. | No velocity, force, impulse, friction, gravity, slopes, platforms, or character controller. | 6 |
 | Navigation and AI | A breadth-first router on cardinal grids, line of sight and fog, scripted enemies in each game. | No weighted or diagonal paths, flow fields, dynamic obstacles, steering, or behavior structure. | 7 |
 | Entities and state | Each game holds its own structs. Replays, saves, and match logs have versioned formats. | No shared entity model, so snapshots are written by hand per game. | 7 |
@@ -102,7 +102,7 @@ Outcome: drawing that a 2.5D action or strategy game needs without each game wri
 | M30 Particles and effects ([RFC 0031](rfcs/0031-m30-particles-and-effects.md)) | A particle system for presentation, and a rule for effects that must not feed back into the simulation. Screen shake and flash through the camera. | A scene with thousands of particles stays within budget, and a drawn effect never changes a state hash. |
 | M31 Animation systems ([RFC 0032](rfcs/0032-m31-animation-systems.md)) | Events and hitboxes in sprite clips, a clip state machine with transitions, and blended or layered playback. The Sprite Clip Editor edits the new data in M45. | Hero's swing hitbox comes from its clip, and the clip format version has a spec and a migration. |
 | M32 Text and UI layout ([RFC 0033](rfcs/0033-m32-text-and-ui-layout.md)) | Wrapping, alignment, and a simple layout for panels and menus, a scalable text option beyond the bitmap font, and string tables for localization. | A menu in two languages with long strings, checked on both hosts. |
-| M33 Lighting and shadows (optional) | Simple 2D lighting and shadows for a 2.5D scene, if a reference game needs them. | Decided by the first game that asks; otherwise recorded as not needed. |
+| M33 Lighting and shadows (optional) | Not built. No reference game asked for it: Beacon, the outpost, the skirmish, and Hero draw with flat colors, and Hero's only shadow is a translucent rectangle under each unit. | Recorded as not needed. A game that needs lighting opens a new milestone with its own RFC. |
 
 Depends on: Phase 4, mainly M27.
 
@@ -112,7 +112,7 @@ Outcome: deterministic physics that grows from what the games already do, withou
 
 | Milestone | Adds | Evidence |
 | --- | --- | --- |
-| M34 Queries and shapes | Ray casts, shape sweeps, and point queries against the existing world and bodies. Circles and capsules next to boxes. Collision layers and masks. | Hero's swing hitbox and the skirmish's bolts use the new queries, with replay hashes that hold or change on purpose. |
+| M34 Queries and shapes ([RFC 0034](rfcs/0034-m34-queries-and-shapes.md)) | Ray casts, shape sweeps, and point queries against the existing world and bodies. Circles and capsules next to boxes. Collision layers and masks. | Hero's swing hitbox and the skirmish's bolts use the new queries, with replay hashes that hold or change on purpose. |
 | M35 Dynamics | Velocity and acceleration with a fixed integrator, forces and impulses, mass, friction, restitution, and gravity along the vertical axis. A broadphase that scales to the crowds the benchmarks already measure, and sleeping for resting bodies. | A stacking and bouncing scene replays to the same hash on every target, and a benchmark records the cost per body. |
 | M36 Slopes, platforms, and moving ground | Ramps and stairs through height data, one-way platforms, and moving platforms that carry bodies. | A scene with each, checked headless and in both smokes. |
 | M37 Character controller | A reusable controller extracted from Hero's arena and whatever a second game needs: stepping, sliding, knockback, dashes, and coyote time. Only if a second game uses it, per the principle above. | Two games use it, and each keeps its golden hash or changes it on purpose. |
@@ -181,7 +181,7 @@ Outcome: the checks that the pre-alpha deferred, and the work to hand the framew
 | Whether Goje needs an entity and component model. | M39 | Three games work with plain structs. A shared model pays only if it removes per-game snapshot and hash code without a cost the benchmarks notice. |
 | Whether to build physics in-house or port a deterministic design. | M34 | A floating-point engine cannot give identical results on every target. An in-house design in fixed-point can, and it is a large piece of work. |
 | Whether Android and iOS are in scope. | M53 | Native distribution is out of scope today. The web build installed on a phone may be enough. |
-| Whether lighting, joints, and video tools are needed. | M33, M38, M48 | They are optional. A reference game should ask for each before the project builds it. |
+| Whether joints and video tools are needed. | M38, M48 | They are optional. A reference game should ask for each before the project builds it. Lighting (M33) was decided: not needed until a game asks. |
 
 ## Keeping this current
 

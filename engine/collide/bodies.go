@@ -69,7 +69,7 @@ func (b *Bodies) Get(id uint64) (Shape, bool) {
 // not check for overlaps with other bodies; MoveAmong reports them when the
 // body next moves.
 func (b *Bodies) Set(s Shape) error {
-	if s.ID == 0 || s.Footprint.Empty() || s.Vertical.Empty() {
+	if s.ID == 0 || !s.wellFormed() {
 		return fmt.Errorf("%w: body %d must have a nonzero ID and a non-empty shape", ErrInvalid, s.ID)
 	}
 	if fp := s.Footprint; fp.Min.X < 0 || fp.Min.Y < 0 || fp.Max.X > b.maxX || fp.Max.Y > b.maxY {

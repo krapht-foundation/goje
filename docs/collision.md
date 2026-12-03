@@ -79,6 +79,42 @@ for i := range units {
 
 Goje does not decide what happens when units jam. The [skirmish](../specs/skirmish-m13.md) shows one policy in game code: wait, ask for a new route around the other units, and give up after three tries.
 
+## Round shapes, layers, and queries
+
+A shape has a `Kind`. A `Box` fills its footprint, a `Circle` is the disc inside a square footprint, and a `Capsule` is a long rectangle with a half disc on each end, always lined up with an axis. The footprint is still the bounding rectangle, so a round shape must lie inside the board by its footprint. A shape with a footprint that does not suit its kind, such as a circle that is not square, is refused with `ErrInvalid`. The [M34 specification](../specs/queries-m34.md) has the exact geometry.
+
+`Layer` and `Mask` say what a shape interacts with. Two shapes interact when each one's layer shares a bit with the other's mask. A zero layer is layer 1 and a zero mask is every layer, so shapes that set neither behave as before. A game gives each team a layer and masks out its own team in a bolt, so the bolt flies through its friends and stops at walls and enemies. Layers apply to moves, triggers, and every query below.
+
+```go
+const team1, team2 = 2, 4
+bolt := collide.Shape{
+	ID: 50, Footprint: footprint, Vertical: collide.Interval{Bottom: 8, Top: 12},
+	Kind: collide.Circle, Layer: team1, Mask: ^uint32(team1),
+}
+
+// Where does the bolt stop on its way? A straight line, not X and then Y.
+hit, ok, err := world.Sweep(bodies, bolt, delta)
+if ok && hit.Source == collide.Body {
+	damage(hit.ID)
+}
+
+// What does the first ray from the hero meet, ignoring triggers?
+hit, ok, err = world.Raycast(bodies, collide.Ray{
+	Origin: hero, Delta: aim, Vertical: collide.Interval{Bottom: 0, Top: 20},
+})
+
+// Which enemies does the swing's box touch?
+hits, err = world.Query(hits[:0], bodies, collide.Shape{
+	Footprint: box, Vertical: heroVertical, Mask: enemyLayer,
+})
+```
+
+- `Query` finds every solid, then every body, then every trigger that a shape overlaps, in ascending ID order within each group. `Point` is `Query` for one 1/256 tile cell.
+- `Raycast` and `Sweep` return the first solid or body that a straight move enters. `Hit.Fraction` is how far along the move the hit is, in units of 1/65536 of the move, rounded toward the start, so the point it names is never inside the shape. `Fraction.Of(delta)` gives that point as a distance. `Hit.Normal` is the unit vector of the surface that was entered, and a zero normal with fraction 0 means the cast started inside the shape.
+- A cast that only grazes a face or ends exactly on it does not hit. Casts are at most 256 tiles long on each axis.
+- `Sweep` follows the line and reports a hit but does not move anything. `Move` still slides, one axis at a time. A body slides along a curve one axis at a time too, so it can catch on a surface at 45 degrees. Use the normal from a cast if you need a smooth slide.
+- All of them allocate nothing once your result slices have grown.
+
 ## Build a world from a level
 
 A version 2 [level](../specs/level-v2.md) can hold solid and trigger zones that you draw in the [Level Builder](levels.md#draw-zones). `collide.LevelShapes(board, wall)` returns one solid for each `#` cell, at the height you choose, and one solid or trigger for each zone. Add shapes of your own, then call `collide.New`, or call `collide.FromLevel(board, wall)` if the level is all you need.
@@ -93,4 +129,4 @@ world, err := collide.New(width, height, solids, triggers)
 
 A zone keeps its own ID, so read `board.Zones()` to find out which ID is the deck and which is the door, by `Kind`. Do not rely on the numbers: they change when an author adds or deletes zones. A wall cell has the ID `collide.WallID(width, x, y)`.
 
-Rectangles are the only shape, and a `World` cannot change during a tick. The [measurements](collision-performance.md) show the cost of 2,048 moving bodies and of a 128 against 128 fight on both targets.
+A `World` cannot change during a tick. The [measurements](collision-performance.md) show the cost of 2,048 moving bodies and of a 128 against 128 fight on both targets.

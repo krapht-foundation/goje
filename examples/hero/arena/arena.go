@@ -52,6 +52,9 @@ const (
 	waveDelay              = 90 // Ticks from a cleared wave to the next.
 
 	enemyBase uint64 = 1 << 32 // Enemy IDs count up from here, above any placement ID.
+	// enemyLayer is the collision layer of enemies. The hero and the walls stay on the default
+	// layer, so the swing's query, which masks for this layer alone, finds only enemies.
+	enemyLayer uint32 = 1 << 1
 )
 
 // Swing is the swing's hit window and hitbox. The window is the ticks of a swing, counted from its
@@ -243,6 +246,7 @@ type Arena struct {
 
 	events  []Event
 	hits    []uint64
+	struck  []collide.Hit // What the swing's query found, reused every tick.
 	scratch []grid.Cell
 }
 
@@ -444,8 +448,15 @@ func (a *Arena) strike() error {
 		Min: fixed.Vec2{X: c.X.Sub(a.swing.Half), Y: c.Y.Sub(a.swing.Half)},
 		Max: fixed.Vec2{X: c.X.Add(a.swing.Half), Y: c.Y.Add(a.swing.Half)},
 	}
-	a.hits = a.bodies.Overlaps(a.hits[:0], box, h.Body.Vertical)
-	for _, id := range a.hits {
+	var err error
+	a.struck, err = a.world.Query(a.struck[:0], a.bodies, collide.Shape{
+		Footprint: box, Vertical: h.Body.Vertical, Mask: enemyLayer,
+	})
+	if err != nil {
+		return fmt.Errorf("arena: swing query: %w", err)
+	}
+	for _, hit := range a.struck {
+		id := hit.ID
 		e := a.Enemy(id)
 		if e == nil || !e.Alive || e.hitBy == h.swingSeq {
 			continue
@@ -599,7 +610,7 @@ func (a *Arena) spawn() error {
 		e := Enemy{
 			ID: enemyBase + uint64(len(a.enemies)), Kind: kind, HP: kinds[kind].hp, Alive: true,
 		}
-		e.Body = collide.Shape{ID: e.ID, Footprint: foot, Vertical: vertical}
+		e.Body = collide.Shape{ID: e.ID, Footprint: foot, Vertical: vertical, Layer: enemyLayer}
 		if err := a.bodies.Set(e.Body); err != nil {
 			return fmt.Errorf("arena: spawn enemy %d: %w", e.ID, err)
 		}

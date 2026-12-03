@@ -70,7 +70,10 @@ func plant(tb testing.TB, a *Arena, kind Kind, hp int, x, y float64) *Enemy {
 	tb.Helper()
 	e := Enemy{ID: enemyBase + uint64(len(a.enemies)), Kind: kind, HP: hp, Alive: true}
 	e.Body = collide.Shape{
-		ID: e.ID, Footprint: bodyAt(at(x, y)), Vertical: collide.Interval{Bottom: 0, Top: BodyTop},
+		ID:        e.ID,
+		Footprint: bodyAt(at(x, y)),
+		Vertical:  collide.Interval{Bottom: 0, Top: BodyTop},
+		Layer:     enemyLayer,
 	}
 	if err := a.bodies.Set(e.Body); err != nil {
 		tb.Fatal(err)

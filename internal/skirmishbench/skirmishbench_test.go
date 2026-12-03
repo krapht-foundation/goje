@@ -48,7 +48,7 @@ func TestStepDoesNotAllocateOnceTheCrowdHasSpread(t *testing.T) {
 
 // wantTrace is the trace after the 900 ticks the benchmark program runs. Native,
 // Node WebAssembly, and Chromium must all reproduce it; it changes only when the rules do.
-const wantTrace uint64 = 1130702823205054636
+const wantTrace uint64 = 17126491644117990975
 
 func TestBattleTraceIsPinned(t *testing.T) {
 	t.Parallel()
@@ -72,7 +72,7 @@ func TestBattleTraceIsPinned(t *testing.T) {
 
 // wantOrdersTrace is the trace after the 900 ticks the benchmark program runs in
 // the orders mode. It changes only when the rules or the squad orders do.
-const wantOrdersTrace uint64 = 13621971378015380758
+const wantOrdersTrace uint64 = 1177176457535499000
 
 func TestOrdersBattleIsDeterministicAndPinned(t *testing.T) {
 	t.Parallel()
@@ -97,7 +97,7 @@ func TestOrdersBattleIsDeterministicAndPinned(t *testing.T) {
 // wantVisionTrace is the trace after the 900 ticks the benchmark program runs in
 // the vision mode. It changes only when the rules, the squad orders, or the
 // vision rules do.
-const wantVisionTrace uint64 = 15294946299312324755
+const wantVisionTrace uint64 = 14089956116511267892
 
 func TestVisionBattleIsDeterministicAndPinned(t *testing.T) {
 	t.Parallel()
