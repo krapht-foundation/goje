@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Goje has not published a supported engine or toolchain release. The security reporting channel is open for concerns about this repository and its tooling. Do not rely on development builds for production use.
+Nothing is published yet: no release or tag exists, so there is no supported version. The planned first release is `v0.1.0`, a preview release. Once a release exists, the latest minor release of the preview line (`v0.x`) is the supported version, and a fix is published as a new patch release of it. The [stability guide](docs/stability.md) describes what a version number promises. The security reporting channel is open for concerns about this repository and its tooling. Do not rely on development builds for production use.
 
 ## Report a vulnerability privately
 

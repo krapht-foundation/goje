@@ -183,3 +183,68 @@ A completed run leaves these facts, which a reviewer can check without trusting 
 - **A signing key may be exposed.** Stop all staging. Do not use or print the key. The channel has no key rotation or revocation, so report the exposure to the maintainers privately following [SECURITY.md](../SECURITY.md) and wait for a decision before staging again.
 - **You found a vulnerability, or a verification you expected to fail succeeded.** Do not post it publicly. Follow [SECURITY.md](../SECURITY.md).
 - **The documentation is wrong or missing.** Record the exact step where you were blocked and what you tried, then change the document or open an issue. An independent trial's blocking question is a defect, not a failure of the reader.
+
+# Release the framework
+
+## When to use
+
+Use this section to publish a version of the Goje module and toolchain, as opposed to a Beacon staging version. The [stability specification](../specs/stability-m55.md) is the contract. No release exists yet; the planned first version is `v0.1.0`. A maintainer does every step, and no tool does one without that maintainer's authorization. Pushing a tag and publishing a release are **Authorization** steps.
+
+## Release steps
+
+1. Run the go or no-go list below on the commit to release.
+2. Choose the version by the [rules](../docs/stability.md#version-numbers). When a previous tag exists, run `make api-check BASE=PREVIOUS_TAG` and confirm that the notes list every incompatible change.
+3. Push the tag on that commit. The release workflow packages the playground and Beacon on the three systems and drafts the release with `SHA256SUMS`.
+
+   ```sh
+   git tag vX.Y.Z COMMIT
+   git push origin vX.Y.Z
+   ```
+
+4. Write the notes: the changes, every incompatible change, every moved hash, a raised Go version, and a statement of what is signed.
+5. Publish the draft, then run the post-publish check. The first run may need a few minutes while the module proxy learns of the tag.
+
+   ```sh
+   scripts/smoke-goje-new-release.sh vX.Y.Z
+   ```
+
+6. Update the supported version in [`SECURITY.md`](../SECURITY.md).
+7. Close the registry entries that the release settles, with the tag in the entry.
+
+A tag is never moved or deleted. A bad release is answered with a newer patch release and a `retract` line in `go.mod`.
+
+## Go or no-go list
+
+Every answer is yes for a go. Record each answer with its evidence.
+
+### Bar one: a preview release (`v0.x`)
+
+1. The required checks of the commit are green in CI: `make check`, the race tests, the WebAssembly tests, and the smokes that CI runs.
+
+   ```sh
+   gh run list --workflow check.yml --repo "$REPO" --commit COMMIT
+   make check && make test-race && make test-wasm
+   ```
+
+2. The pinned hashes hold on `amd64`: `make test-linux-amd64`.
+3. The tier test passes, `make api-check BASE=PREVIOUS_TAG` has been run when a previous tag exists, and the notes list every incompatible change: `go test ./cmd/goje`.
+4. The documentation is current: `make docs-check`, and every specification and guide that the release changes was updated.
+5. `goje new` built with a version writes no `replace` and a `go` line equal to Goje's minimum, and the rehearsal with a local mirror passes: `go test ./cmd/goje` and the rehearsal of `scripts/smoke-goje-new-release.sh` against a local git mirror of a temporary tag.
+6. `govulncheck` reports nothing reachable: `make vuln`.
+7. No private security report affecting the release is unresolved. Evidence: the maintainer's statement.
+8. The registry has no Open entry that the release would make false, and each remaining gap that affects a user is named in the notes. Evidence: [`gaps.md`](../gaps.md).
+9. The notes say that the artifacts are unsigned, if they are.
+
+### Bar two: a stable release (`v1.0.0`)
+
+All of bar one, and:
+
+10. The gate of the [verification runbook](verification.md) has a real result for each system: Windows and Linux on hardware, Safari, a touch phone, a real gamepad, and the signed installers on clean machines, so that G1 to G4, U4 to U6, and G43 are Closed. Evidence: the filled evidence tables of that runbook.
+11. A second maintainer followed this list and this runbook. Evidence: that maintainer's recorded run.
+12. The post-publish check passed for the preview releases that came before it: `scripts/smoke-goje-new-release.sh vX.Y.Z` for each, with its recorded output.
+13. Hero has been played by people, with the results recorded, so that U1 to U3 are Closed or accepted with the recorded numbers. Evidence: the registry entries.
+14. The tier table was reviewed against the games that people built, and each Stable package has been used by a game outside this repository. Evidence: the review record and the names of those games.
+
+## A production update channel
+
+Releasing the framework does not enable an update channel for Beacon or Hero. A production channel needs a separate proposal that names the key, the environment, the URL, and the approvers, and a separate maintainer authorization. A studio that runs a channel for its own game follows [Run an update channel for your game](../docs/update-channel.md).

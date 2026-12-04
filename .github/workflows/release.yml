@@ -13,6 +13,12 @@ on:
         description: An earlier staged version that must still verify after publishing.
         required: false
         default: ''
+      verify_version:
+        description: >-
+          A published version, such as v0.1.0, to install from the module proxy and check with
+          scripts/smoke-goje-new-release.sh. Leave empty to skip.
+        required: false
+        default: ''
   push:
     tags: ['v*']
 
@@ -390,3 +396,22 @@ jobs:
         run: |
           printf '%s\n' "$PUBLIC_KEY" > "$RUNNER_TEMP/beacon-staging.pub"
           scripts/smoke-update.sh "$RUNNER_TEMP/beacon-staging.pub" "$STAGE_VERSION" ${PREVIOUS_VERSION:+"$PREVIOUS_VERSION"}
+
+  # Installs a published version as a game author would, with no secrets and read-only access.
+  verify-release:
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Verify the published version
+        env:
+          VERIFY_VERSION: ${{ inputs.verify_version }}
+        run: scripts/smoke-goje-new-release.sh "$VERIFY_VERSION"

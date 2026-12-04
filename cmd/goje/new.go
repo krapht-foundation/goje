@@ -11,13 +11,19 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"runtime/debug"
 	"strings"
 	"text/template"
 )
 
 const gojeModule = "github.com/krapht-foundation/goje"
+
+// minGo is the go directive of a new game's module: Goje's own minimum Go version, not the
+// toolchain's. A test keeps it equal to the go line of go.mod.
+const minGo = "1.27.4"
+
+// gojeVersion returns the version a new game requires; a test replaces it.
+var gojeVersion = goje
 
 // scaffold is the starting game, written out as it is. The only file that is not copied
 // is main.go.txt, which fills in the game's name. It has a .txt suffix so the toolchain
@@ -26,11 +32,8 @@ const gojeModule = "github.com/krapht-foundation/goje"
 //go:embed template
 var scaffold embed.FS
 
-var (
-	// A module path is lowercase elements separated by slashes; the first has a dot or not.
-	modulePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*(/[a-z0-9][a-z0-9._-]*)*$`)
-	goVersion     = regexp.MustCompile(`^go(\d+\.\d+(\.\d+)?)`)
-)
+// A module path is lowercase elements separated by slashes; the first has a dot or not.
+var modulePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*(/[a-z0-9][a-z0-9._-]*)*$`)
 
 // newGame implements `goje new [-module PATH] [-replace DIR] NAME`.
 func newGame(args []string, log io.Writer) error {
@@ -86,17 +89,13 @@ func goje() string {
 
 // goMod returns the new module's go.mod.
 func goMod(module, replace string) ([]byte, error) {
-	// The go directive is the toolchain's version, which is at least what Goje needs.
-	version := "1.27"
-	if m := goVersion.FindStringSubmatch(runtime.Version()); m != nil {
-		version = m[1]
-	}
-	if replace == "" && goje() == "v0.0.0" {
+	version := gojeVersion()
+	if replace == "" && version == "v0.0.0" {
 		return nil, fmt.Errorf("%w: this goje has no release version, so a game needs -replace DIR, "+
 			"where DIR is a Goje checkout", errUsage)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "module %s\n\ngo %s\n\nrequire %s %s\n", module, version, gojeModule, goje())
+	fmt.Fprintf(&b, "module %s\n\ngo %s\n\nrequire %s %s\n", module, minGo, gojeModule, version)
 	if replace != "" {
 		dir, err := filepath.Abs(replace)
 		if err != nil {

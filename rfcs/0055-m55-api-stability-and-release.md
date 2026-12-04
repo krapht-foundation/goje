@@ -1,6 +1,6 @@
 # RFC 0055: M55 — API stability and release
 
-**Status:** Proposed. The policy, the package tiers, the checks, and the release steps are in [the stability and release specification](../specs/stability-m55.md).
+**Status:** Implemented. Nothing is tagged or published: that is the maintainer's step, and the [results](#results) say what stands between the repository and `v0.1.0`. The policy, the package tiers, the checks, and the release steps are in [the stability and release specification](../specs/stability-m55.md).
 
 ## Problem and goal
 
@@ -60,6 +60,37 @@ The goal is a policy that matches what the project can keep, a way to check it t
 - **List.** The go or no-go list is run on the current commit, each item with its command or evidence and its answer, and the result for `v0.1.0` is stated.
 - **Docs.** The stability guide, the contributor rules, and the security policy agree with the specification. [`make docs-check`](../CONTRIBUTING.md) passes.
 - The checks of M1 to M54 pass, and the pinned hashes are unchanged.
+
+## Results
+
+All of this ran on one macOS machine, on the commit that holds this change.
+
+- **Policy.** `docs/stability.md` has a row for each of the packages that `go list` shows, natively and for WebAssembly, since six browser-only editors appear only in the second. The tier test fails for a package in no tier, a package in two tiers, and a row that names no package, and passes on the real table.
+- **`goje new`.** It writes the constant minimum Go version, which a test keeps equal to the `go` line of `go.mod`, and with a version it writes no `replace` line. [U8](../gaps.md) is closed.
+- **API check.** `make api-check BASE=…` against an earlier commit, 30 commits back, reported compatible additions only. An unchanged tree reported nothing, a removed `update.Cleanup` was incompatible and failed the target, an added symbol in `engine/fixed` was compatible, and a changed `engine/steer.New`, which is Preview, was ignored. It has not run against a published tag.
+- **Rehearsal.** In a temporary clone with a temporary tag, reached through a local mirror and `GOPROXY=direct`, `go install` at the tag gave `goje` its version, and the post-publish script ran `goje new` with no `replace`, `go mod tidy`, and a web build, and passed. The real proxy has not been asked.
+- **Go or no-go, bar one, on this commit.**
+
+| Item | Answer |
+| --- | --- |
+| 1. Required checks | `make check` passes here, and `make test-wasm` passes. CI has not run this commit, because nothing is pushed. |
+| 2. `linux/amd64` hashes | `make test-linux-amd64` passes. |
+| 3. Tiers and API check | The tier test passes. There is no previous tag, so the check against one waits for the first release. |
+| 4. Docs | `make docs-check` passes. |
+| 5. `goje new` | Passes the tests and the rehearsal with a local mirror. |
+| 6. Vulnerabilities | `govulncheck` reports none. |
+| 7. Private security reports | Not known to the repository. The maintainer answers it. |
+| 8. Registry | The open entries that affect a user are listed in the registry, and the notes name them. [G13](../gaps.md) and [U9](../gaps.md) are planned for the release itself. |
+| 9. Unsigned artifacts | The notes will say so. |
+
+  The answer for `v0.1.0` is **go once CI is green on the pushed commit and the maintainer has confirmed item 7**. Bar two is **no-go** today: [G1 to G4, U4 to U6, and G43](../gaps.md) have no real-machine results, no second maintainer has run the list, no preview release has passed the post-publish check, and nobody has played Hero.
+- **Production channel.** `docs/update-channel.md` tells a studio how to run its own. No channel is enabled, and the project does not enable one for Beacon or Hero.
+
+## Not checked
+
+- CI on the commit, the real module proxy, a published tag, and a game built outside this repository.
+- Whether the tiers are right, and whether `apidiff` against a real tag shows what a studio would care about.
+- Bar two, which waits for the work that [M52](0052-m52-verification-on-real-systems.md) and [M54](0054-m54-signing-and-installers.md) left to people with devices.
 
 ## Risks and open questions
 

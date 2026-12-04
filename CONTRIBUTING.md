@@ -19,6 +19,16 @@ Formatting covers the changed Go files. Lint and tests cover each package whose 
 
 The full targets remain the gate. CI runs them on each push to `main`, and a release starts from a `main` commit whose full run passed. A test that reads another package's files through a path built at run time is checked only by the full run. Lint uses no `--new-from-rev` option, because it would hide a new finding on an unchanged line in a caller.
 
+## Compatibility rules
+
+The [stability guide](docs/stability.md) lists each package's tier, and the [stability specification](specs/stability-m55.md) is the contract.
+
+- **Tiers.** A package is Stable, Preview, or Not covered. A new package needs a row in the table of `docs/stability.md`, and a test fails without it. An incompatible change to a Stable package, to a format, to a deterministic result, or to the command line of `goje` needs a deprecation in an earlier release and lands in a minor release.
+- **Deprecation.** Add a doc comment paragraph that begins `Deprecated:` and names the replacement, such as `// Deprecated: use NewThing instead.` The deprecated identifier keeps working and keeps its tests.
+- **Notes.** A change needs a note for the release when it is incompatible, deprecates something, moves a pinned hash, raises the Go version in `go.mod`, or changes what is signed. Put the reason in the pull request description so the maintainer can copy it.
+- **Pinned hashes.** Do not update a pinned hash of a deterministic package or game to make a test pass. A moved hash is a deterministic change: explain it, list it in the pull request, and change the pinned value only when the change is intended.
+- **API check.** `make api-check BASE=TAG` compares the Stable packages with the tag `TAG` and prints the incompatible and the compatible changes. It exits non-zero when an incompatible change exists, unless the environment variable `API_BREAK_OK` is set. It needs a previous tag, so it cannot run before the first release.
+
 ## Document code for maintainers
 
 - Keep the code readable on its own. Use names that reflect the game or engine concept, keep ownership visible, and prefer straightforward control flow. Write comments in plain, complete sentences for a contributor who has not seen the original discussion.

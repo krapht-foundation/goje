@@ -4,7 +4,7 @@
 
 ## Create and run it
 
-You need Go 1.27 or newer. Until Goje has a published release, the new module has to point at a Goje checkout, so build the tool from one and pass the checkout's path:
+You need the Go version in Goje's `go.mod` or newer, which is Go 1.27 today. `goje new` writes that version into the new game's `go.mod`, and not the version of your toolchain; a release may raise it in a minor release and says so in its notes, as the [stability guide](stability.md#go-version) describes. No Goje release is published yet, so without one `goje new` needs `-replace`: the new module has to point at a Goje checkout, so build the tool from one and pass the checkout's path:
 
 ```sh
 git clone git@github.com:krapht-foundation/goje.git

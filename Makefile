@@ -83,6 +83,10 @@ vuln: $(GOVULNCHECK) ## Scan Go dependencies on the current target
 docs-check: ## Check local Markdown links and heading anchors
 	$(PYTHON) scripts/check-docs.py
 
+.PHONY: api-check
+api-check: $(APIDIFF) ## Compare the Stable packages with the tag BASE (make api-check BASE=v0.1.0)
+	APIDIFF="$(APIDIFF)" scripts/api-check.sh "$(BASE)"
+
 relay-image: ## Build the relay container image goje-relay
 	docker build -f deploy/relay/Dockerfile -t goje-relay .
 

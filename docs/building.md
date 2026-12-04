@@ -66,6 +66,8 @@ Without `-installer`, no installer is written. `-after-build PROGRAM` runs `PROG
 
 ## Install an update
 
+To run the hosting side for your own players, see [Run an update channel for your game](update-channel.md).
+
 `goje update -manifest URL -key my-game.pub -name my-game -current 1.0.0 -file FILE -o TMP -artifacts URL -install DIR` downloads and verifies a file as above, and then installs it into `DIR`, the folder that holds `my-game.exe`, `my-game.app`, or `my-game`. A game does the same with `update.Install(archive, dir, update.InstallOptions{})` on a file that `update.Save` has verified, and calls `update.Cleanup(dir)` when it starts. Install rejects an archive with a path that escapes `dir`, a link or special file, or too many or too large entries; it swaps each top-level entry in place and puts everything back if any step fails. On Windows the running executable cannot be deleted, so its old copy stays as `NAME.old` until `Cleanup` removes it. Install never starts a process, so the game decides when to restart.
 
 ## Sign a release

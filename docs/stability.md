@@ -1,0 +1,145 @@
+# What Goje promises: stability and versions
+
+This guide is for people who build a game on Goje. It says what a version number means, which packages you can rely on, and what a release note will tell you. The contract behind it is the [stability specification](../specs/stability-m55.md).
+
+Nothing is published yet. No tag exists, and no `v0.1.0` has been released. This guide describes the policy that applies once a release exists, and the first release planned is `v0.1.0`.
+
+## Version numbers
+
+Goje versions follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html), written with a leading `v` in tags and in Go's tools, for example `v0.1.0`.
+
+- A **patch** release (`v0.1.1`) fixes defects. It changes no covered API, no file or wire format, and no result of a deterministic package.
+- A **minor** release (`v0.2.0`) may add to any API and may break a Preview package. It may break a Stable package only in the way described under [deprecation](#deprecation).
+- A tag is never moved or deleted. A bad release is answered with a newer patch release and a `retract` line in `go.mod`.
+
+### Why v0.1.0 and not v1
+
+The first release is a preview release. Goje has not yet been checked on every system it targets, and no game outside this repository has used each Stable package. While the major number is 0, the rules in this guide are the project's own and are stricter than Go's tools require. A `v1.0.0` is cut only when a second, stricter list of conditions in the [release runbook](../runbook/release.md#release-the-framework) is met.
+
+## The three tiers
+
+Every package of the module that is not under `internal/` belongs to exactly one tier.
+
+| Tier | Promise |
+| --- | --- |
+| Stable | An incompatible change needs a deprecation in an earlier release and lands in a minor release, with a note. |
+| Preview | May change in any minor release, with a note. |
+| Not covered | No promise. |
+
+A package may move from Preview to Stable in a minor release, and never the other way. A Stable package is not removed without a deprecation. The command line of `goje`, meaning its subcommands and flags, is Stable. The other commands under `cmd/` are Preview.
+
+## Packages
+
+The table lists every package. A row with `/...` stands for every package below that path.
+
+| Package | Tier | Note |
+| --- | --- | --- |
+| `assets` | Stable | Asset manifest, checks, and reloading. |
+| `audio` | Stable | Mixer, cues, and music. |
+| `diagnostics` | Stable | Local diagnostics reports. |
+| `engine` | Stable | The simulation loop and scene host. |
+| `engine/action` | Stable | Rebindable actions. |
+| `engine/collide` | Stable | Bodies, walls, and triggers. |
+| `engine/desync` | Preview | State naming, traces, and report comparison. |
+| `engine/dynamics` | Preview | Velocity, mass, friction, and sleep. |
+| `engine/effects` | Stable | Particles, shake, and flash. |
+| `engine/fixed` | Stable | Fixed-point numbers. |
+| `engine/flow` | Stable | Screen stack and settings. |
+| `engine/gmath` | Stable | Vectors and trigonometry. |
+| `engine/grid` | Stable | Grids and routes. |
+| `engine/lockstep` | Stable | The lockstep protocol. |
+| `engine/matchlog` | Preview | Match logs. |
+| `engine/replay` | Stable | Recordings and checkpoints. |
+| `engine/rng` | Stable | The deterministic random generator. |
+| `engine/rollback` | Preview | Prediction and replay for action games. |
+| `engine/save` | Stable | Saved games. |
+| `engine/steer` | Preview | Steering behaviors. |
+| `engine/vision` | Preview | Line of sight and fog. |
+| `font` | Stable | Bitmap fonts. |
+| `level` | Stable | Level data. |
+| `locale` | Stable | String tables. |
+| `netlink` | Stable | Online play transport. |
+| `netlink/ws` | Preview | The WebSocket subset. |
+| `platform` | Stable | Desktop and web hosts. |
+| `project` | Stable | Project files. |
+| `sprite` | Stable | Sprite sheets and clips. |
+| `tile` | Stable | Tile sets. |
+| `ui` | Stable | Text and HUD. |
+| `update` | Stable | Signed update checks and installs. |
+| `cmd/goje` | Stable | The `goje` command, its subcommands and flags. |
+| `cmd/collidebench` | Preview | Benchmark command. |
+| `cmd/desync` | Preview | Desync report comparison command. |
+| `cmd/dynamicsbench` | Preview | Benchmark command. |
+| `cmd/fontcheck` | Preview | Font check command. |
+| `cmd/fonteditor` | Preview | Browser Font Editor. |
+| `cmd/levelcheck` | Preview | Level check command. |
+| `cmd/leveleditor` | Preview | Browser Level Builder. |
+| `cmd/mixerref` | Preview | Mixer reference command. |
+| `cmd/navbench` | Preview | Benchmark command. |
+| `cmd/pixelart` | Preview | Browser Pixel Art Maker. |
+| `cmd/playground` | Preview | The playground. |
+| `cmd/projectcheck` | Preview | Project check command. |
+| `cmd/relay` | Preview | The relay server. |
+| `cmd/relayload` | Preview | Relay load command. |
+| `cmd/skirmishbench` | Preview | Benchmark command. |
+| `cmd/soundmaker` | Preview | Browser Sound Maker. |
+| `cmd/spritecheck` | Preview | Sprite check command. |
+| `cmd/spriteeditor` | Preview | Browser Sprite Clip Editor. |
+| `cmd/syscheck` | Preview | System check command. |
+| `cmd/tilecheck` | Preview | Tile check command. |
+| `cmd/tilemaker` | Preview | Browser Tile Maker. |
+| `cmd/relay/relay` | Not covered | The relay's library code. |
+| `internal/...` | Not covered | Private to Goje. |
+| `examples/...` | Not covered | Reference games such as Beacon and Hero. Read them, and copy from them, but do not import them. |
+
+A command that builds only for the browser, such as the editors, appears in `go list` only for `GOOS=js GOARCH=wasm`. A test keeps this table and `go list ./...` in agreement, so a new package cannot be added without a tier.
+
+## What counts as an incompatible change
+
+For the exported API of a Stable package, an incompatible change is one that [`apidiff`](https://pkg.go.dev/golang.org/x/exp/cmd/apidiff) reports as incompatible: removing or renaming an exported identifier, or changing a type, a signature, a method set, the exported fields of a struct in a way that breaks a composite literal or an assignment, a constant's value, or an interface in a way that breaks an implementation. Three more kinds count:
+
+- **A format.** A change to a file or wire format that an earlier reader cannot read. The format gets a new version in its own specification, and the new reader keeps reading the old version for the rest of that major version.
+- **A deterministic result.** A change that makes `fixed`, `grid`, `collide`, `rng`, `replay`, or `lockstep` return another result for the same inputs. The pinned hashes in the test suite find it, and the notes list the hashes that moved. The hashes of your own game are yours to pin.
+- **A command line.** Removing or renaming a subcommand or flag of `goje`, changing the meaning of an exit status, or changing the files that `build` and `package` write for the same inputs.
+
+Adding an identifier, a method to a type that nobody else can implement, an optional field, a flag, or a new format version is compatible.
+
+## Deprecation
+
+A deprecation is a doc comment paragraph that begins `Deprecated:` and names the replacement. It appears in a release before the one that breaks the API, and the release notes of both releases list it. A deprecated identifier keeps working and keeps its tests. Tools such as `staticcheck` and `gopls` flag its use.
+
+## Go version
+
+The minimum Go version is the `go` line of Goje's `go.mod`. A release may raise it in a minor release when a feature needs it, and the notes say so. `goje new` writes that same line into the `go.mod` of your new game, and not the version of the toolchain that ran the command.
+
+## Formats
+
+Each file or wire format has its own versioned specification. A reader of a newer Goje keeps reading the older versions of a format.
+
+| Format | Specification |
+| --- | --- |
+| Replay | [replay-v1](../specs/replay-v1.md) |
+| Match log | [match-log-v1](../specs/match-log-v1.md) |
+| Saved game | [save-v1](../specs/save-v1.md) |
+| Project | [project-v1](../specs/project-v1.md) |
+| Level | [level-v4](../specs/level-v4.md) |
+| Sprite sheet | [sprite-sheet-v2](../specs/sprite-sheet-v2.md) |
+| Font | [font-v1](../specs/font-v1.md) |
+| Strings | [strings-v1](../specs/strings-v1.md) |
+| Tile set | [tile-set-v1](../specs/tile-set-v1.md) |
+| Pixel art project | [pixel-art-project-v1](../specs/pixel-art-project-v1.md) |
+| Prefab library | [prefab-library-v1](../specs/prefab-library-v1.md) |
+| Signed update manifest | [update-m17](../specs/update-m17.md) |
+| Lockstep protocol | [lockstep-m16](../specs/lockstep-m16.md) |
+| Relay protocol | [relay-m16](../specs/relay-m16.md), [relay-m18](../specs/relay-m18.md), [relay-m51](../specs/relay-m51.md) |
+| Rollback | [rollback-m50](../specs/rollback-m50.md) |
+
+## Pin a version and read the notes
+
+Require an exact version in your game's `go.mod`, and move it on purpose:
+
+```sh
+go get github.com/krapht-foundation/goje@v0.1.0
+```
+
+Before you move to a newer release, read its notes. They list the changes, every incompatible change, every moved hash, a raised Go version, and what is signed. Run your own tests, including any hashes you pin, after the move. Until a release is published, `goje new -replace DIR` points a new game at a checkout, as [Start your first game](first-game.md) shows.

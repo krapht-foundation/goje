@@ -16,7 +16,7 @@ The [audio guide](audio.md) covers overlapping sounds, positional cues, and musi
 
 The [math guide](math.md) explains why the simulation uses its own fixed-point numbers, vectors, and trigonometry in place of `float64` and the `math` package, and when you can use the standard library instead.
 
-The [verification runbook](../runbook/verification.md) is for a person with a Windows PC, a Linux desktop, Safari, Firefox, a phone, or a gamepad who wants to check Goje there, and lists the release gate. The [release runbook](../runbook/release.md) stages a preview release.
+The [verification runbook](../runbook/verification.md) is for a person with a Windows PC, a Linux desktop, Safari, Firefox, a phone, or a gamepad who wants to check Goje there, and lists the release gate. The [release runbook](../runbook/release.md) stages a preview release and lists what must be true before a framework release. [Stability and versions](stability.md) says what Goje promises to game authors, and [Run an update channel](update-channel.md) is for a studio that ships signed updates for its own game.
 
 The [Hero guide](hero.md) covers the directly controlled action game in `examples/hero` and how it is built, tested, and packaged.
 

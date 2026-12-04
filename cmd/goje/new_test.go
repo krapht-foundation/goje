@@ -34,7 +34,7 @@ func TestNewWritesAGameThatNamesItself(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"module example.org/studio/my-game\n", "require " + gojeModule + " "} {
+	for _, want := range []string{"module example.org/studio/my-game\n", "\ngo " + minGo + "\n", "require " + gojeModule + " "} {
 		if !strings.Contains(string(gomod), want) {
 			t.Errorf("go.mod lacks %q:\n%s", want, gomod)
 		}
@@ -114,6 +114,43 @@ func TestNewReplaceNamesTheCheckout(t *testing.T) {
 	) {
 		t.Errorf("go.mod lacks %q:\n%s", want, gomod)
 	}
+}
+
+// TestNewWithABuiltVersionRequiresIt covers a goje installed at a release: no replace, that
+// version, and Goje's minimum Go version as the go directive.
+func TestNewWithABuiltVersionRequiresIt(t *testing.T) {
+	old := gojeVersion
+	gojeVersion = func() string { return "v0.1.0" }
+	t.Cleanup(func() { gojeVersion = old })
+	t.Chdir(t.TempDir())
+	if err := newGame([]string{"game"}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	gomod, err := os.ReadFile("game/go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "module example.com/game\n\ngo " + minGo + "\n\nrequire " + gojeModule + " v0.1.0\n"
+	if string(gomod) != want {
+		t.Errorf("go.mod = %q, want %q", gomod, want)
+	}
+}
+
+// TestMinGoMatchesGoMod keeps the go directive of new games equal to Goje's minimum.
+func TestMinGoMatchesGoMod(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(checkout(t), "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(data)) {
+		if v, ok := strings.CutPrefix(line, "go "); ok {
+			if got := strings.TrimSpace(v); got != minGo {
+				t.Errorf("minGo = %q, go.mod says %q", minGo, got)
+			}
+			return
+		}
+	}
+	t.Error("go.mod has no go line")
 }
 
 // TestNewGameBuildsOnEveryTarget builds a fresh scaffold against this checkout, so the
