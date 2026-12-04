@@ -250,7 +250,7 @@ async function smokeZones(browser, url, output) {
     await page.keyboard.press("Space");
     await waitView(page, "a pending corner", s => /Drawing a zone/.test(s.cursorText));
     await page.keyboard.press("Escape");
-    v = await waitView(page, "the canceled corner", s => s.status === "Zone canceled.");
+    v = await waitView(page, "the canceled corner", s => s.status === "Rectangle canceled.");
     assert.deepEqual(v.zones, [deck, door]);
 
     // Select the deck from the list, edit it, and put it back.

@@ -748,7 +748,9 @@ func TestAdminHandler(t *testing.T) {
 		_, body = getBody("/stats")
 		s = decodeStats(t, body)
 		return s["rooms_closed"].(map[string]any)["left"] == float64(1) &&
-			s["connections"] == float64(4)
+			s["connections"] == float64(
+				4,
+			) && s["rooms_opened"] == float64(3) // Counted after the Welcome is sent.
 	})
 	for key, want := range map[string]float64{
 		"rooms": 2, "waiting": 1, "spectators": 1, "pending_resumes": 0, "rooms_opened": 3,
