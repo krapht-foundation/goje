@@ -281,7 +281,8 @@ jobs:
             cmp "$web" "artifacts/release-macos-latest/${web##*/}"
           done
           mkdir dist
-          cp artifacts/release-*/* dist/
+          # One cp per runner: both runners ship the web archives, which the check above found equal.
+          for dir in artifacts/release-*; do cp -f "$dir"/* dist/; done
           cd dist
           sha256sum -- * | LC_ALL=C sort -k 2 > SHA256SUMS
           cat SHA256SUMS
