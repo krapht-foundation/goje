@@ -1,6 +1,7 @@
 /** @file Serve the built Goje Playground on loopback for local use and browser tooling. */
 
 import { once } from "node:events";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -22,7 +23,11 @@ const assets = new Map([
  * @throws {Error} The returned promise rejects if an asset cannot be read or the bind fails.
  */
 export async function servePlayground(port, directory = defaultDirectory) {
-  return serveAssets(port, directory, assets);
+  // The system report page is part of `make build-web`; hand-made smoke directories need not carry it.
+  const routes = existsSync(join(directory, "system.html"))
+    ? new Map([...assets, ["/system.html", ["system.html", "text/html; charset=utf-8"]]])
+    : assets;
+  return serveAssets(port, directory, routes);
 }
 
 /**

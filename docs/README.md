@@ -16,6 +16,8 @@ The [audio guide](audio.md) covers overlapping sounds, positional cues, and musi
 
 The [math guide](math.md) explains why the simulation uses its own fixed-point numbers, vectors, and trigonometry in place of `float64` and the `math` package, and when you can use the standard library instead.
 
+The [verification runbook](../runbook/verification.md) is for a person with a Windows PC, a Linux desktop, Safari, Firefox, a phone, or a gamepad who wants to check Goje there, and lists the release gate. The [release runbook](../runbook/release.md) stages a preview release.
+
 The [Hero guide](hero.md) covers the directly controlled action game in `examples/hero` and how it is built, tested, and packaged.
 
 The [online play guide](online.md) explains lockstep, match logs, and the relay. The [relay hosting guide](relay-hosting.md) is for a studio that runs its own relay: the container image, the service and proxy examples, the flags, the limits, and what to watch. The [rollback guide](rollback.md) explains how an action game can play on without waiting for the other players' inputs, by predicting them and replaying when a prediction is wrong. The [desync guide](desync.md) explains how to name your state, trace a run, and compare the reports of two players to find the tick and field on which they parted. The [playground guide](playground.md#play-the-outpost-online) shows how to host, join, or watch an outpost match.

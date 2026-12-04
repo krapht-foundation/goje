@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Goje system report</title>
+  <link rel="icon" href="data:,">
+  <style>
+    html { background: #141c29; color: #fff; font: 1rem/1.4 system-ui, sans-serif; }
+    body { max-width: 52rem; margin: 0 auto; padding: 1rem; }
+    button { font: inherit; padding: 0.5rem 1rem; margin-right: 0.5rem; }
+    #pad { display: block; width: 100%; height: 10rem; margin: 1rem 0; background: #20304a; border: 1px solid #5a7399; touch-action: none; }
+    pre { overflow: auto; padding: 0.5rem; background: #0b1119; font-size: 0.75rem; }
+    .live { font-family: ui-monospace, monospace; font-size: 0.875rem; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>Goje system report</h1>
+  <p>This page reads facts about this browser and the screen, graphics, audio, and input of this device, and shows
+    them below. It sends nothing anywhere: <strong>Copy</strong> and <strong>Save</strong> are the only ways the
+    report leaves the page. The report holds no name, address, account, or identifier of you. It does hold the
+    browser version and the graphics renderer, which can identify the model of this machine.</p>
+  <h2>What to try</h2>
+  <ul>
+    <li>Press every button of the gamepad, and move both sticks and both triggers. Press a button first if the
+      page shows no gamepad.</li>
+    <li>Tap the area below with up to five fingers at once.</li>
+    <li>Press the keys of Hero's controls: the arrow keys, W, A, S, D, Space, and R.</li>
+    <li>Then press <strong>Copy</strong> or <strong>Save</strong> and send the report back.</li>
+  </ul>
+  <p><button id="copy" type="button">Copy</button><button id="save" type="button">Save</button>
+    <span id="status" role="status"></span></p>
+  <canvas id="pad" aria-label="Tap area for touch input"></canvas>
+  <h2>Live</h2>
+  <p id="gamepads" class="live">No gamepad listed.</p>
+  <p id="touch" class="live">Touch points: 0</p>
+  <p id="key" class="live">Last key: none</p>
+  <h2>Report</h2>
+  <pre id="report">Reading…</pre>
+  <script>
+    /**
+     * @file Collect the Goje system report in the browser and show it. The object has the same keys as the
+     * report of cmd/syscheck (specs/verification-m52.md):
+     *
+     *   schema "goje-system-report", version 1, time (UTC, RFC 3339), kind "web",
+     *   system {userAgent, platform, language, devicePixelRatio, screen {width, height},
+     *     window {width, height}, displayMode, online, serviceWorker {supported, controlled, scope}},
+     *   graphics {webglVersion, vendor, renderer, samples, samplesNoAntialias, maxTextureSize,
+     *     canvasReadback},
+     *   audio {state, sampleRate, baseLatency, startedWithoutGesture},
+     *   input {maxTouchPoints, pointerTypes, gamepads [{index, id, mapping, buttons, axes}]},
+     *   observed {gamepads [{index, id, buttons [{index, min, max}], axes [{index, min, max}]}],
+     *     touch {maxPoints, taps [{x, y}]}, keys},
+     *   errors {key or "group.field": reason}.
+     *
+     * A fact that cannot be read is null and has an entry in errors. Nothing is sent anywhere.
+     */
+
+    /** @type {Record<string, string>} Why each unreadable fact is null, by key. */
+    const factErrors = {};
+    /**
+     * Read one fact; on failure record why and return null.
+     * @template T
+     * @param {string} key - Report key, "group.field" for a field.
+     * @param {() => T} read - Reads the value; undefined counts as unreadable.
+     * @returns {T | null} The value, or null.
+     */
+    function fact(key, read) {
+      try {
+        const value = read();
+        if (value === undefined || value === null) throw new Error("not provided by this browser");
+        return value;
+      } catch (error) {
+        factErrors[key] = String(error?.message ?? error);
+        return null;
+      }
+    }
+
+    /** @type {Map<number, {min: number, max: number}[]>} */
+    const spans = new Map();
+    /** @type {Map<number, string>} */
+    const padIds = new Map();
+    const observedTouch = { maxPoints: 0, taps: /** @type {{x: number, y: number}[]} */ ([]) };
+    const pointerTypes = new Set();
+    const keys = /** @type {string[]} */ ([]);
+    const livePoints = new Map();
+    const pad = /** @type {HTMLCanvasElement} */ (document.querySelector("#pad"));
+
+    /**
+     * Fold values into per-control spans of one list, as buttons or axes.
+     * @param {string} name - "b" for buttons or "a" for axes, to key the span lists.
+     * @param {number} index - Gamepad index.
+     * @param {number[]} values - Current values.
+     */
+    function track(name, index, values) {
+      const key = index * 2 + (name === "b" ? 0 : 1);
+      const list = spans.get(key) ?? [];
+      spans.set(key, list);
+      values.forEach((v, i) => {
+        const span = (list[i] ??= { min: v, max: v });
+        span.min = Math.min(span.min, v);
+        span.max = Math.max(span.max, v);
+      });
+    }
+
+    /** @returns {Gamepad[]} The gamepads the browser lists now, or none when it cannot list them. */
+    function pads() {
+      try {
+        return Array.from(navigator.getGamepads?.() ?? []).filter(Boolean);
+      } catch {
+        return [];
+      }
+    }
+
+    /** Sample every gamepad into the observed extremes and the live panel. */
+    function samplePads() {
+      const lines = [];
+      for (const p of pads()) {
+        padIds.set(p.index, p.id);
+        track("b", p.index, p.buttons.map(b => b.value));
+        track("a", p.index, Array.from(p.axes));
+        const down = p.buttons.flatMap((b, i) => (b.pressed || b.value > 0.5 ? [i] : []));
+        lines.push(`#${p.index} ${p.id} (mapping "${p.mapping}", ${p.buttons.length} buttons, ${p.axes.length} axes)\n` +
+          `  buttons pressed: ${down.join(" ") || "none"}\n` +
+          `  axes: ${Array.from(p.axes, (v, i) => `${i}:${v.toFixed(2)}`).join(" ")}`);
+      }
+      document.querySelector("#gamepads").textContent = lines.join("\n") || "No gamepad listed.";
+    }
+
+    /**
+     * Report the controls of one gamepad that left their first value.
+     * @param {number} index - Gamepad index.
+     * @param {number} kind - 0 for buttons, 1 for axes.
+     * @returns {{index: number, min: number, max: number}[]} The extremes.
+     */
+    function moved(index, kind) {
+      return (spans.get(index * 2 + kind) ?? []).flatMap((s, i) => (s.min === s.max ? [] : [{ index: i, min: s.min, max: s.max }]));
+    }
+
+    document.addEventListener("pointerdown", event => pointerTypes.add(event.pointerType));
+    document.addEventListener("pointermove", event => pointerTypes.add(event.pointerType));
+    pad.addEventListener("pointerdown", event => {
+      if (event.pointerType !== "touch") return;
+      const rect = pad.getBoundingClientRect();
+      const x = (event.clientX - rect.left) / rect.width, y = (event.clientY - rect.top) / rect.height;
+      livePoints.set(event.pointerId, { x, y });
+      observedTouch.maxPoints = Math.max(observedTouch.maxPoints, livePoints.size);
+      observedTouch.taps.push({ x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 });
+      showTouch();
+    });
+    for (const type of ["pointerup", "pointercancel"]) {
+      pad.addEventListener(type, event => {
+        livePoints.delete(event.pointerId);
+        showTouch();
+      });
+    }
+    /** Show the touch points that are down now. */
+    function showTouch() {
+      const points = Array.from(livePoints, ([id, p]) => `${id}: ${p.x.toFixed(2)}, ${p.y.toFixed(2)}`);
+      document.querySelector("#touch").textContent = `Touch points: ${points.length}${points.map(p => `\n  ${p}`).join("")}`;
+    }
+    window.addEventListener("keydown", event => {
+      // Hero's keys must not scroll the page away from the panels.
+      if (event.code === "Space" || event.code.startsWith("Arrow")) event.preventDefault();
+      if (!keys.includes(event.code)) keys.push(event.code);
+      document.querySelector("#key").textContent = `Last key: ${event.code}`;
+    });
+    window.addEventListener("gamepadconnected", samplePads);
+
+    /**
+     * Read what the graphics stack offers from throwaway canvases.
+     * @returns {object | null} The graphics group, or null when WebGL is unavailable.
+     */
+    function readGraphics() {
+      /** @param {boolean} antialias @returns {{gl: WebGLRenderingContext, version: number} | null} */
+      const context = antialias => {
+        const canvas = document.createElement("canvas");
+        const gl2 = canvas.getContext("webgl2", { antialias });
+        if (gl2) return { gl: gl2, version: 2 };
+        const gl1 = canvas.getContext("webgl", { antialias });
+        return gl1 ? { gl: gl1, version: 1 } : null;
+      };
+      const on = context(true);
+      if (!on) {
+        factErrors.graphics = "WebGL is not available";
+        return null;
+      }
+      const off = context(false);
+      const info = on.gl.getExtension("WEBGL_debug_renderer_info");
+      if (!info) factErrors["graphics.vendor"] = factErrors["graphics.renderer"] = "WEBGL_debug_renderer_info is not allowed";
+      return {
+        webglVersion: on.version,
+        vendor: info && fact("graphics.vendor", () => on.gl.getParameter(info.UNMASKED_VENDOR_WEBGL)),
+        renderer: info && fact("graphics.renderer", () => on.gl.getParameter(info.UNMASKED_RENDERER_WEBGL)),
+        samples: fact("graphics.samples", () => on.gl.getParameter(on.gl.SAMPLES)),
+        samplesNoAntialias: fact("graphics.samplesNoAntialias", () => off?.gl.getParameter(off.gl.SAMPLES)),
+        maxTextureSize: fact("graphics.maxTextureSize", () => on.gl.getParameter(on.gl.MAX_TEXTURE_SIZE)),
+        canvasReadback: fact("graphics.canvasReadback", () => {
+          const ctx = document.createElement("canvas").getContext("2d");
+          ctx.fillStyle = "rgb(200, 100, 50)";
+          ctx.fillRect(0, 0, 1, 1);
+          return ctx.getImageData(0, 0, 1, 1).data.join() === "200,100,50,255";
+        }),
+      };
+    }
+
+    /** @returns {Promise<object | null>} The audio group; the context is created without a gesture on purpose. */
+    async function readAudio() {
+      const Context = window.AudioContext ?? window.webkitAudioContext;
+      if (!Context) {
+        factErrors.audio = "Web Audio is not available";
+        return null;
+      }
+      try {
+        const context = new Context();
+        await new Promise(resolve => setTimeout(resolve, 300));
+        return {
+          state: context.state,
+          sampleRate: fact("audio.sampleRate", () => context.sampleRate),
+          baseLatency: fact("audio.baseLatency", () => context.baseLatency),
+          startedWithoutGesture: context.state === "running",
+        };
+      } catch (error) {
+        factErrors.audio = String(error?.message ?? error);
+        return null;
+      }
+    }
+
+    /** @returns {Promise<object | null>} The service worker facts of the page. */
+    async function readWorker() {
+      if (!("serviceWorker" in navigator)) return { supported: false, controlled: false, scope: null };
+      // No registration is an answer, not a failure: the scope is then null without an error.
+      const registration = await navigator.serviceWorker.getRegistration().catch(error => {
+        factErrors["system.serviceWorker.scope"] = String(error?.message ?? error);
+      });
+      return { supported: true, controlled: Boolean(navigator.serviceWorker.controller), scope: registration?.scope ?? null };
+    }
+
+    /** @returns {string} The display mode of the page. */
+    function displayMode() {
+      return ["fullscreen", "standalone", "minimal-ui"].find(m => matchMedia(`(display-mode: ${m})`).matches) ?? "browser";
+    }
+
+    const staticFacts = (async () => ({
+      graphics: readGraphics(),
+      audio: await readAudio(),
+      worker: await readWorker(),
+    }))();
+
+    /** @returns {Promise<object>} The report of this moment. */
+    async function build() {
+      const { graphics, audio, worker } = await staticFacts;
+      samplePads();
+      const gamepads = pads();
+      return {
+        schema: "goje-system-report",
+        version: 1,
+        time: new Date().toISOString(),
+        kind: "web",
+        system: {
+          userAgent: navigator.userAgent,
+          platform: fact("system.platform", () => navigator.platform || null),
+          language: fact("system.language", () => navigator.language),
+          devicePixelRatio: window.devicePixelRatio,
+          screen: { width: screen.width, height: screen.height },
+          window: { width: window.innerWidth, height: window.innerHeight },
+          displayMode: displayMode(),
+          online: navigator.onLine,
+          serviceWorker: worker,
+        },
+        graphics,
+        audio,
+        input: {
+          maxTouchPoints: navigator.maxTouchPoints,
+          pointerTypes: Array.from(pointerTypes).sort(),
+          gamepads: gamepads.map(p => ({ index: p.index, id: p.id, mapping: p.mapping, buttons: p.buttons.length, axes: p.axes.length })),
+        },
+        observed: {
+          gamepads: Array.from(padIds, ([index, id]) => ({ index, id, buttons: moved(index, 0), axes: moved(index, 1) }))
+            .filter(p => p.buttons.length + p.axes.length > 0),
+          touch: { maxPoints: observedTouch.maxPoints, taps: observedTouch.taps },
+          keys: [...keys],
+        },
+        errors: { ...factErrors },
+      };
+    }
+
+    const statusLine = document.querySelector("#status");
+    const output = document.querySelector("#report");
+    /** @returns {Promise<string>} The current report as indented JSON. */
+    async function text() {
+      return `${JSON.stringify(await build(), null, 2)}\n`;
+    }
+    /** Redraw the report. */
+    async function refresh() {
+      output.textContent = await text();
+    }
+
+    document.querySelector("#copy").addEventListener("click", async () => {
+      const json = await text();
+      try {
+        await navigator.clipboard.writeText(json);
+        statusLine.textContent = "Copied.";
+      } catch (error) {
+        // The clipboard API needs a secure page; select the text so that the person can copy it by hand.
+        getSelection().selectAllChildren(output);
+        statusLine.textContent = `Could not copy (${error?.message ?? error}); the report is selected, copy it by hand.`;
+      }
+    });
+    document.querySelector("#save").addEventListener("click", async () => {
+      const report = JSON.parse(await text());
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([`${JSON.stringify(report, null, 2)}\n`], { type: "application/json" }));
+      link.download = `goje-system-web-${report.time.replace(/[:.]/g, "-")}.json`;
+      link.click();
+      URL.revokeObjectURL(link.href);
+      statusLine.textContent = `Saved ${link.download}.`;
+    });
+
+    /** Poll the gamepads each frame; the report text refreshes twice a second. */
+    function frame() {
+      samplePads();
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    refresh();
+    setInterval(refresh, 500);
+  </script>
+</body>
+</html>

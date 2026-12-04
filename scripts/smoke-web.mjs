@@ -3,9 +3,9 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-import { chromium } from "playwright";
 import { PNG } from "pngjs";
 
+import { isChromium, label, launch } from "./browser.mjs";
 import { servePlayground } from "./playground-server.mjs";
 
 /**
@@ -1033,11 +1033,22 @@ async function smokeOutpost(browser, url) {
     await until("the title after the replay", frame => count(frame, text) >= 100);
     await click(160, 100);
     await until("a new match", atSpawn);
-    const cdp = await context.newCDPSession(page);
     const [touchX, touchY] = await at(20, 20);
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: touchX, y: touchY, id: 0 }] });
-    await settle();
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    if (isChromium(browser)) {
+      const cdp = await context.newCDPSession(page);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: touchX, y: touchY, id: 0 }] });
+      await settle();
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    } else {
+      // Only Chromium can hold a finger down across a frame, and a tap that lifts within one tick is never
+      // seen as a touch, so the other browsers get the same press and release as page-dispatched Pointer Events.
+      const touch = type => page.evaluate(([type, clientX, clientY]) => document.querySelector("#goje").dispatchEvent(
+        new PointerEvent(type, { pointerType: "touch", pointerId: 9, isPrimary: true, clientX, clientY, bubbles: true })),
+      [type, touchX, touchY]);
+      await touch("pointerdown");
+      await settle();
+      await touch("pointerup");
+    }
     await settle();
     await until("the touch buttons", frame => is(frame, [1, 166], border));
     /** @param {number[]} pressed - Standard button indexes that are down. @returns {Promise<void>} Resolves once the fake pad is set. */
@@ -1048,14 +1059,14 @@ async function smokeOutpost(browser, url) {
       };
     }, pressed);
     const beforePad = count(await shoot(), text);
+    // Hold Start until the game shows the effect, so a slow page cannot miss a press shorter than its tick.
     await pad([9]);
-    await settle();
-    await pad([]);
     await until("the pause menu opened by the pad", frame => count(frame, text) > beforePad + 100);
-    await pad([9]);
-    await settle();
     await pad([]);
+    await settle();
+    await pad([9]);
     await until("the match resumed by the pad", frame => count(frame, text) <= beforePad + 100);
+    await pad([]);
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
@@ -1307,29 +1318,30 @@ if (process.argv.length > (mode ? 4 : 3) + (autotile ? 1 : 0) || (mode && edited
 }
 const server = await servePlayground(0, editedDirectory);
 try {
-  const browser = await chromium.launch({ timeout: 15_000 });
+  const browser = await launch();
+  const log = message => console.log(`${message} [${label(browser)}]`);
   try {
     if (mode === "--outpost") {
       await smokeOutpost(browser, `http://127.0.0.1:${server.address().port}/?fixture=outpost`);
-      console.log("Browser smoke passed: the Level Builder's outpost level played with drag selection, groups, " +
+      log("Browser smoke passed: the Level Builder's outpost level played with drag selection, groups, " +
         "orders, hold, pause, save, load, and replay");
     } else if (autotile) {
       await smokeAutotile(browser, `http://127.0.0.1:${server.address().port}/`, process.argv[4]);
-      console.log("Browser smoke passed: authored ground drew the downloaded set's edge and interior tiles");
+      log("Browser smoke passed: authored ground drew the downloaded set's edge and interior tiles");
     } else if (mode === "--yard") {
       await smokeYard(browser, `http://127.0.0.1:${server.address().port}/?fixture=yard`);
-      console.log("Browser smoke passed: Level Builder zones drove the yard's slide along a wall, doorway lamp, " +
+      log("Browser smoke passed: Level Builder zones drove the yard's slide along a wall, doorway lamp, " +
         "walk beneath a raised deck, reset, and focus loss");
     } else if (mode === "--terrace") {
       await smokeTerrace(browser, `http://127.0.0.1:${server.address().port}/?fixture=terrace`);
-      console.log("Browser smoke passed: terrace ramp, stair, one-way ledge and drop, and lift, with the scout " +
+      log("Browser smoke passed: terrace ramp, stair, one-way ledge and drop, and lift, with the scout " +
         "drawn at its height");
     } else if (mode === "--crowd") {
       await smokeCrowd(browser, `http://127.0.0.1:${server.address().port}/?fixture=crowd`);
-      console.log("Browser smoke passed: crowd held by the closed door, crossing through it, and reset");
+      log("Browser smoke passed: crowd held by the closed door, crossing through it, and reset");
     } else if (sprite) {
       await smokeAuthored(browser, `http://127.0.0.1:${server.address().port}/`, false, true);
-      console.log("Browser smoke passed: authored scout hop airborne with cyan paint at motion ticks 13 and 16, " +
+      log("Browser smoke passed: authored scout hop airborne with cyan paint at motion ticks 13 and 16, " +
         "unpainted planted windup at tick 17, and reset");
     } else {
       const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
@@ -1376,26 +1388,26 @@ try {
         await page.keyboard.up("ArrowLeft");
       }
       assert.deepEqual(errors, []);
-      console.log("Browser smoke passed: movement, pickup, resize, reset, and focus loss");
+      log("Browser smoke passed: movement, pickup, resize, reset, and focus loss");
       await smokeCourtyard(browser, `http://127.0.0.1:${server.address().port}/?fixture=courtyard`);
-      console.log("Browser smoke passed: courtyard overlap, selection, pan, zoom, resize, patrol, and reset");
+      log("Browser smoke passed: courtyard overlap, selection, pan, zoom, resize, patrol, and reset");
       await smokeAuthored(browser, `http://127.0.0.1:${server.address().port}/`, editedDirectory !== undefined);
-      console.log(editedDirectory === undefined
+      log(editedDirectory === undefined
         ? "Browser smoke passed: authored courtyard selection, wall detour, arrival, and reset"
         : "Browser smoke passed: custom ground art, exported lookout, shortcut crossing, arrival, and reset");
       if (editedDirectory === undefined) {
         await smokeYard(browser, `http://127.0.0.1:${server.address().port}/?fixture=yard`);
-        console.log("Browser smoke passed: yard slide along a wall, doorway lamp, walk beneath a raised deck, " +
+        log("Browser smoke passed: yard slide along a wall, doorway lamp, walk beneath a raised deck, " +
           "reset, and focus loss");
         await smokeTerrace(browser, `http://127.0.0.1:${server.address().port}/?fixture=terrace`);
-        console.log("Browser smoke passed: terrace ramp, stair, one-way ledge and drop, and lift, with the scout " +
+        log("Browser smoke passed: terrace ramp, stair, one-way ledge and drop, and lift, with the scout " +
           "drawn at its height");
         await smokeCrowd(browser, `http://127.0.0.1:${server.address().port}/?fixture=crowd`);
-        console.log("Browser smoke passed: crowd held by the closed door, crossing through it, and reset");
+        log("Browser smoke passed: crowd held by the closed door, crossing through it, and reset");
         await smokeSkirmish(browser, `http://127.0.0.1:${server.address().port}/?fixture=skirmish`);
-        console.log("Browser smoke passed: skirmish selection, order, alarm, bolts, damage, defeat, and reset");
+        log("Browser smoke passed: skirmish selection, order, alarm, bolts, damage, defeat, and reset");
         await smokeOutpost(browser, `http://127.0.0.1:${server.address().port}/?fixture=outpost`);
-        console.log("Browser smoke passed: outpost drag selection, groups, orders, hold, pause, save, load, and replay");
+        log("Browser smoke passed: outpost drag selection, groups, orders, hold, pause, save, load, and replay");
       }
     }
   } finally {

@@ -3,9 +3,9 @@
 import assert from "node:assert/strict";
 import { promisify } from "node:util";
 
-import { chromium } from "playwright";
 import { PNG } from "pngjs";
 
+import { label, launch } from "./browser.mjs";
 import { serveAssets } from "./playground-server.mjs";
 
 /** @type {Map<string, [string, string]>} Files of a `goje build` web directory. */
@@ -36,6 +36,11 @@ if (!directory || !autopilotDirectory || process.argv.length !== 4) {
   throw new Error("Usage: node scripts/smoke-hero.mjs WEB_DIRECTORY AUTOPILOT_WEB_DIRECTORY");
 }
 
+/** The running browser's name and version, set by `withPage`. */
+let passedBy = "";
+/** @param {string} message - What passed, printed with the browser that ran it. */
+const pass = message => console.log(`${message} [${passedBy}]`);
+
 /**
  * Open a page of a web build and run a check on it, then release the server and browser.
  * @param {string} root - The web build's directory.
@@ -45,7 +50,8 @@ if (!directory || !autopilotDirectory || process.argv.length !== 4) {
 async function withPage(root, check, stepped = false) {
   const server = await serveAssets(0, root, routes);
   try {
-    const browser = await chromium.launch({ timeout: 15_000 });
+    const browser = await launch();
+    passedBy = label(browser);
     try {
       // The page is 16:9 like the game, so the canvas is not letterboxed.
       const page = await browser.newPage({ viewport: { width: 800, height: 450 }, hasTouch: true });
@@ -375,7 +381,7 @@ async function play(page) {
   await lose();
   await tap(attackButton);
   await frame("a fresh game after a touch", fresh);
-  console.log("Hero web smoke passed: first frame, clean text, Space and touch swings, Shift and touch dashes, " +
+  pass("Hero web smoke passed: first frame, clean text, Space and touch swings, Shift and touch dashes, " +
     "a sound for each swing, dash, and loss, a hero mirrored to face either way, a pause menu in two languages with no text outside its panel, held keys released on focus loss, a loss, Enter restart, and " +
     "touch restart");
 }
@@ -436,7 +442,7 @@ async function rebind(page) {
   await start();
   assert.ok(await swings("f"), "F does not swing after a reload");
   assert.ok(!await swings("Space"), "Space swings after a reload");
-  console.log("Hero rebind smoke passed: the title screen, the options from the pause menu, a rebound attack key, and the key kept after a reload");
+  pass("Hero rebind smoke passed: the title screen, the options from the pause menu, a rebound attack key, and the key kept after a reload");
 }
 
 /**
@@ -452,5 +458,5 @@ async function win(page) {
     assert.ok(!shot.is(15, 15, emptyHeart), "the autopilot lost");
     return shot.count(...title, ready) > 50 && shot.is(15, 15, heart);
   }, 60_000);
-  console.log("Hero autopilot smoke passed: the browser build won a whole game");
+  pass("Hero autopilot smoke passed: the browser build won a whole game");
 }

@@ -54,6 +54,23 @@ test: ## Run headless Go tests
 WASM_PACKAGES := ./assets ./internal/atlas ./tile ./project ./internal/tilemaker ./engine/fixed ./engine/rng ./engine/gmath ./locale ./engine/effects ./engine/collide ./internal/collidebench ./engine/dynamics ./internal/dynamicsbench ./examples/skirmish ./examples/hero/arena ./examples/hero ./examples/hero/control ./internal/skirmishbench ./font ./ui ./engine/flow ./engine/action ./engine/replay ./engine/desync ./engine/save ./engine ./engine/vision ./engine/lockstep ./engine/rollback ./engine/matchlog ./netlink/... ./audio ./internal/sound ./internal/soundmaker ./level ./internal/leveleditor ./internal/fonteditor ./internal/pixelproject ./cmd/playground
 WASM_TEST = GOOS=js GOARCH=wasm $(GO) test -exec="$$($(GO) env GOROOT)/lib/wasm/go_js_wasm_exec"
 
+LINUX_AMD64_PACKAGES := ./engine/... ./examples/... ./level/... ./internal/collidebench ./internal/navbench ./internal/dynamicsbench
+# The repository is mounted read-only; the caches live in the named volume goje-linux-amd64-cache.
+# Packages that link the window or audio libraries need cgo and a display, so they are skipped and listed.
+export LINUX_AMD64_SCRIPT := set -eu; \
+	[ "$$(go env GOARCH)" = amd64 ] || { echo "not amd64: $$(go env GOARCH)" >&2; exit 1; }; \
+	echo "running on $$(uname -m), GOARCH=$$(go env GOARCH), $$(go version)"; \
+	go list -f '{{.ImportPath}} {{join .Deps " "}}' $(LINUX_AMD64_PACKAGES) > /tmp/deps; \
+	grep -E 'go-gl|malgo' /tmp/deps | cut -d' ' -f1 | sed 's/^/skipped (needs cgo): /'; \
+	pkgs=$$(grep -vE 'go-gl|malgo' /tmp/deps | cut -d' ' -f1); \
+	go test -count=1 -timeout 40m $$pkgs
+
+.PHONY: test-linux-amd64
+test-linux-amd64: ## Run the packages that pin a hash on linux/amd64 in a container (needs Docker; slow when emulated)
+	docker run --rm --platform linux/amd64 -v "$(CURDIR):/src:ro" -v goje-linux-amd64-cache:/cache -w /src \
+		-e CGO_ENABLED=0 -e GOTOOLCHAIN=auto -e GOCACHE=/cache/build -e GOMODCACHE=/cache/mod -e GOFLAGS=-buildvcs=false -e LINUX_AMD64_SCRIPT \
+		golang:1.27 sh -c "$$LINUX_AMD64_SCRIPT"
+
 test-wasm: ## Run the simulation tests as WebAssembly under Node
 	$(WASM_TEST) $(WASM_PACKAGES)
 
@@ -116,7 +133,7 @@ smoke-desktop: ## Check all playground fixtures in native windows
 build-web: ## Build the playground Wasm and browser files
 	mkdir -p "$(WEB_DIR)"
 	GOOS=js GOARCH=wasm $(GO) build -o "$(WEB_DIR)/playground.wasm" ./cmd/playground
-	install -m 0644 web/playground/index.html "$$($(GO) env GOROOT)/lib/wasm/wasm_exec.js" "$(WEB_DIR)/"
+	install -m 0644 web/playground/index.html web/playground/system.html "$$($(GO) env GOROOT)/lib/wasm/wasm_exec.js" "$(WEB_DIR)/"
 
 serve-web: build-web ## Serve the playground on loopback (PORT=8080 by default)
 	$(NODE) scripts/playground-server.mjs "$(PORT)"
@@ -127,6 +144,24 @@ setup-web: ## Install pinned browser smoke dependencies and Chromium
 
 smoke-web: build-web ## Drive the Wasm playground in Chromium and check canvas pixels
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-web.mjs
+
+.PHONY: setup-browsers smoke-browsers
+setup-browsers: ## Install Firefox and WebKit into the Playwright cache, after make setup-web
+	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NPM) exec -- playwright install $(PLAYWRIGHT_INSTALL_FLAGS) firefox webkit
+
+# BROWSER selects the browser of smoke-web, smoke-input, smoke-hero, and smoke-pwa; a check that a browser cannot do is skipped with its name printed.
+smoke-browsers: build-web ## Run the web, input, Hero, and offline web app smokes in Firefox and WebKit (needs make setup-browsers)
+	@tmp=$$(mktemp -d "$(BUILD_DIR)/browsers.XXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
+		$(GO) build -o "$$tmp/goje" ./cmd/goje; \
+		$$tmp/goje build -o "$$tmp/app" -name hero -target web ./examples/hero; \
+		$$tmp/goje build -o "$$tmp/next" -name hero-next -target web ./examples/hero; \
+		for browser in firefox webkit; do \
+			export BROWSER=$$browser PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" GO="$(GO)" NODE="$(NODE)" PYTHON="$(PYTHON)"; \
+			$(NODE) scripts/smoke-web.mjs || exit 1; \
+			$(NODE) scripts/smoke-input.mjs || exit 1; \
+			$(NODE) scripts/smoke-pwa.mjs "$$tmp/app/web" "$$tmp/next/web" || exit 1; \
+			scripts/smoke-hero.sh || exit 1; \
+		done
 
 .PHONY: build-level-editor serve-level-editor smoke-level-editor smoke-level-roundtrip
 build-level-editor: ## Build the standalone browser Level Builder
@@ -386,6 +421,13 @@ smoke-beacon-audio: ## Verify Beacon PCM output on desktop and in Chromium
 .PHONY: smoke-input
 smoke-input: build-web ## Drive the input probe with touch and a fake gamepad in Chromium
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-input.mjs
+
+.PHONY: smoke-system run-syscheck
+smoke-system: build-web ## Drive the web system report page with a fake gamepad, touch, and keys (BROWSER selects the browser)
+	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-system.mjs
+
+run-syscheck: ## Write the desktop system report to goje-system-desktop.json (SECONDS=20)
+	$(GO) run ./cmd/syscheck -seconds "$(or $(SECONDS),20)"
 
 .PHONY: smoke-mixer
 smoke-mixer: ## Compare overlapping cues and looping music in the Go mixer and the Web Audio graph

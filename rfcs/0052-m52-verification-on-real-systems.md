@@ -1,6 +1,6 @@
 # RFC 0052: M52 — Verification on real systems
 
-**Status:** Proposed. The tools, the matrix, and the record format are in [the verification specification](../specs/verification-m52.md).
+**Status:** Implemented for the checks a program can do. The checks that need a person with a device are accepted, as listed in [Results](#results). The tools, the matrix, and the record format are in [the verification specification](../specs/verification-m52.md).
 
 ## Problem and goal
 
@@ -45,6 +45,29 @@ Some of these checks can be done by a program on the development machine: Firefo
 - **Runbook.** Every system in the matrix has a procedure with an expected result and a place for the report. The release gate is written. The runbook is read against the reports for completeness: each open registry item appears in a procedure.
 - **Registry.** G1 to G4 and U4 to U6 each have a state with its evidence or its reason. No item is closed by a check that did not exercise it.
 - The checks of M1 to M51 pass.
+
+## Results
+
+All runs were on one Apple M4 Pro MacBook with macOS 27.2.1, headless for the browsers, on 2026-12-04 and the days before.
+
+| System | What ran | Outcome |
+| --- | --- | --- |
+| Chromium 159, headless, software WebGL | `smoke-web`, `smoke-input`, `smoke-hero`, `smoke-pwa`, `smoke-system` | Pass. |
+| Firefox 159, headless, Apple GPU | The same five | Pass. `smoke-input` skips multi-touch and touch cancel, and `smoke-system` skips touch and clipboard, because Playwright injects raw touch only in Chromium. |
+| WebKit 27.2, headless, Apple GPU | The same five | Pass, with the same skips. This is the WebKit engine, not Safari. |
+| linux/amd64 in a container, emulated | `make test-linux-amd64`: `engine`, `examples`, `level`, and the collision, navigation, and dynamics benches | Pass. Hero's golden hash `0xebbf40ea4140148c` and every pinned hash are unchanged on amd64. |
+| macOS arm64, native | `go run ./cmd/syscheck -seconds 3` | A valid report: Apple M4 Pro OpenGL 4.1 Metal, one output device, tone played with no error, no joystick. |
+
+- **WebGL.** Every browser gives the playground a WebGL 2 context, and none falls back. The game's own context asks for no antialiasing, so it has 0 samples in all three. A context that asks for it has 4.
+- **U6.** Hero's title screen and one frame of play at 800 × 450 are pixel-identical in the three browsers, 0 of 360,000 pixels differ in each pair. The engine draws its own text, so the result is the same in all three. A non-integer scale, a device pixel ratio of 2, and other GPUs were not compared.
+- **Defects found and fixed.** The installed-app smoke opened a manifest URL that Firefox downloads, so it now opens an icon. The outpost touch tap in `smoke-web` used a tap that lifts within one tick, so the game never saw it in Firefox and WebKit. The outpost pad Start press was shorter than one tick and made the smoke flaky in a full run, so it is held until the pause menu changes.
+- **Registry.** G3 and U6 are partly closed. G1, G2, G4, U4, and U5 are accepted, each with the gate item that requires it, and G42 records the limits of these runs.
+
+## Not checked
+
+- Windows, Linux on hardware, Safari, Firefox on Windows or Linux, a touch device, an installed window, a real gamepad, and a second maintainer. The runbook is untested by anyone but its author.
+- `syscheck` on Windows and Linux, and with no display or audio device.
+- A headed browser. These runs were headless, and Chromium used software rendering.
 
 ## Risks and open questions
 

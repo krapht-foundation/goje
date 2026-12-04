@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build Hero with cmd/goje, play the desktop smoke build and the packaged web output,
 # and check that signed packaging twice gives identical, verifiable files.
-# Usage: scripts/smoke-hero.sh. HERO_DIR names another copy of the game inside this module, such as the
+# Usage: scripts/smoke-hero.sh. BROWSER=firefox or webkit drives the web smokes in that browser. HERO_DIR names another copy of the game inside this module, such as the
 # scratch copy of `make smoke-hero-clip-roundtrip`. Run `make setup-web` first, and wrap it in
 # `xvfb-run -a` on Linux. Hero imports packages inside this module, so unlike
 # scripts/smoke-goje-build.sh the build runs in place.

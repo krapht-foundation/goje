@@ -4,6 +4,8 @@
 
 Use this procedure to check a Beacon build on real machines and then, only if it passes, publish it on the staging channel. It covers native desktop builds for macOS, Linux, and Windows, and the web build. It does not cover native Android or iOS, code signing, or the production channel. See [RFC 0020](../rfcs/0020-m19-release-rehearsal.md) for the reasons.
 
+The [verification runbook](verification.md) has the procedures for the individual systems, browsers, and devices that the checks below use, and the release gate.
+
 The procedure has two stages. The first uses unsigned continuous-integration artifacts, which leave nothing permanent behind, to find problems cheaply. The second signs and publishes an immutable prerelease, and only then checks the update path and the first-run behavior a player sees. Stage a version only after the first stage passes, because a published tag and release can never be reused.
 
 You need:

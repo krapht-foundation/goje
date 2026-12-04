@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { chromium } from "playwright";
 import { PNG } from "pngjs";
 
+import { label, launch } from "./browser.mjs";
 import { serveAssets } from "./playground-server.mjs";
 
 const [directory, nextDirectory] = process.argv.slice(2);
@@ -44,7 +44,8 @@ assert.notEqual(next.title, title, "the next bundle cannot be told apart by its 
 let server = await serveAssets(0, directory, routes);
 const port = server.address().port;
 const origin = `http://127.0.0.1:${port}/`;
-const browser = await chromium.launch({ timeout: 15_000 });
+const browser = await launch();
+const passedBy = label(browser);
 try {
   const context = await browser.newContext({ viewport: { width: 800, height: 640 } });
   const page = await context.newPage();
@@ -53,7 +54,7 @@ try {
   page.on("pageerror", error => errors.push(error.message));
 
   // An older cache of this scope must go; another app's cache on the origin must stay.
-  await page.goto(`${origin}manifest.webmanifest`);
+  await page.goto(`${origin}icon-512.png`); // Any document of the origin opens its caches; Firefox downloads the manifest instead of showing it.
   await page.evaluate(async scope => {
     await caches.open(`goje ${scope} stale`);
     await caches.open("another app");
@@ -139,4 +140,4 @@ try {
 }
 console.log("Offline web app smoke passed: the service worker precached the bundle under its content hash, " +
   "removed the stale cache of its scope only, served the game with the server and network down, and held a " +
-  "controlled page on its version until every page closed before serving the next one");
+  "controlled page on its version until every page closed before serving the next one [" + passedBy + "]");

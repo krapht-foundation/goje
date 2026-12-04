@@ -3,9 +3,9 @@
 import assert from "node:assert/strict";
 import { promisify } from "node:util";
 
-import { chromium } from "playwright";
 import { PNG } from "pngjs";
 
+import { isChromium, label, launch, skip } from "./browser.mjs";
 import { servePlayground } from "./playground-server.mjs";
 
 // The page is 640 × 400 CSS pixels, so each logical pixel of the 320 × 200
@@ -66,9 +66,10 @@ function fakeGamepads() {
 
 const directory = process.argv[2];
 if (process.argv.length > 3) throw new Error("Usage: node scripts/smoke-input.mjs [WEB_DIR]");
+let passedBy = "";
 const server = await servePlayground(0, directory);
 try {
-  const browser = await chromium.launch({ timeout: 15_000 });
+  const browser = await launch();
   try {
     const context = await browser.newContext({ viewport: { width: 640, height: 400 }, hasTouch: true });
     await context.addInitScript(fakeGamepads);
@@ -86,47 +87,51 @@ try {
     await page.touchscreen.tap(40 * scale, 40 * scale);
     await frame(canvas, "the pointer after a tap", is => is(40, 40, white) && is(45, 40, white));
 
-    const cdp = await context.newCDPSession(page);
-    /**
-     * Send one CDP touch event. Start and move list every finger that is down;
-     * an end lists the fingers that lift, and an empty end or cancel lifts all.
-     * @param {string} type - touchStart, touchMove, touchEnd, or touchCancel.
-     * @param {[number, number, number][]} points - Logical x, y, and CDP ID of each finger.
-     */
-    const touch = (type, points) => cdp.send("Input.dispatchTouchEvent", {
-      type, touchPoints: points.map(([x, y, id]) => ({ x: x * scale, y: y * scale, id })),
-    });
+    if (isChromium(browser)) {
+      const cdp = await context.newCDPSession(page);
+      /**
+       * Send one CDP touch event. Start and move list every finger that is down;
+       * an end lists the fingers that lift, and an empty end or cancel lifts all.
+       * @param {string} type - touchStart, touchMove, touchEnd, or touchCancel.
+       * @param {[number, number, number][]} points - Logical x, y, and CDP ID of each finger.
+       */
+      const touch = (type, points) => cdp.send("Input.dispatchTouchEvent", {
+        type, touchPoints: points.map(([x, y, id]) => ({ x: x * scale, y: y * scale, id })),
+      });
 
-    // A drag moves the first touch and the pointer with it.
-    await touch("touchStart", [[60, 50, 0]]);
-    await touch("touchMove", [[80, 60, 0]]);
-    await frame(canvas, "the first finger dragging the pointer", is =>
-      is(80, 60, touchColors[0]) && is(85, 60, white) && is(65, 50, background));
+      // A drag moves the first touch and the pointer with it.
+      await touch("touchStart", [[60, 50, 0]]);
+      await touch("touchMove", [[80, 60, 0]]);
+      await frame(canvas, "the first finger dragging the pointer", is =>
+        is(80, 60, touchColors[0]) && is(85, 60, white) && is(65, 50, background));
 
-    // Five fingers are listed in landing order, and a sixth is ignored.
-    const fingers = [[80, 60, 0], [150, 60, 1], [200, 60, 2], [240, 60, 3], [280, 60, 4]];
-    for (let n = 2; n <= 5; n++) await touch("touchStart", fingers.slice(0, n));
-    await touch("touchStart", [...fingers, [300, 30, 5]]);
-    await frame(canvas, "five touch markers and no sixth", is =>
-      fingers.every(([x, y], i) => is(x, y, touchColors[i])) && is(300, 30, background));
+      // Five fingers are listed in landing order, and a sixth is ignored.
+      const fingers = [[80, 60, 0], [150, 60, 1], [200, 60, 2], [240, 60, 3], [280, 60, 4]];
+      for (let n = 2; n <= 5; n++) await touch("touchStart", fingers.slice(0, n));
+      await touch("touchStart", [...fingers, [300, 30, 5]]);
+      await frame(canvas, "five touch markers and no sixth", is =>
+        fingers.every(([x, y], i) => is(x, y, touchColors[i])) && is(300, 30, background));
 
-    // The first finger lifts: its release keeps the pointer, the rest move up
-    // in order, and they no longer drive the pointer.
-    await touch("touchEnd", [fingers[0]]);
-    await touch("touchMove", [[150, 90, 1], ...fingers.slice(2), [300, 30, 5]]);
-    await frame(canvas, "the remaining fingers after the first lifts", is =>
-      is(150, 90, touchColors[0]) && is(200, 60, touchColors[1]) && is(280, 60, touchColors[3]) &&
-      is(85, 60, white) && is(155, 90, background) && is(300, 30, background));
-    await touch("touchEnd", []);
-    await frame(canvas, "no touches after every finger lifts", is =>
-      is(150, 90, background) && is(200, 60, background) && is(85, 60, white));
+      // The first finger lifts: its release keeps the pointer, the rest move up
+      // in order, and they no longer drive the pointer.
+      await touch("touchEnd", [fingers[0]]);
+      await touch("touchMove", [[150, 90, 1], ...fingers.slice(2), [300, 30, 5]]);
+      await frame(canvas, "the remaining fingers after the first lifts", is =>
+        is(150, 90, touchColors[0]) && is(200, 60, touchColors[1]) && is(280, 60, touchColors[3]) &&
+        is(85, 60, white) && is(155, 90, background) && is(300, 30, background));
+      await touch("touchEnd", []);
+      await frame(canvas, "no touches after every finger lifts", is =>
+        is(150, 90, background) && is(200, 60, background) && is(85, 60, white));
 
-    // After all have lifted, the next finger drives the pointer again; a
-    // cancel removes it.
-    await touch("touchStart", [[100, 100, 7]]);
-    await frame(canvas, "a new first finger", is => is(100, 100, touchColors[0]) && is(105, 100, white));
-    await touch("touchCancel", []);
-    await frame(canvas, "no touch after a cancel", is => is(100, 100, white) && is(105, 100, white));
+      // After all have lifted, the next finger drives the pointer again; a
+      // cancel removes it.
+      await touch("touchStart", [[100, 100, 7]]);
+      await frame(canvas, "a new first finger", is => is(100, 100, touchColors[0]) && is(105, 100, white));
+      await touch("touchCancel", []);
+      await frame(canvas, "no touch after a cancel", is => is(100, 100, white) && is(105, 100, white));
+    } else {
+      skip(browser, "multi-touch and touch cancel", "Playwright injects raw touch points only through the Chromium DevTools protocol");
+    }
 
     // Gamepads: slot 0 holds up on the left stick with south and D-pad up,
     // slot 1 has no standard mapping, and slot 3 leans right.
@@ -145,10 +150,11 @@ try {
     await frame(canvas, "no pads after they disconnect", is => is(24, 132, background) && is(264, 132, background));
 
     assert.deepEqual(errors, []);
+    passedBy = label(browser);
   } finally {
     await browser.close();
   }
 } finally {
   await promisify(server.close.bind(server))();
 }
-console.log("Input smoke passed: touch, multi-touch, and gamepads reached the Go host.");
+console.log(`Input smoke passed: touch, multi-touch, and gamepads reached the Go host. [${passedBy}]`);
