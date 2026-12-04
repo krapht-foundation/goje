@@ -25,11 +25,12 @@ const minGo = "1.27.4"
 // gojeVersion returns the version a new game requires; a test replaces it.
 var gojeVersion = goje
 
-// scaffold is the starting game, written out as it is. The only file that is not copied
-// is main.go.txt, which fills in the game's name. It has a .txt suffix so the toolchain
-// does not compile it as part of this command.
+// scaffold is the starting game, written out as it is. A file with a .txt suffix is a text
+// template that fills in the game's name, and is written without the suffix: main.go.txt
+// keeps the toolchain from compiling it as part of this command, and .gitignore.txt keeps
+// git from reading it as this repository's own rules. The all: prefix embeds dot files.
 //
-//go:embed template
+//go:embed all:template
 var scaffold embed.FS
 
 // A module path is lowercase elements separated by slashes; the first has a dot or not.
@@ -144,11 +145,11 @@ func writeScaffold(name string, gomod []byte) (err error) {
 		if readErr != nil {
 			return fmt.Errorf("read the template's %s: %w", file, readErr)
 		}
-		if path.Base(file) == "main.go.txt" {
+		if strings.HasSuffix(file, ".txt") {
 			var out strings.Builder
-			parsed := template.Must(template.New("main").Parse(string(data)))
+			parsed := template.Must(template.New(path.Base(file)).Parse(string(data)))
 			if execErr := parsed.Execute(&out, struct{ Name string }{name}); execErr != nil {
-				return fmt.Errorf("fill in main.go: %w", execErr)
+				return fmt.Errorf("fill in %s: %w", strings.TrimSuffix(path.Base(file), ".txt"), execErr)
 			}
 			data, dest = []byte(out.String()), strings.TrimSuffix(dest, ".txt")
 		}

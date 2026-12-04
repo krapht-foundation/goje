@@ -1,0 +1,4 @@
+# What go build and goje build write.
+/dist/
+/{{.Name}}
+/{{.Name}}.exe

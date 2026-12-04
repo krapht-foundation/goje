@@ -20,7 +20,7 @@ To work on Goje itself, build the tool from a checkout and pass the checkout's p
 
 `goje new` refuses to write into a directory that already has anything in it, and it never overwrites a file. The name must use lowercase letters, digits, and hyphens. Use `-module example.org/studio/my-game` to choose the Go module path, which is `example.com/my-game` by default.
 
-The command writes `go.mod`, `main.go`, and an `assets` directory. `go mod tidy` records Goje's dependencies in `go.sum`, and it needs a network unless they are already in your module cache.
+The command writes `go.mod`, `main.go`, an `assets` directory, a `README.md` that lists the commands for running, testing, building, and packaging the game, and a `.gitignore` for `dist` and the game's binary. `go mod tidy` records Goje's dependencies in `go.sum`, and it needs a network unless they are already in your module cache.
 
 ## Read the code
 

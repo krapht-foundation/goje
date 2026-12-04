@@ -52,6 +52,22 @@ func TestNewWritesAGameThatNamesItself(t *testing.T) {
 			t.Error(err)
 		}
 	}
+	readme, err := os.ReadFile("my-game/README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(readme), "# my-game\n") ||
+		!strings.Contains(string(readme), "-name my-game") ||
+		strings.Contains(string(readme), "{{") {
+		t.Errorf("README.md did not take the game's name:\n%.300s", readme)
+	}
+	ignore, err := os.ReadFile("my-game/.gitignore")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(ignore) != "# What go build and goje build write.\n/dist/\n/my-game\n/my-game.exe\n" {
+		t.Errorf(".gitignore = %q", ignore)
+	}
 	if !strings.Contains(out.String(), "cd my-game") {
 		t.Errorf("next steps missing:\n%s", out.String())
 	}
