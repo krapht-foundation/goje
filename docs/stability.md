@@ -2,7 +2,7 @@
 
 This guide is for people who build a game on Goje. It says what a version number means, which packages you can rely on, and what a release note will tell you. The contract behind it is the [stability specification](../specs/stability-m55.md).
 
-Nothing is published yet. No tag exists, and no `v0.1.0` has been released. This guide describes the policy that applies once a release exists, and the first release planned is `v0.1.0`.
+The first release is `v0.1.0`, a preview, published as the tag `v0.1.0`. This guide describes the policy that applies to it and to every later release.
 
 ## Version numbers
 

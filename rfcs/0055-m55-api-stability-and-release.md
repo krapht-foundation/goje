@@ -1,6 +1,6 @@
 # RFC 0055: M55 — API stability and release
 
-**Status:** Implemented. Nothing is tagged or published: that is the maintainer's step, and the [results](#results) say what stands between the repository and `v0.1.0`. The policy, the package tiers, the checks, and the release steps are in [the stability and release specification](../specs/stability-m55.md).
+**Status:** Implemented and released as `v0.1.0`. The [results](#results) were written before the tag, and the [release record](#release) says what happened on it. The policy, the package tiers, the checks, and the release steps are in [the stability and release specification](../specs/stability-m55.md).
 
 ## Problem and goal
 
@@ -108,3 +108,9 @@ All of this ran on one macOS machine, on the commit that holds this change.
 - A `v1.0.0`, and splitting the module into several modules.
 - A changelog file. The release notes are the changelog.
 - Backports, long-term support branches, and a security advisory process beyond [`SECURITY.md`](../SECURITY.md).
+
+## Release
+
+`v0.1.0` is the annotated tag on commit `085e16d`, published as a prerelease with unsigned artifacts for the web, macOS on Apple silicon, Linux on x86-64, and Windows on x86-64. Before the tag, the Check workflow was green on that commit, `make test-linux-amd64` passed, and a dry run of the release workflow passed. Getting the commit green took six commits that fixed failures the hosted runners found for the first time: a Windows path in the install test, the external build of the playground, the crowd smoke's frame count, a stale status text in a browser smoke, and three timing assumptions in the relay's tests and counters.
+
+The release job failed on the tag push, because one `cp` refused the web archives that both runners ship. The tag was not moved. The draft was assembled from the run's artifacts with the job's own commands, the workflow was fixed on `main` in commit `0c67e29`, and that fix has not run on a tag. After publishing, `scripts/smoke-goje-new-release.sh v0.1.0` passed against the real module proxy, so [G13](../gaps.md) and [U9](../gaps.md) are Closed. [G44](../gaps.md) stays Open until a game outside the repository builds on the release.
