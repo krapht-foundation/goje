@@ -4,18 +4,19 @@
 
 ## Create and run it
 
-You need the Go version in Goje's `go.mod` or newer, which is Go 1.27 today. `goje new` writes that version into the new game's `go.mod`, and not the version of your toolchain; a release may raise it in a minor release and says so in its notes, as the [stability guide](stability.md#go-version) describes. No Goje release is published yet, so without one `goje new` needs `-replace`: the new module has to point at a Goje checkout, so build the tool from one and pass the checkout's path:
+You need Go 1.27.4 or newer, the version in Goje's `go.mod`. With the default `GOTOOLCHAIN` setting, an older Go downloads 1.27.4 by itself, and with `GOTOOLCHAIN=local` the build stops with `requires go >= 1.27.4`. `goje new` writes that version into the new game's `go.mod`, and not the version of your toolchain; a release may raise it in a minor release and says so in its notes, as the [stability guide](stability.md#go-version) describes.
+
+Install the tool from the release, which puts `goje` in `$(go env GOBIN)`, or in `$(go env GOPATH)/bin` when `GOBIN` is unset, so make sure that directory is on your `PATH`. Then create the game. A `goje` built from a release writes a `go.mod` that requires that release, with no `replace` line:
 
 ```sh
-git clone git@github.com:krapht-foundation/goje.git
-cd goje
-go build -o goje ./cmd/goje
-cd ..
-goje/goje new -replace goje my-game
+go install github.com/krapht-foundation/goje/cmd/goje@v0.1.0
+goje new my-game
 cd my-game
 go mod tidy
 go run .
 ```
+
+To work on Goje itself, build the tool from a checkout and pass the checkout's path, so that the new game builds against your changes: `go build -o goje ./cmd/goje` in the checkout, then `goje new -replace PATH_TO_CHECKOUT my-game` from the directory above it.
 
 `goje new` refuses to write into a directory that already has anything in it, and it never overwrites a file. The name must use lowercase letters, digits, and hyphens. Use `-module example.org/studio/my-game` to choose the Go module path, which is `example.com/my-game` by default.
 
@@ -37,10 +38,10 @@ Open `assets/arena.json` in the [Level Builder](levels.md). A `#` cell is a wall
 
 Draw a ground tile in the [Tile Maker](playground.md#draw-a-ground-tile-in-the-browser), a 32 by 16 pixel PNG, and save it as `assets/floor.png`. Make a sound in the [Sound Maker](playground.md#make-a-sound-effect-in-the-browser) and save it as `assets/pop.wav`. To change the tomato, draw a sheet in the [Pixel Art Maker](playground.md#draw-pixel-art-in-the-browser), describe its `idle` and `move` clips in the [Sprite Clip Editor](playground.md#author-sprite-clips-in-the-browser), and save both as `assets/tomato.png` and `assets/tomato.json`.
 
-Check the files before you run the game. From your Goje checkout:
+Check the files before you run the game. From your game's directory:
 
 ```sh
-go run ./cmd/projectcheck ../my-game/assets
+go run github.com/krapht-foundation/goje/cmd/projectcheck assets
 ```
 
 ## Build and package it
@@ -48,14 +49,18 @@ go run ./cmd/projectcheck ../my-game/assets
 From your game's directory, build for the web and for the system you are on:
 
 ```sh
-../goje/goje build -name my-game -version 0.1.0
+goje build -name my-game -version 0.1.0
 ```
 
-`dist/web` is a static site you can upload anywhere, and `dist/desktop` has the native application. See [Build and package a game](building.md) for installable web apps, release archives, and signed updates.
+The command writes `dist/web`, a static site you can upload anywhere, and `dist/desktop`, the native application. See [Build and package a game](building.md) for installable web apps, release archives, and signed updates.
 
 ## Check that it still works
 
-`make smoke-goje-new` in the Goje checkout does everything above in a scratch directory: it creates a game, builds it for the web, opens it in Chromium, and checks that the tomato is drawn, moves by key and by tap, and stops at a wall. A test in `cmd/goje` also builds a fresh game for the desktop and for WebAssembly, so the template cannot fall behind the packages it uses. The smoke does not play the desktop build or the sound.
+In a Goje checkout, `make smoke-goje-new` does everything above in a scratch directory: it creates a game, builds it for the web, opens it in Chromium, and checks that the tomato is drawn, moves by key and by tap, and stops at a wall. A test in `cmd/goje` also builds a fresh game for the desktop and for WebAssembly, so the template cannot fall behind the packages it uses. The smoke does not play the desktop build or the sound.
+
+## If your game has a title screen
+
+The scaffold's scene returns `engine.Restart()` and `engine.Replace`, which suit a game with one screen. A game with a title, a game, and a game-over screen is simpler on the [`engine/flow`](../engine/flow) package, whose screens have their own `Update` result type, so decide before you grow the scaffold. [Lesson 6](tutorial/06-ship.md) shows the title and the play screen.
 
 ## Next step
 

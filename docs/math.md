@@ -28,6 +28,8 @@ All of these are in `engine/fixed` and use only integer operations. Every result
 
 On top of them are the scalar operations that games need: `Sqrt`, `Clamp`, `Min`, `Max`, `Mod`, `Wrap`, `Lerp`, `InverseLerp`, `Remap`, and `MulRatio`. Vectors have `Dot`, `Cross`, `Length`, `Distance`, `Normalize`, `Rotate`, and `Lerp`. Angles have `Sin`, `Cos`, `Tan`, `Atan2`, and the `Vec2` of a given direction and length. The [RFC for the fixed-point operations](../rfcs/0025-m24-fixed-point-math.md) and the [RFC for angles](../rfcs/0026-m25-angles-and-trigonometry.md) give the exact rounding rules.
 
+A unit is whatever your game decides. The [collision guide](collision.md) measures in tiles, and the [tutorial](tutorial/README.md) measures positions in pixels, which both work because `Num` only counts 1/256 of the unit. `fixed.FromFloat` returns a value and a flag and cannot be used in a constant, so write a fraction as a ratio of `fixed.One`, as in `const gravity = fixed.One / 4` for a quarter of a unit. `fixed.FromInt` converts a whole number.
+
 ### Why two number types
 
 A `Num` has 1/256 of a unit of resolution. That suits a position, where a tile is 256 units. It is too coarse for a number that is multiplied every tick. A speed damped by 0.95 each tick stops shrinking once the product rounds back to the same `Num`, so the body never comes to rest. In a test with a speed of 24/256 tile per tick, a `Num` stalls at about 0.035 tile per tick, which is two tiles a second, while a `Fine` reaches zero. Use a `Fine` for the velocity and convert to a `Num` when the motion changes a position.

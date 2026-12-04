@@ -10,6 +10,7 @@ A replay stores input, not results, so playback reproduces a session only if the
 - Do not read a clock, such as `time.Now`, or measure frame time.
 - Do not use randomness, unless the generator's seed and state are part of the scene's own state, so that they are recorded in its history and snapshot.
 - Do not depend on map iteration order, goroutine scheduling, or anything the host reports outside `Input`.
+- Do not let a factory carry history. Playback and `Verify` run the factory again, and a restart does too, so a value that the factory closes over keeps whatever the previous pass left in it. Build a session's state inside the factory, or load it from a store, so that every pass starts the same way.
 
 Pointer coordinates are recorded exactly, so converting them to cells with floating-point arithmetic is fine.
 
@@ -25,6 +26,26 @@ func (s *Scene) Restore(data []byte) error { ... }
 ```
 
 A scene that implements `engine.Hasher` gets a checkpoint every 60 ticks and on the last tick, so playback detects where a session first went differently. A scene that implements `engine.Snapshotter` can be saved, and its replays can start from a loaded save. Without `StateHash`, a replay still plays, but nothing checks it.
+
+## Seed a run
+
+A game that wants a different layout on every run, such as the pipes of a flapping game, needs a seed that differs between runs and still replays. Goje has no launch seed, and a factory receives no input and no tick, so take the seed from what the player did. Count the ticks that the title or game-over screen waited, and pass the count to the factory of the next scene:
+
+```go
+func (t *title) Update(tick engine.Tick) (engine.Transition, error) {
+	t.waited++
+	if tick.Input.Pressed.Has(engine.KeySpace) {
+		return engine.Replace(newPlay(t.waited)), nil
+	}
+	return engine.Transition{}, nil
+}
+
+func newPlay(seed uint64) engine.SceneFactory {
+	return func() engine.Scene { return &play{rand: rng.New(seed)} }
+}
+```
+
+The number of ticks that a person waits differs from run to run, so the layout does. It is also recorded: the waiting ticks are input, so a recording of the whole game, title included, plays back with the same seed. Wrap the factory of the first screen with `replay.Record` and not the factory of the play screen, and keep the generator's state in the scene's `StateHash` and snapshot. `engine.Restart()` calls the same factory again and so gives the same layout. To get a new one, replace the scene with `newPlay` and a new count. Do not use the seed from `tick.Number`; the [rule above](#make-a-scene-replayable) explains why.
 
 ## Identify your content
 

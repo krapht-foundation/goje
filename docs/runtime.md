@@ -10,6 +10,17 @@ Return `engine.Restart()` from an update to reload the current encounter or `eng
 
 See the [lifecycle tests](../engine/runtime_test.go) for a runnable example of restart and replacement without clocks or graphics.
 
+## Test your scene
+
+Call a scene's `Update` directly to test one rule. A zero `engine.Tick` with an `Input` is enough, and its sound and image methods do nothing on it, so a scene that asks for a sound does not panic:
+
+```go
+s := &play{}
+_, err := s.Update(engine.Tick{Input: engine.Input{Pressed: engine.KeySpace}})
+```
+
+A test outside the `engine` package cannot set `Tick.Number` or read the sounds that a scene asked for, because those fields are not exported. To step a scene with real tick numbers, use `engine.Start` and `Runtime.Step`, and capture sounds with `Runtime.SetSoundOutput`. To check a whole session, record it with [`replay.Record`](replays.md#record-a-session), keep the recording as a fixture, and check it with [`replay.Verify`](replays.md#verify-a-recording-in-a-test) on every target. A scene that implements `StateHash` also lets a test compare two runs with the same input by hash.
+
 ## Launch a graphical scene
 
 Call `platform.Run(ctx, config, factory)` from `main`, importing `github.com/krapht-foundation/goje/platform`. Set `Config.Width` and `Config.Height` in logical pixels. The scene's `Draw(engine.Canvas)` callback records rectangles, line strokes, and regions of the optional `Config.Image`. Call `canvas.Image(source, x, y, width, height)` with a source rectangle in image-local pixels and a destination in logical pixels. The source origin is the upper-left texel and the maximum edges are exclusive. Empty or out-of-bounds source rectangles draw nothing. Goje samples with nearest-neighbor filtering, uploads the image before scene entry, and reuses it across restarts. Close the desktop window or cancel the context to exit the scene and release the host.

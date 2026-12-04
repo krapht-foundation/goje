@@ -4,7 +4,7 @@
 
 ## Build
 
-Run the command from your game's module, which requires Goje, so that the tool and the engine come from the same version. Until Goje has a published release, [create the game with `goje new -replace DIR`](first-game.md), which writes the local `replace` line. To get a `goje` executable once, run `go build -o goje github.com/krapht-foundation/goje/cmd/goje` from that module; every `go run github.com/krapht-foundation/goje/cmd/goje` command below can then be shortened to `goje`.
+Run the command from your game's module, which requires Goje, so that the tool and the engine come from the same version. [Create the game with `goje new`](first-game.md), which requires the release of the tool that you installed. To get a `goje` executable once, run `go install github.com/krapht-foundation/goje/cmd/goje@v0.1.0`, or `go build -o goje github.com/krapht-foundation/goje/cmd/goje` from that module; every `go run github.com/krapht-foundation/goje/cmd/goje` command below can then be shortened to `goje`.
 
 ```sh
 go run github.com/krapht-foundation/goje/cmd/goje build -name my-game -version 1.0.0
@@ -20,7 +20,7 @@ The package is the current directory unless you name another one, such as `./cmd
 - `-target web` or `-target desktop` builds only one of the two.
 - `-tags` passes Go build tags, for example to build a smoke-test variant.
 
-If the package directory has a `goje.json`, the command checks it as `projectcheck` does before it builds. If it has an `assets.json`, the command also runs `goje assets -check` on the directory and stops the build on an invalid asset or a lock that is missing or stale, as the [asset guide](assets.md#check-and-lock-the-assets) describes.
+A game does not need a `goje.json`: the command builds one without it. If the package directory has a `goje.json`, the command checks it as `projectcheck` does before it builds. If it has an `assets.json`, the command also runs `goje assets -check` on the directory and stops the build on an invalid asset or a lock that is missing or stale, as the [asset guide](assets.md#check-and-lock-the-assets) describes.
 
 ## Run while you develop
 

@@ -26,6 +26,17 @@ The [tutorial](tutorial/README.md) builds a small game in six lessons, from a wa
 
 The [online play guide](online.md) explains lockstep, match logs, and the relay. The [relay hosting guide](relay-hosting.md) is for a studio that runs its own relay: the container image, the service and proxy examples, the flags, the limits, and what to watch. The [rollback guide](rollback.md) explains how an action game can play on without waiting for the other players' inputs, by predicting them and replaying when a prediction is wrong. The [desync guide](desync.md) explains how to name your state, trace a run, and compare the reports of two players to find the tick and field on which they parted. The [playground guide](playground.md#play-the-outpost-online) shows how to host, join, or watch an outpost match.
 
+## Import paths
+
+The guides name packages by their last element. These are the full import paths of the ones a game most often uses, all under `github.com/krapht-foundation/goje`:
+
+| Name in the guides | Import path suffix |
+| --- | --- |
+| `engine`, `platform`, `project`, `level`, `font`, `ui`, `sprite`, `audio`, `tile`, `update` | The same name: `/engine`, `/platform`, and so on. |
+| `fixed`, `rng`, `collide`, `dynamics`, `steer`, `grid`, `vision`, `flow`, `replay`, `save` | `/engine/` followed by the name, for example `/engine/fixed` and `/engine/flow`. |
+
+`go doc` takes the same paths, for example `go doc github.com/krapht-foundation/goje/engine/collide`.
+
 ## What Goje aims to provide
 
 - A game framework and reusable tools for building a playground inside your own game. The first [playground prototype](playground.md#use-the-playground-in-your-game) supports replaying a configured encounter.

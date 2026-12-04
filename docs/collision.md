@@ -47,6 +47,17 @@ events = tracker.Update(events[:0], []collide.Shape{scout})
 - Build a new `World` and `Tracker` when a scene restarts or its walls change.
 - To save a game, store `tracker.AppendOverlaps(nil)` with the rest of its state. After loading, build the new tracker and call `Restore` with those pairs, so bodies that were already inside a trigger report no entry again.
 
+## A few moving boxes without a world
+
+A `World` is built from solids that stay where they are, so it does not suit boxes that move every tick, such as the pipes of a side-scroller. For a handful of them, test each pair directly. `fixed.Rect.Overlaps` says whether two rectangles share any point, and `collide.Separation(a, b)` takes two shapes and returns the unit normal and the depth to pull them apart, for a push-out. Both are pure functions that keep no state.
+
+```go
+if bird.Overlaps(pipe) {
+	return endRun()
+}
+normal, depth, ok := collide.Separation(birdShape, pipeShape)
+```
+
 ## Block other bodies
 
 A `World` never changes, so moving bodies live in a separate `collide.Bodies` set. Give each body a nonzero ID, `Set` it once, and move it with `World.MoveAmong`, which stops it flush against walls and against the other bodies. It does not store the result, so call `Set` with the moved body afterward.
