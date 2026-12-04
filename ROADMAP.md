@@ -167,7 +167,7 @@ Outcome: the checks that the pre-alpha deferred, and the work to hand the framew
 
 | Milestone | Adds | Evidence |
 | --- | --- | --- |
-| M52 Verification on real systems | The deferred checks of the registry: Windows and Linux on hardware with their first-run prompts, Safari and Firefox, a touch device, an installed web app window, a real gamepad, and a second maintainer following the release runbook. | Gaps G1 to G4 and uncertainties U4 to U6 are closed or accepted with reasons. |
+| M52 Verification on real systems ([RFC 0052](rfcs/0052-m52-verification-on-real-systems.md)) | The deferred checks of the registry: Windows and Linux on hardware with their first-run prompts, Safari and Firefox, a touch device, an installed web app window, a real gamepad, and a second maintainer following the release runbook. | Gaps G1 to G4 and uncertainties U4 to U6 are closed or accepted with reasons. |
 | M53 Native mobile | Android and iOS packages, if the project decides they are in scope. Today they are out of scope. | Decided by an RFC; the touch controls of Hero are the first test. |
 | M54 Signing and installers | Notarization on macOS, Authenticode on Windows, installers, and installation of a verified update. | A clean machine installs, updates, and removes a game with no warnings that the project cannot explain. |
 | M55 API stability and release | A stability policy for the public packages, a list of what is internal, a published release version, and a production update channel. `goje new` works without `-replace`. | Gaps G13 and uncertainties U8 and U9 are closed, and a release passes the go or no-go list. |
