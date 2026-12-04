@@ -15,9 +15,9 @@ import { serveFontEditor } from "./font-editor-server.mjs";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const go = process.env.GO ?? "go";
 
-// The built-in 'A' in its 6 × 8 cell, before and after the edits below.
-const builtinA = [".###..", "#...#.", "#...#.", "#####.", "#...#.", "#...#.", "#...#.", "......"];
-const editedA = ["..##.#", "#...##", "#...##", "######", "#...#.", "#...##", "#.#.#.", "......"];
+// The built-in 'A' in its 6 × 9 cell, before and after the edits below.
+const builtinA = [".###..", "#...#.", "#...#.", "#####.", "#...#.", "#...#.", "#...#.", "......", "......"];
+const editedA = ["..##.#", "#...##", "#...##", "######", "#...#.", "#...##", "#.#.#.", "......", "......"];
 
 // A scratch game draws text with the exported pair through font.Decode into a
 // software canvas and prints the alpha it covered, one row per line.
@@ -164,7 +164,7 @@ async function editBuiltin(page, unexpected) {
   assert.equal(await statusAfter(page, () => button("Built-in font").click()), "Opened the built-in font.");
   assert.equal(await dirty.textContent(), "Saved");
   const sheet = await canvasData(page, "#sheet");
-  assert.deepEqual([sheet.width, sheet.height], [96, 48]);
+  assert.deepEqual([sheet.width, sheet.height], [96, 54]);
 
   await page.getByLabel("Character").fill("A");
   assert.match(await page.locator("#glyph").textContent(), /U\+0041/);
@@ -186,7 +186,7 @@ async function editBuiltin(page, unexpected) {
   const box = await grid.boundingBox();
   assert.ok(box);
   const move = /** @param {number} x - Column. @param {number} y - Row. */ (x, y) =>
-    page.mouse.move(box.x + box.width * (x + 0.5) / 6, box.y + box.height * (y + 0.5) / 8);
+    page.mouse.move(box.x + box.width * (x + 0.5) / 6, box.y + box.height * (y + 0.5) / 9);
   await move(5, 0);
   await page.mouse.down();
   await move(5, 3);
@@ -194,9 +194,9 @@ async function editBuiltin(page, unexpected) {
   await move(5, 5);
   await page.mouse.up();
   // Escape cancels a stroke along the empty bottom row.
-  await move(0, 7);
+  await move(0, 8);
   await page.mouse.down();
-  await move(4, 7);
+  await move(4, 8);
   await page.keyboard.press("Escape");
   await page.mouse.up();
   // An erase stroke, undone, redone, and undone again.
@@ -214,14 +214,14 @@ async function editBuiltin(page, unexpected) {
 
   // The neighboring glyphs are untouched.
   const edited = await canvasData(page, "#sheet");
-  assert.deepEqual(rows(edited, 0, 16, 6, 8), rows(sheet, 0, 16, 6, 8), "'@' unchanged");
-  assert.deepEqual(rows(edited, 12, 16, 6, 8), rows(sheet, 12, 16, 6, 8), "'B' unchanged");
-  assert.deepEqual(rows(edited, 6, 16, 6, 8), editedA, "sheet preview shows the edit");
+  assert.deepEqual(rows(edited, 0, 18, 6, 9), rows(sheet, 0, 18, 6, 9), "'@' unchanged");
+  assert.deepEqual(rows(edited, 12, 18, 6, 9), rows(sheet, 12, 18, 6, 9), "'B' unchanged");
+  assert.deepEqual(rows(edited, 6, 18, 6, 9), editedA, "sheet preview shows the edit");
 
   const png = await download(page, "Download PNG");
   const json = await download(page, "Download JSON");
   assert.deepEqual([png.name, json.name], ["goje-font.png", "goje-font.json"]);
-  assert.equal(json.bytes.toString(), '{"version":1,"cellWidth":6,"cellHeight":8,"baseline":7,"first":32,"count":95}\n');
+  assert.equal(json.bytes.toString(), '{"version":1,"cellWidth":6,"cellHeight":9,"baseline":7,"first":32,"count":95}\n');
   const decoded = PNG.sync.read(png.bytes);
   assert.deepEqual(Array.from(decoded.data), edited.data, "the PNG holds exactly the sheet the editor shows");
   assert.equal(await dirty.textContent(), "Saved");
@@ -291,11 +291,11 @@ async function runtime(pair) {
     await writeFile(png, pair.png.bytes);
     await writeFile(json, pair.json.bytes);
     const check = execFileSync(go, ["run", "./cmd/fontcheck", png, json], { cwd: root, encoding: "utf8" });
-    assert.match(check, /valid font sheet \(96 × 48 pixels, line height 8\)/);
+    assert.match(check, /valid font sheet \(96 × 54 pixels, line height 9\)/);
     await writeFile(join(scratch, "main.go"), scratchGame);
     const drawn = execFileSync(go, ["run", join(scratch, "main.go"), png, json, "AB"], { cwd: root, encoding: "utf8" });
     const sheet = PNG.sync.read(pair.png.bytes);
-    const want = rows(sheet, 6, 16, 12, 8);
+    const want = rows(sheet, 6, 18, 12, 9);
     assert.deepEqual(drawn.trimEnd().split("\n"), want, "font.Decode draws the exported glyphs");
     assert.deepEqual(want.map(row => row.slice(0, 6)), editedA);
   } finally {

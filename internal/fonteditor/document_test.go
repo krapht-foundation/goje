@@ -47,8 +47,8 @@ func TestBuiltinExportsExactPixels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Dirty() || d.Cell() != image.Pt(6, 8) || d.Baseline() != 7 || d.First() != ' ' ||
-		d.Count() != 95 || d.Columns() != 16 || d.Size() != image.Pt(96, 48) {
+	if d.Dirty() || d.Cell() != image.Pt(6, 9) || d.Baseline() != 7 || d.First() != ' ' ||
+		d.Count() != 95 || d.Columns() != 16 || d.Size() != image.Pt(96, 54) {
 		t.Fatalf(
 			"built-in metrics: %v %d %d %d %d %v",
 			d.Cell(),
@@ -59,7 +59,7 @@ func TestBuiltinExportsExactPixels(t *testing.T) {
 			d.Size(),
 		)
 	}
-	const want = `{"version":1,"cellWidth":6,"cellHeight":8,"baseline":7,"first":32,"count":95}` + "\n"
+	const want = `{"version":1,"cellWidth":6,"cellHeight":9,"baseline":7,"first":32,"count":95}` + "\n"
 	if got := string(d.ExportJSON()); got != want {
 		t.Fatalf("JSON %q", got)
 	}
@@ -75,9 +75,9 @@ func TestEditUndoRedoStaysInGlyph(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	glyph := int('A' - ' ') // Cell (1, 2): sheet origin (6, 16).
+	glyph := int('A' - ' ') // Cell (1, 2): sheet origin (6, 18).
 	before := bytes.Clone(d.Pixels())
-	at := func(pix []byte, x, y int) [4]byte { return [4]byte(pix[((16+y)*96+6+x)*4:]) }
+	at := func(pix []byte, x, y int) [4]byte { return [4]byte(pix[((18+y)*96+6+x)*4:]) }
 	on, off := [4]byte{255, 255, 255, 255}, [4]byte{}
 	for _, bad := range []struct {
 		glyph int

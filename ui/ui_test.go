@@ -127,8 +127,8 @@ func TestButton(t *testing.T) {
 			t.Fatalf("hot %t, down %t: rects %v", state.hot, state.down, canvas.rects)
 		}
 	}
-	// "Go" is 12 × 8 at scale 1, centered in 40 × 20.
-	if canvas.glyphs[0] != (rect{14, 6, 6, 8, style.Text}) || len(canvas.glyphs) != 2 {
+	// "Go" is 12 × 9 at scale 1, centered in 40 × 20.
+	if canvas.glyphs[0] != (rect{14, 5, 6, 9, style.Text}) || len(canvas.glyphs) != 2 {
 		t.Fatalf("glyphs %v", canvas.glyphs)
 	}
 }
@@ -141,7 +141,7 @@ func TestLabelAndPanel(t *testing.T) {
 	label := ui.Label{Bounds: image.Rect(10, 20, 110, 40), Text: "Hi", Style: style}
 	label.Draw(&canvas, font.Builtin())
 	if len(canvas.rects) != 0 || len(canvas.glyphs) != 2 ||
-		canvas.glyphs[1] != (rect{10 + 4 + 12, 22, 12, 16, style.Text}) {
+		canvas.glyphs[1] != (rect{10 + 4 + 12, 21, 12, 18, style.Text}) {
 		t.Fatalf("label drew rects %v and glyphs %v", canvas.rects, canvas.glyphs)
 	}
 
@@ -240,8 +240,8 @@ func TestMenu(t *testing.T) {
 		len(canvas.rects) != 6 {
 		t.Fatalf("menu rects %v", canvas.rects)
 	}
-	// "Load" is 24 × 8, centered in the second row.
-	if canvas.glyphs[5] != (rect{13, 11, 6, 8, style.Text}) {
+	// "Load" is 24 × 9, centered in the second row.
+	if canvas.glyphs[5] != (rect{13, 10, 6, 9, style.Text}) {
 		t.Fatalf("first glyph of Load = %v", canvas.glyphs[5])
 	}
 }

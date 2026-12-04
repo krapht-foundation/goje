@@ -50,15 +50,17 @@ func TestBuiltinGlyphs(t *testing.T) {
 #...#...#...
 #...#.......
 #...#...#...
+............
 ............`,
 		"g0": `
 .......###..
-.####.#...#.
-#...#.#..##.
+......#...#.
+.####.#..##.
 #...#.#.#.#.
-.####.##..#.
-....#.#...#.
-.###...###..
+#...#.##..#.
+.####.#...#.
+....#..###..
+.###........
 ............`,
 		"Hi\nyo": `
 #...#...#...
@@ -70,14 +72,17 @@ func TestBuiltinGlyphs(t *testing.T) {
 #...#..###..
 ............
 ............
-#...#.......
+............
+............
 #...#..###..
 #...#.#...#.
+#...#.#...#.
 .####.#...#.
-....#.#...#.
-.###...###..
+....#..###..
+.###........
 ............`,
 		"pqy": `
+..................
 ..................
 ####...####.#...#.
 #...#.#...#.#...#.
@@ -97,7 +102,7 @@ func TestBuiltinSheet(t *testing.T) {
 	t.Parallel()
 	face := font.Builtin()
 	sheet := face.Image()
-	if sheet.Bounds() != image.Rect(0, 0, 96, 48) || face.LineHeight() != 8 || face.Baseline() != 7 {
+	if sheet.Bounds() != image.Rect(0, 0, 96, 54) || face.LineHeight() != 9 || face.Baseline() != 7 {
 		t.Fatalf(
 			"sheet %v, line height %d, baseline %d",
 			sheet.Bounds(),
@@ -108,8 +113,8 @@ func TestBuiltinSheet(t *testing.T) {
 	for code := ' '; code <= '~'; code++ {
 		var canvas recorder
 		face.Draw(&canvas, string(code), 0, 0, 1, red)
-		if len(canvas.calls) != 1 || canvas.calls[0].source.Size() != image.Pt(6, 8) {
-			t.Fatalf("%q draws %v, want one 6 × 8 cell", code, canvas.calls)
+		if len(canvas.calls) != 1 || canvas.calls[0].source.Size() != image.Pt(6, 9) {
+			t.Fatalf("%q draws %v, want one 6 × 9 cell", code, canvas.calls)
 		}
 		cell := canvas.calls[0].source
 		inked := 0
@@ -132,7 +137,7 @@ func TestBuiltinSheet(t *testing.T) {
 			t.Fatalf("%q has %d inked pixels", code, inked)
 		}
 	}
-	if w, h := face.Measure("Goje\nM14", 3); w != 4*6*3 || h != 2*8*3 {
+	if w, h := face.Measure("Goje\nM14", 3); w != 4*6*3 || h != 2*9*3 {
 		t.Fatalf("Measure = %d × %d", w, h)
 	}
 }

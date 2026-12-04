@@ -80,15 +80,15 @@ func TestMeasureScaledAgreesWithMeasure(t *testing.T) {
 			t.Errorf("%q: Measure %d×%d, MeasureScaled %v×%v", text, w, h, fw, fh)
 		}
 	}
-	if w, h := face.MeasureScaled("ab\nc", 1.5); w != 18 || h != 24 {
-		t.Errorf("1.5 scale measures %v×%v, want 18×24", w, h)
+	if w, h := face.MeasureScaled("ab\nc", 1.5); w != 18 || h != 27 {
+		t.Errorf("1.5 scale measures %v×%v, want 18×27", w, h)
 	}
 }
 
 func TestDrawScaledDrawsFractionalCells(t *testing.T) {
 	r := &recorder{}
 	font.Builtin().DrawScaled(r, "ab", 10, 20, 1.5, red)
-	if len(r.calls) != 2 || r.calls[0].w != 9 || r.calls[0].h != 12 || r.calls[1].x != 19 ||
+	if len(r.calls) != 2 || r.calls[0].w != 9 || r.calls[0].h != 13.5 || r.calls[1].x != 19 ||
 		r.calls[1].y != 20 {
 		t.Errorf("calls = %+v", r.calls)
 	}
@@ -114,27 +114,27 @@ func TestDrawBlockAlignsAndTruncates(t *testing.T) {
 			t.Errorf("align %d starts at %v, want %v", align, x[0], want)
 		}
 	}
-	for valign, want := range map[font.VAlign]float32{font.AlignTop: 0, font.AlignMiddle: 16, font.AlignBottom: 32} {
+	for valign, want := range map[font.VAlign]float32{font.AlignTop: 0, font.AlignMiddle: 15.5, font.AlignBottom: 31} {
 		b := block
 		b.VAlign = valign
 		if _, y, _, _ := xs(b, "ab"); y[0] != want {
 			t.Errorf("valign %d starts at %v, want %v", valign, y[0], want)
 		}
 	}
-	// Five lines of 8 pixels do not fit in 40 pixels with a sixth: the box holds five.
+	// Four lines of 9 pixels fit in 40 pixels and a fifth does not: the box holds four.
 	long := strings.Repeat("abcdefghij ", 6) // Wraps to one word per line at width 60.
-	if _, _, lines, cut := xs(block, long); lines != 5 || !cut {
-		t.Errorf("drew %d lines, cut %v; want 5 and true", lines, cut)
+	if _, _, lines, cut := xs(block, long); lines != 4 || !cut {
+		t.Errorf("drew %d lines, cut %v; want 4 and true", lines, cut)
 	}
 	b := block
 	b.MaxLines = 2
-	if _, ys, lines, cut := xs(b, long); lines != 2 || !cut || ys[len(ys)-1] != 8 {
+	if _, ys, lines, cut := xs(b, long); lines != 2 || !cut || ys[len(ys)-1] != 9 {
 		t.Errorf("MaxLines 2 drew %d lines, cut %v, last y %v", lines, cut, ys[len(ys)-1])
 	}
 	if _, _, lines, cut := xs(block, "short"); lines != 1 || cut {
 		t.Errorf("short text drew %d lines, cut %v", lines, cut)
 	}
-	b.Rect.Max.Y = 4 // Not even one line of 8 fits.
+	b.Rect.Max.Y = 4 // Not even one line of 9 fits.
 	if x, _, lines, cut := xs(b, "text"); len(x) != 0 || lines != 0 || !cut {
 		t.Errorf("a box too short for a line drew %d lines, cut %v", lines, cut)
 	}

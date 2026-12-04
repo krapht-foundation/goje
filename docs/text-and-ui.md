@@ -39,7 +39,7 @@ func (s *scene) Draw(canvas engine.Canvas) {
 ```
 
 - Each glyph is one `ImageTinted` call. The built-in font is white, so the color you pass is the color you see. Lower alpha makes text translucent.
-- The scale is a whole number, so pixels stay crisp. The built-in font is 6 × 8 logical pixels per character at scale 1 and 12 × 16 at scale 2.
+- The scale is a whole number, so pixels stay crisp. The built-in font is 6 × 9 logical pixels per character at scale 1 and 12 × 18 at scale 2. Its glyphs are five pixels wide and, with the descenders of `g`, `j`, `p`, `q`, and `y`, eight tall.
 - `\n` starts a new line. `Draw` does not wrap; [wrap and align](#wrap-and-align-text) text with `DrawBlock`.
 - Text is UTF-8, one glyph per rune. Characters the font lacks, and invalid bytes, draw `?`.
 - `Draw` and `Measure` allocate nothing, so calling them every frame is free of garbage. Formatting numbers with `fmt` does allocate; keep your strings and rebuild them only when the value changes, or use `strconv.AppendInt` into a reused buffer.

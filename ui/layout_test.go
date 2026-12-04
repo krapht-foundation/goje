@@ -99,8 +99,8 @@ func TestTextSizeScalesGlyphsFreely(t *testing.T) {
 	l := ui.Label{Bounds: image.Rect(0, 0, 100, 40), Text: "ab", Style: style}
 	r := &recorder{}
 	l.Draw(r, font.Builtin())
-	if len(r.glyphs) != 2 || r.glyphs[0].w != 9 || r.glyphs[0].h != 12 {
-		t.Errorf("glyphs = %+v, want 9 × 12 cells", r.glyphs)
+	if len(r.glyphs) != 2 || r.glyphs[0].w != 9 || r.glyphs[0].h != 13.5 {
+		t.Errorf("glyphs = %+v, want 9 × 13.5 cells", r.glyphs)
 	}
 }
 
@@ -116,9 +116,9 @@ func TestMenuFitGrowsRowsToHoldWrappedItems(t *testing.T) {
 		Style:  style,
 	}
 	m.Fit(face)
-	// 72 pixels hold 12 glyphs, so the long item wraps to 4 lines of 8 pixels, plus 4 above and
+	// 72 pixels hold 12 glyphs, so the long item wraps to 4 lines of 9 pixels, plus 4 above and
 	// below.
-	if got, want := m.Bounds.Dy(), 3*(4*8+8); got != want || m.Bounds.Min.Y != 10 {
+	if got, want := m.Bounds.Dy(), 3*(4*9+8); got != want || m.Bounds.Min.Y != 10 {
 		t.Errorf("fitted to height %d from %d, want %d", got, m.Bounds.Min.Y, want)
 	}
 	r := &recorder{}
@@ -131,7 +131,7 @@ func TestMenuFitGrowsRowsToHoldWrappedItems(t *testing.T) {
 	style.Wrap = false
 	m.Style = style
 	m.Fit(face)
-	if got := m.Bounds.Dy(); got != 3*(8+8) {
+	if got := m.Bounds.Dy(); got != 3*(9+8) {
 		t.Errorf("without wrapping each row is one line: height %d", got)
 	}
 }

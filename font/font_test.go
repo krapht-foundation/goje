@@ -105,12 +105,12 @@ func TestMissingGlyph(t *testing.T) {
 	var canvas recorder
 	// An invalid byte, a rune outside the font, and an encoded U+FFFD all draw '?'.
 	font.Builtin().Draw(&canvas, "\xffé\uFFFD!", 0, 0, 0, red)
-	question := image.Rect(15*6, 8, 16*6, 16)
+	question := image.Rect(15*6, 9, 16*6, 18)
 	want := []call{
-		{question, 0, 0, 6, 8, red},
-		{question, 6, 0, 6, 8, red},
-		{question, 12, 0, 6, 8, red},
-		{image.Rect(6, 0, 12, 8), 18, 0, 6, 8, red},
+		{question, 0, 0, 6, 9, red},
+		{question, 6, 0, 6, 9, red},
+		{question, 12, 0, 6, 9, red},
+		{image.Rect(6, 0, 12, 9), 18, 0, 6, 9, red},
 	}
 	if fmt.Sprint(canvas.calls) != fmt.Sprint(want) {
 		t.Fatalf("calls = %v, want %v", canvas.calls, want)
