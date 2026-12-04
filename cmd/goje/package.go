@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"compress/flate"
 	"compress/gzip"
+	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
@@ -75,30 +76,33 @@ type entry struct {
 // entries lists dir in lexical order. Only directories and regular files may appear.
 func entries(dir string) ([]entry, error) {
 	var list []entry
-	err := filepath.WalkDir(dir, func(file string, d fs.DirEntry, err error) error {
-		if err != nil || file == dir {
-			return err
-		}
-		info, err := d.Info()
-		if err != nil {
-			return fmt.Errorf("stat %s: %w", file, err)
-		}
-		name, err := filepath.Rel(dir, file)
-		if err != nil {
-			return fmt.Errorf("relate %s to %s: %w", file, dir, err)
-		}
-		e := entry{path: file, name: filepath.ToSlash(name), mode: 0o644, size: info.Size()}
-		switch {
-		case info.IsDir():
-			e.mode, e.size = fs.ModeDir|0o755, 0
-		case !info.Mode().IsRegular():
-			return fmt.Errorf("%s is not a regular file or directory", file)
-		case info.Mode()&0o111 != 0:
-			e.mode = 0o755
-		}
-		list = append(list, e)
-		return nil
-	})
+	err := filepath.WalkDir( // #nosec G703 -- The build output.
+		dir,
+		func(file string, d fs.DirEntry, err error) error {
+			if err != nil || file == dir {
+				return err
+			}
+			info, err := d.Info()
+			if err != nil {
+				return fmt.Errorf("stat %s: %w", file, err)
+			}
+			name, err := filepath.Rel(dir, file)
+			if err != nil {
+				return fmt.Errorf("relate %s to %s: %w", file, dir, err)
+			}
+			e := entry{path: file, name: filepath.ToSlash(name), mode: 0o644, size: info.Size()}
+			switch {
+			case info.IsDir():
+				e.mode, e.size = fs.ModeDir|0o755, 0
+			case !info.Mode().IsRegular():
+				return fmt.Errorf("%s is not a regular file or directory", file)
+			case info.Mode()&0o111 != 0:
+				e.mode = 0o755
+			}
+			list = append(list, e)
+			return nil
+		},
+	)
 	if err != nil {
 		return nil, fmt.Errorf("list %s: %w", dir, err)
 	}
@@ -239,4 +243,18 @@ func describe(archive string) (update.File, error) {
 	return update.File{
 		Name: filepath.Base(archive), Size: info.Size(), SHA256: hex.EncodeToString(hash.Sum(nil)),
 	}, nil
+}
+
+// writeInstaller writes the installer of the host system next to the archives in out/release.
+func (g *game) writeInstaller(ctx context.Context, modTime time.Time) error {
+	dir := filepath.Join(g.out, "desktop", g.platform)
+	prefix := filepath.Join(g.out, "release", g.name+"-"+g.version+"-"+g.platform)
+	switch goos, _, _ := strings.Cut(g.platform, "-"); goos {
+	case "linux":
+		return writeDeb(prefix+".deb", dir, g.platform, g.name, g.version, g.maintainer, modTime)
+	case "darwin":
+		return writeDMG(ctx, prefix+".dmg", dir, g.name)
+	default:
+		return writeSetup(ctx, prefix+"-setup.exe", dir, g.name, g.version, g.id)
+	}
 }

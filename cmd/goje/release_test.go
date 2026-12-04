@@ -1,7 +1,10 @@
 package main
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -165,5 +168,76 @@ func TestCheckUpdate(t *testing.T) {
 	}
 	if names, err := os.ReadDir(empty); err != nil || len(names) != 0 {
 		t.Errorf("a failed download left %v, %v", names, err)
+	}
+}
+
+// TestCheckUpdateInstall is not parallel because it sets updateClient.
+func TestCheckUpdateInstall(t *testing.T) {
+	dir, key, pub, _, archives := releaseFixture(t)
+	var tarball bytes.Buffer
+	gz := gzip.NewWriter(&tarball)
+	tw := tar.NewWriter(gz)
+	body := "beacon 1.2.0"
+	if err := tw.WriteHeader(
+		&tar.Header{Name: "beacon", Mode: 0o755, Size: int64(len(body))},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write([]byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(tw.Close(), gz.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(archives[1], tarball.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manifestFile := filepath.Join(dir, "update.json")
+	if err := manifest(append([]string{
+		"-name", "beacon", "-version", "1.2.0", "-sign", key,
+		"-pub", pub, "-platforms", "linux-amd64,windows-amd64", "-o", manifestFile,
+	}, archives...)); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(http.FileServer(http.Dir(dir)))
+	defer server.Close()
+	updateClient = server.Client()
+	defer func() { updateClient = nil }()
+	run := func(game, file string, extra ...string) (string, error) {
+		var log strings.Builder
+		err := checkUpdate(t.Context(), append([]string{
+			"-manifest", server.URL + "/update.json", "-artifacts", server.URL + "/{file}?v={version}",
+			"-name", "beacon", "-key", pub, "-current", "1.1.0", "-file", file, "-o", t.TempDir(),
+			"-install", game,
+		}, extra...), &log)
+		return log.String(), err
+	}
+	game := t.TempDir()
+	if err := os.WriteFile(filepath.Join(game, "beacon"), []byte("beacon 1.1.0"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	log, err := run(game, "beacon-1.2.0-linux-amd64.tar.gz")
+	if err != nil || !strings.Contains(log, "installed beacon 1.2.0") {
+		t.Fatalf("install = %q, %v", log, err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(game, "beacon")); string(got) != body {
+		t.Errorf("beacon = %q, want %q", got, body)
+	}
+	// A verified file that is not a valid archive leaves the directory as it was.
+	if _, err := run(game, "beacon-1.2.0-web.zip"); err == nil {
+		t.Error("installed a verified file that is not a zip")
+	}
+	if got, _ := os.ReadFile(filepath.Join(game, "beacon")); string(got) != body {
+		t.Errorf("a failed install changed beacon to %q", got)
+	}
+	if names, _ := os.ReadDir(game); len(names) != 1 {
+		t.Errorf("a failed install left %v", names)
+	}
+	var plain strings.Builder
+	if err := checkUpdate(t.Context(), []string{
+		"-manifest", server.URL + "/update.json", "-name", "beacon", "-key", pub, "-current", "1.1.0",
+		"-install", game,
+	}, &plain); err == nil || !strings.Contains(err.Error(), "invalid arguments") {
+		t.Errorf("-install without a download: %v", err)
 	}
 }

@@ -124,8 +124,9 @@ func createFile(name string, data []byte) error {
 
 // checkUpdate verifies the manifest at a fixed HTTPS channel URL and, with -o,
 // downloads one archive from its versioned URL into DIR. It fails unless the
-// manifest is signed by -key, names -name, and is newer than -current. It never
-// installs or runs anything and never replaces a file.
+// manifest is signed by -key, names -name, and is newer than -current. Only
+// with -install does it change anything but DIR: it then installs the verified
+// archive into the given game directory with update.Install.
 func checkUpdate(ctx context.Context, args []string, log io.Writer) error {
 	set := flag.NewFlagSet("goje update", flag.ContinueOnError)
 	set.SetOutput(io.Discard)
@@ -136,6 +137,7 @@ func checkUpdate(ctx context.Context, args []string, log io.Writer) error {
 	current := set.String("current", "", "installed version")
 	file := set.String("file", "", "archive to download")
 	out := set.String("o", "", "existing directory for the verified archive")
+	install := set.String("install", "", "game directory to install the verified archive into")
 	if err := set.Parse(args); err != nil {
 		return fmt.Errorf("%w: %w", errUsage, err)
 	}
@@ -146,6 +148,8 @@ func checkUpdate(ctx context.Context, args []string, log io.Writer) error {
 		return fmt.Errorf("%w: update needs -manifest, -key, -name, and -current", errUsage)
 	case (*file == "") != (*out == "") || (*out != "" && *artifacts == ""):
 		return fmt.Errorf("%w: a download needs -file, -o, and -artifacts together", errUsage)
+	case *install != "" && *file == "":
+		return fmt.Errorf("%w: -install needs a download with -file, -o, and -artifacts", errUsage)
 	}
 	keyData, err := os.ReadFile(*keyFile) // #nosec G304 -- The player chose the key file.
 	if err != nil {
@@ -181,8 +185,29 @@ func checkUpdate(ctx context.Context, args []string, log io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(log, "saved %s\n", path); err != nil {
+	if _, err = fmt.Fprintf(log, "saved %s\n", path); err != nil {
 		return fmt.Errorf("write report: %w", err)
+	}
+	if *install == "" {
+		return nil
+	}
+	res, err := update.Install(path, filepath.Clean(*install), update.InstallOptions{})
+	if err != nil {
+		return err
+	}
+	if _, err = fmt.Fprintf(
+		log,
+		"installed %s %s into %s\n",
+		m.Name,
+		m.Version,
+		*install,
+	); err != nil {
+		return fmt.Errorf("write report: %w", err)
+	}
+	for _, left := range res.Leftover {
+		if _, err = fmt.Fprintf(log, "left %s; remove it at the next start\n", left); err != nil {
+			return fmt.Errorf("write report: %w", err)
+		}
 	}
 	return nil
 }

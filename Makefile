@@ -460,6 +460,13 @@ smoke-hero-clip-roundtrip: build-sprite-editor ## Re-author Hero's swing hitbox 
 smoke-goje-new: ## Create a game with goje new, build it for the web, and play it in Chromium
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" GO="$(GO)" NODE="$(NODE)" scripts/smoke-goje-new.sh
 
+.PHONY: test-installers-deb test-installers-macos
+test-installers-deb: ## Build beacon's .deb on linux/amd64 and install, remove, and purge it in Debian (needs Docker; slow when emulated)
+	scripts/test-installers.sh deb
+
+test-installers-macos: ## Build beacon's disk image, mount it, and run scripts/sign/macos.sh (macOS only)
+	scripts/test-installers.sh macos
+
 .PHONY: smoke-ws smoke-online benchmark-lockstep
 smoke-ws: ## Check the relay and the WebSocket subset against Chromium's own WebSocket
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" GO="$(GO)" $(NODE) scripts/smoke-ws.mjs

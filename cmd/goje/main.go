@@ -19,7 +19,8 @@ import (
 
 const usageText = `usage: goje new [-module PATH] [-replace DIR] NAME
        goje build|package [-o DIR] [-name NAME] [-version V] [-id BUNDLE_ID]
-	[-tags TAGS] [-icon PNG] [-target web|desktop|all] [-sign KEYFILE] [PACKAGE]
+	[-tags TAGS] [-icon PNG] [-target web|desktop|all] [-sign KEYFILE]
+	[-after-build PROGRAM] [-installer] [-maintainer TEXT] [PACKAGE]
        goje assets [-check] [DIR]
        goje dev [-target web|desktop] [-assets DIR] [-addr ADDRESS] [PACKAGE]
        goje keygen [-o PREFIX]
@@ -42,7 +43,8 @@ var (
 // options holds the parsed command line. An empty name or bundle ID is derived later.
 type options struct {
 	command, out, name, version, id, tags, icon, sign, pkg string
-	web, desktop                                           bool
+	afterBuild, maintainer                                 string
+	web, desktop, installer                                bool
 }
 
 func main() {
@@ -105,7 +107,14 @@ func run(ctx context.Context, args []string, log io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return pack(opts.out, game.name, opts.version, game.platform, modTime, key)
+	err = pack(opts.out, game.name, opts.version, game.platform, modTime, key)
+	if err != nil {
+		return err
+	}
+	if !opts.installer {
+		return nil
+	}
+	return game.writeInstaller(ctx, modTime)
 }
 
 // parse reads and validates the command line. goos is the host system, which
@@ -128,6 +137,14 @@ func parse(args []string, goos string, log io.Writer) (options, error) {
 	set.StringVar(&opts.icon, "icon", "", "square 512 × 512 PNG icon")
 	target := set.String("target", "all", "web, desktop, or all")
 	set.StringVar(&opts.sign, "sign", "", "PEM Ed25519 private key that signs the release")
+	set.StringVar(
+		&opts.afterBuild,
+		"after-build",
+		"",
+		"program run as PROGRAM DIR PLATFORM NAME after the desktop build",
+	)
+	set.BoolVar(&opts.installer, "installer", false, "also write the host system's installer")
+	set.StringVar(&opts.maintainer, "maintainer", "", "Maintainer field of the Debian package")
 	if err := set.Parse(args[1:]); err != nil {
 		return options{}, fmt.Errorf("%w: %w", errUsage, err)
 	}
@@ -160,6 +177,12 @@ func parse(args []string, goos string, log io.Writer) (options, error) {
 			errUsage, opts.tags)
 	case opts.sign != "" && opts.command != "package":
 		return options{}, fmt.Errorf("%w: -sign applies only to package", errUsage)
+	case opts.installer && opts.command != "package":
+		return options{}, fmt.Errorf("%w: -installer applies only to package", errUsage)
+	case opts.maintainer != "" && !opts.installer:
+		return options{}, fmt.Errorf("%w: -maintainer needs -installer", errUsage)
+	case strings.ContainsAny(opts.maintainer, "\r\n"):
+		return options{}, fmt.Errorf("%w: -maintainer must be one line", errUsage)
 	}
 	desktopErr := desktopSupported(goos)
 	switch *target {
@@ -180,6 +203,11 @@ func parse(args []string, goos string, log io.Writer) (options, error) {
 		}
 	default:
 		return options{}, fmt.Errorf("%w: -target %q must be web, desktop, or all", errUsage, *target)
+	}
+	if !opts.desktop && (opts.afterBuild != "" || opts.installer) {
+		return options{}, fmt.Errorf(
+			"%w: -after-build and -installer need a desktop build, but -target %s builds none on %s",
+			errUsage, *target, goos)
 	}
 	return opts, nil
 }

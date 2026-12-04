@@ -1,6 +1,6 @@
 # RFC 0054: M54 — Signing and installers
 
-**Status:** Proposed. The artifacts, flags, workflow, and update rules are in [the signing and installers specification](../specs/installers-m54.md).
+**Status:** Implemented for everything that runs without an identity. Signing, notarization, and the clean-machine gate are not run; see [Results](#results). The artifacts, flags, workflow, and update rules are in [the signing and installers specification](../specs/installers-m54.md).
 
 ## Problem and goal
 
@@ -60,6 +60,21 @@ The goal is the machinery that a maintainer with signing identities can switch o
 - **Without secrets.** The workflow's output for a tag is the same unsigned archives and checksums as before this milestone, and the new jobs skip with a message that says which secret is missing.
 - **Gate.** The runbook has a step for each signed artifact on a clean machine of its system, with the warning it must not show and the explanation for a warning that remains.
 - The checks of M1 to M53 pass, and the pinned hashes are unchanged.
+
+## Results
+
+- **Update.** `update.Install` and `update.Cleanup` pass table-driven tests in both archive formats under `-race`, including a failure at each of the five renames with a byte-identical directory afterward, every rejection of the specification, a restore after a simulated crash between two renames, and the replacement of a running executable on macOS. A 15-second fuzz run of the archive reader found nothing. `goje update -install` installs through a local HTTPS server and leaves the directory unchanged when it fails.
+- **Debian package.** Two builds give equal bytes. A `golang:1.27` linux/amd64 container built Beacon's `.deb`, and a clean `debian:stable-slim` installed it: `dpkg -i` first failed on the missing `libgl1` and `libx11-6`, `ldd` listed only `libm`, `libGL`, `libX11`, and `libc`, and after `apt-get install` the file list was exactly the four files of the specification. `dpkg -r` left nothing.
+- **macOS.** On this Mac the disk image verified, mounted, and held the app and the link to Applications. The app signed with the ad hoc identity passed `codesign --verify --deep --strict` and shows the `runtime` flag. The script exits 1 naming the missing variable for each half-configured case, and exits 0 with a message when nothing is set.
+- **Workflow.** `actionlint` finds nothing in the changed workflow. The unsigned path prints `signing is off: GOJE_SIGNING is not true` and builds as before.
+- **Not run.** Developer ID signing, notarization, stapling, Authenticode, SmartScreen, Gatekeeper, the Inno Setup compile and install, the `installers-smoke` job, the conditional `environment` of the workflow, and every row of the gate. [G43](../gaps.md) records them.
+
+## Deviations from the specification
+
+- `Install` returns a result that lists leftovers, and `Cleanup` restores an entry whose original is missing, because deleting it after a crash between two renames would remove the game.
+- `-install` needs `-file`, `-o`, and `-artifacts`. `-maintainer` is a flag of `-installer`.
+- The Debian symlink is relative, and the package has no `Installed-Size` or `md5sums`.
+- The workflow imports the certificate with two more secrets, makes the sign command a secret, and starts the Windows script through a `.cmd` file. The specification now says so.
 
 ## Risks and open questions
 

@@ -48,6 +48,14 @@ func TestParse(t *testing.T) {
 		!strings.Contains(log.String(), "only for the web") {
 		t.Fatalf("all on freebsd = %+v, %v, log %q; want web only with a note", opts, err, log.String())
 	}
+	opts, err = parse(
+		[]string{"package", "-after-build", "p.sh", "-installer", "-maintainer", "a <a@b.c>"},
+		"linux",
+		&log,
+	)
+	if err != nil || opts.afterBuild != "p.sh" || !opts.installer || opts.maintainer != "a <a@b.c>" {
+		t.Fatalf("installer flags = %+v, %v", opts, err)
+	}
 	opts, err = parse([]string{"package", "-target", "desktop", "-sign", "k.key"}, "windows", &log)
 	if err != nil || opts.web || !opts.desktop || opts.sign != "k.key" {
 		t.Fatalf("signed desktop package on windows = %+v, %v", opts, err)
@@ -78,6 +86,12 @@ func TestParseRejects(t *testing.T) {
 		{[]string{"build", "-tags", "a b"}, "linux", "-tags"},
 		{[]string{"build", "-target", "android"}, "linux", "-target"},
 		{[]string{"build", "-sign", "k.key"}, "linux", "-sign applies only to package"},
+		{[]string{"build", "-installer"}, "linux", "-installer applies only to package"},
+		{[]string{"package", "-maintainer", "a <a@b.c>"}, "linux", "-maintainer needs -installer"},
+		{[]string{"package", "-installer", "-maintainer", "a\nb"}, "linux", "one line"},
+		{[]string{"package", "-installer", "-target", "web"}, "linux", "need a desktop build"},
+		{[]string{"build", "-after-build", "p", "-target", "web"}, "linux", "need a desktop build"},
+		{[]string{"package", "-installer"}, "freebsd", "need a desktop build"},
 	} {
 		_, err := parse(test.args, test.goos, &bytes.Buffer{})
 		if !errors.Is(err, errUsage) || !strings.Contains(err.Error(), test.want) {

@@ -31,6 +31,9 @@ jobs:
         os: [ubuntu-24.04, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    # The reviewers of release-signing approve a signing run. Ubuntu needs no secret, and
+    # with GOJE_SIGNING unset no job waits for approval or can read the environment's secrets.
+    environment: ${{ matrix.os != 'ubuntu-24.04' && vars.GOJE_SIGNING == 'true' && 'release-signing' || null }}
     defaults:
       run:
         shell: bash
@@ -59,7 +62,40 @@ jobs:
               sudo apt-get install -y --no-install-recommends "${missing[@]}"
             fi
           fi
+      - name: Ensure Inno Setup
+        if: runner.os == 'Windows'
+        run: |
+          # The Windows installer needs ISCC. Install it only if the runner image lacks it.
+          if ! command -v ISCC >/dev/null && [[ ! -x "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]]; then
+            choco install innosetup -y --no-progress
+          fi
+      - name: Import the Developer ID certificate
+        if: runner.os == 'macOS' && vars.GOJE_SIGNING == 'true'
+        env:
+          CERTIFICATE_P12: ${{ secrets.GOJE_CODESIGN_CERTIFICATE_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.GOJE_CODESIGN_CERTIFICATE_PASSWORD }}
+        run: |
+          # A temporary keychain on the ephemeral runner holds the certificate for codesign.
+          keychain=$RUNNER_TEMP/goje-signing.keychain-db
+          p12=$RUNNER_TEMP/goje-signing.p12
+          trap 'rm -f "$p12"' EXIT
+          password=$(uuidgen)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          (umask 077 && printf '%s' "$CERTIFICATE_P12" | base64 --decode > "$p12")
+          security import "$p12" -P "$CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
       - name: Build and package the playground and Beacon
+        env:
+          GOJE_SIGNING: ${{ vars.GOJE_SIGNING }}
+          GOJE_CODESIGN_IDENTITY: ${{ secrets.GOJE_CODESIGN_IDENTITY }}
+          GOJE_NOTARY_APPLE_ID: ${{ secrets.GOJE_NOTARY_APPLE_ID }}
+          GOJE_NOTARY_TEAM_ID: ${{ secrets.GOJE_NOTARY_TEAM_ID }}
+          GOJE_NOTARY_PASSWORD: ${{ secrets.GOJE_NOTARY_PASSWORD }}
+          GOJE_NOTARY_KEYCHAIN_PROFILE: ${{ secrets.GOJE_NOTARY_KEYCHAIN_PROFILE }}
+          GOJE_SIGN_COMMAND: ${{ secrets.GOJE_SIGN_COMMAND }}
         run: |
           # Branches build development packages. Release and staging tags supply their own version.
           version=0.0.0-dev
@@ -72,12 +108,76 @@ jobs:
           mkdir -p .build
           goje=.build/goje$(go env GOEXE)
           go build -o "$goje" ./cmd/goje
+          # A .deb needs no secret. macOS and Windows installers and signing need GOJE_SIGNING.
+          flags=()
+          if [[ $RUNNER_OS == Linux ]]; then
+            flags=(-installer)
+          elif [[ $GOJE_SIGNING == true ]]; then
+            if [[ $RUNNER_OS == macOS ]]; then
+              flags=(-after-build "$GITHUB_WORKSPACE/scripts/sign/macos.sh" -installer)
+            else
+              # -after-build runs a program, so a wrapper starts the PowerShell script.
+              printf '%s\r\n' '@echo off' \
+                'powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\scripts\sign\windows.ps1" %*' \
+                > .build/sign-windows.cmd
+              flags=(-after-build "$GITHUB_WORKSPACE/.build/sign-windows.cmd" -installer)
+            fi
+          else
+            echo 'signing is off: GOJE_SIGNING is not true'
+          fi
           for game in playground:./cmd/playground beacon:./examples/beacon; do
             name=goje-${game%%:*}
             "$goje" package -o "dist/$name" -name "$name" -version "$version" \
-              -id "io.github.krapht-foundation.$name" "${game#*:}"
+              -id "io.github.krapht-foundation.$name" "${flags[@]}" "${game#*:}"
           done
+      - name: Notarize the disk images
+        if: runner.os == 'macOS' && vars.GOJE_SIGNING == 'true'
+        env:
+          GOJE_NOTARY_APPLE_ID: ${{ secrets.GOJE_NOTARY_APPLE_ID }}
+          GOJE_NOTARY_TEAM_ID: ${{ secrets.GOJE_NOTARY_TEAM_ID }}
+          GOJE_NOTARY_PASSWORD: ${{ secrets.GOJE_NOTARY_PASSWORD }}
+          GOJE_NOTARY_KEYCHAIN_PROFILE: ${{ secrets.GOJE_NOTARY_KEYCHAIN_PROFILE }}
+        run: |
+          # goje signed each image with GOJE_CODESIGN_IDENTITY; this notarizes and staples it.
+          if [[ -n $GOJE_NOTARY_KEYCHAIN_PROFILE ]]; then
+            auth=(--keychain-profile "$GOJE_NOTARY_KEYCHAIN_PROFILE")
+          elif [[ -n $GOJE_NOTARY_APPLE_ID && -n $GOJE_NOTARY_TEAM_ID && -n $GOJE_NOTARY_PASSWORD ]]; then
+            auth=(--apple-id "$GOJE_NOTARY_APPLE_ID" --team-id "$GOJE_NOTARY_TEAM_ID" --password "$GOJE_NOTARY_PASSWORD")
+          else
+            echo "set GOJE_NOTARY_KEYCHAIN_PROFILE, or GOJE_NOTARY_APPLE_ID, GOJE_NOTARY_TEAM_ID, and GOJE_NOTARY_PASSWORD" >&2
+            exit 1
+          fi
+          for dmg in dist/goje-*/release/*.dmg; do
+            status=0
+            out=$(xcrun notarytool submit "$dmg" "${auth[@]}" --wait 2>&1) || status=$?
+            echo "$out"
+            if ((status)) || ! grep -q 'status: Accepted' <<<"$out"; then
+              id=$(awk '$1 == "id:" {print $2; exit}' <<<"$out")
+              [[ -n $id ]] && xcrun notarytool log "$id" "${auth[@]}"
+              echo "notarization of $dmg was not accepted" >&2
+              exit 1
+            fi
+            xcrun stapler staple "$dmg"
+            xcrun stapler validate "$dmg"
+          done
+      - name: Sign the Windows installers
+        if: runner.os == 'Windows' && vars.GOJE_SIGNING == 'true'
+        shell: pwsh
+        env:
+          GOJE_SIGN_COMMAND: ${{ secrets.GOJE_SIGN_COMMAND }}
+        run: |
+          # The same command that signed the executables signs each setup.exe, with the file name last.
+          if (-not $env:GOJE_SIGN_COMMAND) { throw 'GOJE_SIGN_COMMAND is not set' }
+          foreach ($file in Get-ChildItem dist/goje-*/release/*-setup.exe) {
+            # Split on whitespace, as scripts/sign/windows.ps1 does.
+            $words = $env:GOJE_SIGN_COMMAND -split '\s+' | Where-Object { $_ }
+            & $words[0] @($words | Select-Object -Skip 1) $file.FullName
+            if ($LASTEXITCODE -ne 0) { throw "signing $($file.Name) failed" }
+          }
+      - name: Collect the release files
+        run: |
           # Each package writes its own checksums; the release job writes one combined file.
+          # Installers are copied too: they are not in a package's SHA256SUMS but are in the combined one.
           mkdir -p dist/release
           if [[ $RUNNER_OS == Windows ]]; then
             # Windows records no execute bits, so its web archives differ from the
@@ -93,10 +193,69 @@ jobs:
           path: dist/release/*
           if-no-files-found: error
 
+  # Builds the Windows installer without secrets, installs it for the current user,
+  # and removes it again (specs/installers-m54.md). It does not exercise signing.
+  installers-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Ensure Inno Setup
+        run: |
+          if ! command -v ISCC >/dev/null && [[ ! -x "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]]; then
+            choco install innosetup -y --no-progress
+          fi
+      - name: Build the installer
+        run: |
+          mkdir -p .build
+          go build -o .build/goje.exe ./cmd/goje
+          .build/goje.exe package -o dist/smoke -name goje-playground -version 0.0.0-dev \
+            -id io.github.krapht-foundation.goje-playground -installer ./cmd/playground
+          ls -l dist/smoke/release
+      - name: Install silently, check, and uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = (Get-Item dist/smoke/release/goje-playground-0.0.0-dev-windows-amd64-setup.exe).FullName
+          $dir = Join-Path $env:RUNNER_TEMP 'goje-playground-install'
+          $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+          function Find-Entry {
+            Get-ChildItem $uninstallKey -ErrorAction SilentlyContinue |
+              Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -like '*goje-playground*' }
+          }
+          function Wait-Until([scriptblock]$condition, [string]$what) {
+            # The silent uninstaller hands over to a temporary copy of itself and returns early.
+            for ($i = 0; $i -lt 60; $i++) {
+              if (& $condition) { return }
+              Start-Sleep -Seconds 1
+            }
+            throw "timed out waiting for $what"
+          }
+
+          $install = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$dir" -Wait -PassThru
+          if ($install.ExitCode) { throw "installer exited with $($install.ExitCode)" }
+          if (-not (Test-Path "$dir\goje-playground.exe")) { throw 'goje-playground.exe was not installed' }
+          if (-not (Test-Path "$dir\unins000.exe")) { throw 'the uninstaller was not installed' }
+          if (-not (Find-Entry)) { throw 'the uninstall registry entry is missing' }
+
+          $remove = Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($remove.ExitCode) { throw "uninstaller exited with $($remove.ExitCode)" }
+          Wait-Until { -not (Test-Path "$dir\goje-playground.exe") } 'the game files to be removed'
+          Wait-Until { -not (Find-Entry) } 'the uninstall registry entry to be removed'
+          Write-Output 'installed and removed'
+
   release:
     # Only a tag push drafts the release; a manual run on a tag must not draft it twice.
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: package
+    needs: [package, installers-smoke]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -167,6 +326,7 @@ jobs:
           # The Unix web archives must match; the Ubuntu copy is the canonical one.
           cmp "artifacts/release-ubuntu-24.04/$name-web.zip" "artifacts/release-macos-latest/$name-web.zip"
           mkdir stage
+          archives=("$name-web.zip" "$name-linux-amd64.tar.gz" "$name-darwin-arm64.tar.gz" "$name-windows-amd64.zip")
           cp "artifacts/release-ubuntu-24.04/$name-web.zip" "artifacts/release-ubuntu-24.04/$name-linux-amd64.tar.gz" \
             "artifacts/release-macos-latest/$name-darwin-arm64.tar.gz" \
             "artifacts/release-windows-latest/$name-windows-amd64.zip" stage/
@@ -176,9 +336,17 @@ jobs:
           printf '%s\n' "$PUBLIC_KEY" > "$RUNNER_TEMP/beacon-staging.pub"
           # Fails unless the key matches the configured public half and the archives
           # are exactly the web archive and the three desktop archives of this version.
+          # The archives are named one by one: installers in stage/ are not archives.
           .build/goje manifest -name goje-beacon -version "$STAGE_VERSION" -sign "$key" \
             -pub "$RUNNER_TEMP/beacon-staging.pub" -platforms darwin-arm64,linux-amd64,windows-amd64 \
-            -o stage/update.json stage/goje-beacon-*
+            -o stage/update.json "${archives[@]/#/stage/}"
+          # Installers are published beside the archives but are not in the manifest.
+          # The macOS and Windows ones exist only when the package jobs signed them.
+          shopt -s nullglob
+          installers=(artifacts/release-*/"$name"-*.deb artifacts/release-*/"$name"-*.dmg artifacts/release-*/"$name"-*-setup.exe)
+          if ((${#installers[@]})); then
+            cp "${installers[@]}" stage/
+          fi
           (cd stage && sha256sum -- goje-beacon-* > SHA256SUMS && cat SHA256SUMS update.json)
       - name: Publish the version, then point the channel at it
         env:

@@ -137,10 +137,61 @@ func (g *game) build(ctx context.Context) error {
 			return err
 		}
 	}
-	if g.desktop {
-		return g.buildDesktop(ctx)
+	if !g.desktop {
+		return nil
+	}
+	if err := g.buildDesktop(ctx); err != nil {
+		return err
+	}
+	if g.afterBuild == "" {
+		return nil
+	}
+	return afterBuild(
+		ctx,
+		g.afterBuild,
+		filepath.Join(g.out, "desktop", g.platform),
+		g.platform,
+		g.name,
+	)
+}
+
+// afterBuild runs the -after-build program on the finished desktop output, then checks that
+// the output still holds only regular files and directories and what the target requires.
+func afterBuild(ctx context.Context, program, dir, platform, name string) error {
+	cmd := exec.CommandContext(
+		ctx,
+		program,
+		dir,
+		platform,
+		name,
+	) // #nosec G204 G702 -- The developer's own program.
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("-after-build %s: %w", program, err)
+	}
+	if _, err := entries(dir); err != nil {
+		return fmt.Errorf("-after-build %s left an unusable output: %w", program, err)
+	}
+	for _, file := range requiredFiles(platform, name) {
+		info, err := os.Stat( // #nosec G703 -- Fixed names inside the build output.
+			filepath.Join(dir, filepath.FromSlash(file)))
+		if err != nil || !info.Mode().IsRegular() {
+			return fmt.Errorf("-after-build %s removed the required file %s", program, file)
+		}
 	}
 	return nil
+}
+
+// requiredFiles lists the files of a desktop output that an archive and an installer need.
+func requiredFiles(platform, name string) []string {
+	goos, _, _ := strings.Cut(platform, "-")
+	switch goos {
+	case "windows":
+		return []string{name + ".exe"}
+	case "darwin":
+		return []string{name + ".app/Contents/MacOS/" + name, name + ".app/Contents/Info.plist"}
+	}
+	return []string{name, name + ".desktop", name + ".png"}
 }
 
 func (g *game) buildWeb(ctx context.Context) error {

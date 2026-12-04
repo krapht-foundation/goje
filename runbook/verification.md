@@ -179,6 +179,46 @@ go run ./cmd/goje build -target desktop -name hero -version 0.0.0 -o dist ./exam
 
 **Send back:** the candidate's run ID and commit, the staged version if one was staged, the evidence table that the [release runbook](release.md#verification) asks for, the list of defects, and the go or no-go answers.
 
+### Signed installers and installing an update
+
+**Closes:** the M54 gate of [the installers specification](../specs/installers-m54.md#gate). A release is called signed only after steps 1 to 4 have each been run, with the version that was released, on a clean machine of the system named, and recorded in the results table. Nothing here has been run yet, and until it has, no release is signed or notarized.
+
+**You need:** a clean machine for each of macOS, Windows, Debian, and Ubuntu, meaning a fresh user account or a reset system on which the game was never installed, and a release made with `GOJE_SIGNING` set to `true` as [the signing guide](../docs/signing.md) describes. Write `NAME` for the game's name and `V` for the released version, such as `goje-beacon` and `0.2.0`. For step 4 you also need the installed previous version and the `goje` executable.
+
+1. **macOS.** Download `NAME-V-darwin-arm64.dmg` in a browser. Open it, drag `NAME.app` to Applications, and open it. Write down every dialog; only the one that macOS shows for a downloaded app that is notarized is expected. Then run these commands in Terminal and send their whole output:
+
+   ```sh
+   spctl --assess --type execute -vv /Applications/NAME.app
+   codesign -dv --verbose=4 /Applications/NAME.app
+   xcrun stapler validate /Applications/NAME.app
+   spctl --assess --type open --context context:primary-signature -vv NAME-V-darwin-arm64.dmg
+   ```
+
+   The first must say `accepted` and `source=Notarized Developer ID`. The second must show the team identifier you expect and `flags=0x10000(runtime)`. Quit the game, drag `NAME.app` to the Trash, empty it, and write down anything that the game left in `~/Library` that you did not create by playing.
+2. **Windows.** Download `NAME-V-windows-amd64-setup.exe` in a browser and run it. Write down the SmartScreen dialog, if one appears, and the publisher line of the installer. Then run these commands in PowerShell, with the install folder that you chose:
+
+   ```powershell
+   Get-AuthenticodeSignature .\NAME-V-windows-amd64-setup.exe | Format-List Status, SignerCertificate
+   Get-AuthenticodeSignature "$env:LOCALAPPDATA\Programs\NAME\NAME.exe" | Format-List Status, SignerCertificate
+   Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall | Get-ItemProperty | Where-Object DisplayName -like '*NAME*' | Format-List DisplayName, DisplayVersion, Publisher, UninstallString
+   ```
+
+   `Status` must be `Valid` and the signer must be the one the maintainers named. The uninstall entry must exist. Start the game, check that it is listed in **Settings → Apps → Installed apps**, uninstall it there, and run the third command again: it must print nothing, and the install folder must be gone. The generated uninstaller is not signed, so a warning about it is expected and must be written down.
+3. **Debian and Ubuntu, each on its own clean machine.** Download `NAME-V-linux-amd64.deb`, compare it with the combined `SHA256SUMS` using `sha256sum -c --ignore-missing SHA256SUMS`, and run:
+
+   ```sh
+   sudo apt install ./NAME-V-linux-amd64.deb
+   dpkg -L NAME
+   dpkg -s NAME | grep -E '^(Version|Depends):'
+   ```
+
+   `dpkg -L` must list `/usr/lib/NAME/NAME`, `/usr/bin/NAME`, `/usr/share/applications/NAME.desktop`, and `/usr/share/icons/hicolor/512x512/apps/NAME.png`, and nothing else. `apt` must not need to download any package that the game's own `Depends` does not name, and must print no warning about the file. Start the game from the desktop menu. Then run `sudo apt remove NAME` and `sudo apt purge NAME`, and check that `dpkg -L NAME` reports that the package is not installed and that `/usr/lib/NAME` is gone.
+4. **Update, on each of the three systems.** Install the previous version as in steps 1 to 3. Then run `goje update -manifest URL -key KEY.pub -name NAME -current PREVIOUS -file ARCHIVE -o TMP -artifacts URL -install DIR` as [the building guide](../docs/building.md#check-for-updates) shows, where `DIR` is the folder that holds the installed game and `TMP` is an existing empty directory. It must print the new version. Start the game: it must report the new version and show no new warning. Then run the same checks as in the system's step: `codesign -dv --verbose=4` and `spctl --assess --type execute -vv` on macOS, and `Get-AuthenticodeSignature` on the installed `NAME.exe` on Windows. On Linux, run `dpkg -V NAME` and note that the files of an archive update are not the package's; say so in the outcome.
+
+**Expected:** every command above gives the result that its step names, and the gate's items are all met. A warning that is not named here, a status other than `Valid`, `accepted`, or a notarized source, and a game file left behind after removal are defects. Do not call a release signed if any step failed or was skipped.
+
+**Send back:** the released version and its commit, each system and version, the complete output of the commands, every dialog written down in steps 1 and 2, the `.dmg`, `setup.exe`, and `.deb` digests, and for step 4 the previous and the new version.
+
 ## The release gate
 
 The first production channel needs all of these results. Each is a row in the RFC's results table, and each closes the registry items named beside it.
@@ -192,6 +232,8 @@ The first production channel needs all of these results. Each is a row in the RF
 | The web build as an installed window, offline, and its version change | G3 |
 | Hero with a real gamepad on desktop and in the browser | U5 |
 | The release runbook followed to the end by a second maintainer, with their questions recorded as defects | G4 |
+| The signed disk image on a clean Mac, the signed installer on a clean Windows PC, and the `.deb` on a clean Debian and a clean Ubuntu | M54 gate 1 to 3 |
+| The update of an installed previous version with `goje update -install`, on each system | M54 gate 4 |
 
 A result for one system never stands for another. Playwright's Firefox and WebKit runs, and the Linux amd64 container run of `make test-linux-amd64`, are recorded in the RFC and count for what they exercised, but they are not on this list because they are not on the real systems.
 
