@@ -280,14 +280,16 @@ func (s *Server) seatGuest(rm *room2, c *ws.Conn, l *lease, match bool) {
 		ok = true
 		rm.tokens[1] = newToken()
 		s.tokens[rm.tokens[1]] = tokenRef{rm, 1}
+		if match {
+			// Counted before the callers are notified, so that a caller that has seen its match
+			// also sees it in the statistics.
+			s.stats.matchesMade.Add(1)
+		}
 		return s.attachLocked(rm, 1, c)
 	})
 	if !ok {
 		sendLeftAndClose(c)
 		return
-	}
-	if match {
-		s.stats.matchesMade.Add(1)
 	}
 	s.cfg.Logger.Info("guest joined", "room", rm.code)
 	s.serve2(rm, 1, c, l)
