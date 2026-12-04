@@ -840,6 +840,8 @@ func TestNoLeakAfterRefusalsAndFailures(t *testing.T) {
 		})
 	}
 	wg.Wait()
+	// Rooms close after their connections do, and the relay allows only four.
+	waitFor(t, "the rooms to close", func() bool { return r.rooms()+r.rooms2Len() == 0 })
 	host2As(t, r, "10.1.1.1")
 
 	r.Close()
