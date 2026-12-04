@@ -9,11 +9,13 @@ import (
 )
 
 const (
-	// SetColumns and SetRows are the grid of a tile set's 16 tiles.
+	// SetColumns is the number of columns in the tile set grid of 16 tiles.
 	SetColumns = 4
-	SetRows    = 4
-	// SetWidth and SetHeight are the tile set PNG dimensions in pixels.
-	SetWidth  = SetColumns * Width
+	// SetRows is the number of rows in the tile set grid.
+	SetRows = 4
+	// SetWidth is the tile set PNG width in pixels.
+	SetWidth = SetColumns * Width
+	// SetHeight is the tile set PNG height in pixels.
 	SetHeight = SetRows * Height
 )
 

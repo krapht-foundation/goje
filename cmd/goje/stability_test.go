@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -155,30 +157,44 @@ func TestEveryPackageHasOneTier(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Some commands build only for the browser, so the native list alone would miss them.
-	var pkgs []string
-	for _, goos := range []string{"", "js"} {
-		cmd := exec.CommandContext(t.Context(), "go", "list", "./...")
-		cmd.Dir = filepath.Join("..", "..")
-		cmd.Env = append(os.Environ(), "GOWORK=off")
-		if goos != "" {
-			cmd.Env = append(cmd.Env, "GOOS="+goos, "GOARCH=wasm")
-		}
-		out, listErr := cmd.Output()
-		if listErr != nil {
-			t.Fatalf("go list (GOOS=%q): %v", goos, listErr)
-		}
-		for line := range strings.Lines(string(out)) {
-			if rel, ok := strings.CutPrefix(
-				strings.TrimSpace(line),
-				gojeModule+"/",
-			); ok &&
-				!slices.Contains(pkgs, rel) {
-				pkgs = append(pkgs, rel)
-			}
-		}
-	}
+	pkgs := listPackages(t)
 	for _, problem := range tierProblems(rows, pkgs) {
 		t.Error(problem)
 	}
+}
+
+var (
+	listOnce sync.Once
+	listed   []string
+)
+
+// listPackages returns the module's packages, as paths relative to the module root, for the native
+// target and for the browser target. Some commands build only for the browser, so the native list
+// alone would miss them. The result is cached because two tests use it.
+func listPackages(t *testing.T) []string {
+	t.Helper()
+	listOnce.Do(func() {
+		for _, goos := range []string{"", "js"} {
+			cmd := exec.CommandContext(context.Background(), "go", "list", "./...")
+			cmd.Dir = filepath.Join("..", "..")
+			cmd.Env = append(os.Environ(), "GOWORK=off")
+			if goos != "" {
+				cmd.Env = append(cmd.Env, "GOOS="+goos, "GOARCH=wasm")
+			}
+			out, listErr := cmd.Output()
+			if listErr != nil {
+				t.Errorf("go list (GOOS=%q): %v", goos, listErr)
+			}
+			for line := range strings.Lines(string(out)) {
+				if rel, ok := strings.CutPrefix(
+					strings.TrimSpace(line),
+					gojeModule+"/",
+				); ok &&
+					!slices.Contains(listed, rel) {
+					listed = append(listed, rel)
+				}
+			}
+		}
+	})
+	return listed
 }

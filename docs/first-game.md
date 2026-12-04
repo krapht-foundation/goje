@@ -56,3 +56,7 @@ From your game's directory, build for the web and for the system you are on:
 ## Check that it still works
 
 `make smoke-goje-new` in the Goje checkout does everything above in a scratch directory: it creates a game, builds it for the web, opens it in Chromium, and checks that the tomato is drawn, moves by key and by tap, and stops at a wall. A test in `cmd/goje` also builds a fresh game for the desktop and for WebAssembly, so the template cannot fall behind the packages it uses. The smoke does not play the desktop build or the sound.
+
+## Next step
+
+The [tutorial](tutorial/README.md) builds a game like this one in six lessons, starting from the code of `goje new`, and ends with a title screen, a saved best score, and a packaged release.

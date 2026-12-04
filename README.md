@@ -12,6 +12,10 @@ The [Beacon challenge](specs/beacon-m18.md) is a small standalone game with keyb
 
 [Hero](docs/hero.md) is a second standalone game: a directly controlled isometric action game with keyboard, gamepad, and touch input, waves of chasing enemies, and replays. Run it with `go run ./examples/hero`.
 
+The [gallery](docs/gallery.md) shows each game and browser tool in a screenshot, with how to run it and what it shows of Goje.
+
+The [tutorial](docs/tutorial/README.md) builds a small game in six lessons, from a walking tomato to a packaged release for the desktop and the web.
+
 - [Contributing](CONTRIBUTING.md)
 - [Roadmap](ROADMAP.md)
 - [Gaps and uncertainties](gaps.md)

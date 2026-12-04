@@ -1,6 +1,6 @@
 # RFC 0056: M56 — Docs and examples
 
-**Status:** Proposed. The lessons, the checks, the gallery, and the trial are in [the docs and examples specification](../specs/docs-m56.md).
+**Status:** Implemented. The trial was run by an assistant and not by a person; see [Results](#results). The lessons, the checks, the gallery, and the trial are in [the docs and examples specification](../specs/docs-m56.md).
 
 ## Problem and goal
 
@@ -54,6 +54,26 @@ The goal is a tutorial that cannot rot, because every lesson is a program that C
 - **Gallery.** Each entry's run command works on this machine, each screenshot is made by the script, and every link resolves.
 - **Trial.** The trial follows the lessons with the documentation alone, with times recorded for each lesson, every question or stuck point listed, and each one answered by a documentation change or a defect in the registry.
 - **Docs.** `make docs-check` passes, the README links the tutorial and the gallery, and the checks of M1 to M55 pass with the pinned hashes unchanged.
+
+## Results
+
+- **Tutorial.** `examples/tutorial/step1` to `step6` build natively and for WebAssembly, and their tests pass natively and as WebAssembly. Step 1 is the `goje new` output with only the name changed. The steps add a level with exact collision, tokens and a patrolling chaser, a score with text, a sound and a second sprite, and a title, a saved best score, and a package. `make smoke-tutorial` plays step 6 in Chromium, packages it for the desktop and the web, signs the release, and checks that `goje manifest` reproduces `update.json`. The six lessons and their index are in `docs/tutorial`. The snippet check passes on them, with unit tests for each of its failure cases.
+- **API check.** The test passes after comments were added for the `Key` and `Gamepad` constants of `engine`, two constants of `engine/matchlog`, and three of `tile`, and a sentence naming `diagnostics`, which no guide mentioned. It fails for each of its rules on fixture packages.
+- **Gallery.** `make gallery` writes the 12 images in about 8 seconds. Each is at most 800 pixels wide and at most 84,638 bytes. Five runs gave equal bytes for all 12. The first version of the Level Builder image was not stable, for two reasons: the script took the picture before the editor had read the level, and Chromium rasterized rounded corners differently in about one run of five. The script now waits for the editor's status and starts the editors with software rasterization. The three flags were tested together, and which of them matters is not known.
+- **Trial.** An assistant was given only the documentation and followed all six lessons on a MacBook with macOS 27.2.1, on `arm64` with Go 1.27.4. It finished with a packaged game whose checksums verify. Its machine time was 150 seconds in all, which says nothing about a person's time. It found ten problems, and all ten are fixed in the lessons: a try-it that was false, because it left a test red, which led to each try-it now being marked green or red after it was run in a scratch copy; the location of the saved best score and the names of the release files; where the `goje` binary comes from; that `fixed.One` is 256; that placement IDs must be unique; which number `TextScale` is; an unexplained reference in the audio guide; and the lack of any description of what each step shows. The lessons' planned time of 15 minutes is an estimate for a person and is marked as unmeasured.
+
+## Deviations from the specification
+
+- The Level Builder, Tile Maker, Pixel Art Maker, Sprite Clip Editor, Sound Maker, and Font Editor have no desktop build, so their gallery entries say so and give one command.
+- Step 1 uses whole pixels and a hand-written wall test, because it is the `goje new` template. Steps 2 to 6 use fixed-point positions and `engine/collide`.
+- Step 6 names `update` in its comment and in lesson 6, and does not import it.
+- The snippet check counts a mention of an earlier step's directory in prose as a second mention, so each lesson names only its own directory.
+
+## Not checked
+
+- A person following the tutorial, and the time it takes. The assistant did not see, hear, or play the game, so what the lessons say the screen shows and sounds like was written from the code.
+- The gallery in Firefox or WebKit, on another machine, or with another Chromium.
+- Whether the tutorial's tests should derive their scripted runs from the constants, so that more of the try-its stay green.
 
 ## Risks and open questions
 

@@ -21,7 +21,7 @@ gain, pan := audio.Spatialize(viewCenterX, viewCenterY, boltScreenX, boltScreenY
 tick.PlaySoundAt(cueBolt, gain*s.volume, pan)
 ```
 
-The pan follows an equal-power law, the one the browser's stereo panner uses, so a sound keeps the same loudness as it moves across. A centered sound plays at about 0.707 of its amplitude in each speaker, so `PlaySound` cues are about 3 dB quieter than in M11, which sent each cue at full amplitude to a mono output.
+The pan follows an equal-power law, the one the browser's stereo panner uses, so a sound keeps the same loudness as it moves across. A centered sound plays at about 0.707 of its amplitude in each speaker, so `PlaySound` cues are about 3 dB quieter than they were in the first audio version, which sent each cue at full amplitude to a mono output.
 
 ## Voice limits and what to rate-limit
 

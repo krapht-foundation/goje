@@ -38,7 +38,7 @@ Use `scale = 1` for unscaled sprites or the camera zoom for a projected anchor. 
 
 Give `platform.Config.Logger` your own `*slog.Logger` to receive host startup, shutdown, suspension and resumption, and scene transition events. Goje does not replace the process logger or log every tick. Fatal errors still return to the caller.
 
-Pass a `*platform.Diagnostics` as `Config.Diagnostics` to collect completed ticks, presented frames, and whole ticks dropped by the catch-up limit. Leave it nil to disable diagnostics, or set `TraceCapacity` to zero for counters without phase timing. With a positive capacity, the report holds the first records that fit and counts those omitted afterward. Records identify their frame and, for updates, their tick. Start offsets and durations are CPU-side elapsed times in nanoseconds in JSON. They can include time blocked in a graphics call, but do not measure GPU execution or native swap wait.
+Pass a `*platform.Diagnostics` as `Config.Diagnostics` to collect completed ticks, presented frames, and whole ticks dropped by the catch-up limit. Leave it nil to disable diagnostics, or set `TraceCapacity` to zero for counters without phase timing. With a positive capacity, the report holds the first records that fit and counts those omitted afterward. The `diagnostics` package defines the `diagnostics.Report`, `diagnostics.Record`, and `diagnostics.Phase` types that the host fills and that the JSON report is made of. Records identify their frame and, for updates, their tick. Start offsets and durations are CPU-side elapsed times in nanoseconds in JSON. They can include time blocked in a graphics call, but do not measure GPU execution or native swap wait.
 
 ```go
 capture := &platform.Diagnostics{TraceCapacity: 4096}

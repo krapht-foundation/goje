@@ -20,6 +20,10 @@ The [verification runbook](../runbook/verification.md) is for a person with a Wi
 
 The [Hero guide](hero.md) covers the directly controlled action game in `examples/hero` and how it is built, tested, and packaged.
 
+The [gallery](gallery.md) shows each game and browser tool in a screenshot, with what it shows of Goje, how to run it on desktop and in the browser, and where its guide is.
+
+The [tutorial](tutorial/README.md) builds a small game in six lessons, from a walking tomato to a packaged release for the desktop and the web.
+
 The [online play guide](online.md) explains lockstep, match logs, and the relay. The [relay hosting guide](relay-hosting.md) is for a studio that runs its own relay: the container image, the service and proxy examples, the flags, the limits, and what to watch. The [rollback guide](rollback.md) explains how an action game can play on without waiting for the other players' inputs, by predicting them and replaying when a prediction is wrong. The [desync guide](desync.md) explains how to name your state, trace a run, and compare the reports of two players to find the tick and field on which they parted. The [playground guide](playground.md#play-the-outpost-online) shows how to host, join, or watch an outpost match.
 
 ## What Goje aims to provide

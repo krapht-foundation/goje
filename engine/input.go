@@ -4,32 +4,55 @@ package engine
 type Keys uint32
 
 const (
+	// KeyArrowLeft is the left arrow key.
 	KeyArrowLeft Keys = 1 << iota
+	// KeyArrowRight is the right arrow key.
 	KeyArrowRight
+	// KeyArrowUp is the up arrow key.
 	KeyArrowUp
+	// KeyArrowDown is the down arrow key.
 	KeyArrowDown
+	// KeyA is the A key.
 	KeyA
+	// KeyD is the D key.
 	KeyD
+	// KeyW is the W key.
 	KeyW
+	// KeyS is the S key.
 	KeyS
+	// KeyR is the R key.
 	KeyR
+	// KeySpace is the space key.
 	KeySpace
-	// KeyShift and KeyControl are down while either physical key is down.
+	// KeyShift is down while either physical Shift key is down.
 	KeyShift
+	// KeyControl is down while either physical Control key is down.
 	KeyControl
+	// KeyEscape is the Escape key.
 	KeyEscape
+	// KeyEnter is the Enter key.
 	KeyEnter
+	// KeyH is the H key.
 	KeyH
+	// KeyF is the F key.
 	KeyF
-	// Key1 through Key9 are the digits on the main row of the keyboard.
+	// Key1 is the digit 1 on the main row.
 	Key1
+	// Key2 is the digit 2 on the main row.
 	Key2
+	// Key3 is the digit 3 on the main row.
 	Key3
+	// Key4 is the digit 4 on the main row.
 	Key4
+	// Key5 is the digit 5 on the main row.
 	Key5
+	// Key6 is the digit 6 on the main row.
 	Key6
+	// Key7 is the digit 7 on the main row.
 	Key7
+	// Key8 is the digit 8 on the main row.
 	Key8
+	// Key9 is the digit 9 on the main row.
 	Key9
 	// KeyTab is the Tab key, used for switching a view.
 	KeyTab
@@ -132,20 +155,29 @@ const (
 	GamepadWest
 	// GamepadNorth is the top face button, such as Y or Triangle.
 	GamepadNorth
+	// GamepadLeftShoulder is the left shoulder button.
 	GamepadLeftShoulder
+	// GamepadRightShoulder is the right shoulder button.
 	GamepadRightShoulder
-	// GamepadLeftTrigger and GamepadRightTrigger are down while their trigger
-	// value is at least 128.
+	// GamepadLeftTrigger is down while the left trigger value is at least 128.
 	GamepadLeftTrigger
+	// GamepadRightTrigger is down while the right trigger value is at least 128.
 	GamepadRightTrigger
+	// GamepadBack is the back button.
 	GamepadBack
+	// GamepadStart is the start button.
 	GamepadStart
-	// GamepadLeftStick and GamepadRightStick are the stick presses.
+	// GamepadLeftStick is the left stick press.
 	GamepadLeftStick
+	// GamepadRightStick is the right stick press.
 	GamepadRightStick
+	// GamepadUp is up on the directional pad.
 	GamepadUp
+	// GamepadDown is down on the directional pad.
 	GamepadDown
+	// GamepadLeft is left on the directional pad.
 	GamepadLeft
+	// GamepadRight is right on the directional pad.
 	GamepadRight
 )
 

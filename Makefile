@@ -80,8 +80,10 @@ test-race: ## Run Go tests with the native race detector
 vuln: $(GOVULNCHECK) ## Scan Go dependencies on the current target
 	"$(GOVULNCHECK)" ./...
 
-docs-check: ## Check local Markdown links and heading anchors
+docs-check: ## Check local Markdown links, heading anchors, and tutorial snippets
 	$(PYTHON) scripts/check-docs.py
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m unittest discover -s scripts
+	$(PYTHON) scripts/check-tutorial.py
 
 .PHONY: api-check
 api-check: $(APIDIFF) ## Compare the Stable packages with the tag BASE (make api-check BASE=v0.1.0)
@@ -445,6 +447,10 @@ smoke-goje-build: build-level-editor build-tile-maker ## Build and package Beaco
 smoke-hero: ## Build and package Hero with cmd/goje, play the desktop and web outputs, and check the release files
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" GO="$(GO)" NODE="$(NODE)" PYTHON="$(PYTHON)" scripts/smoke-hero.sh
 
+.PHONY: gallery
+gallery: build-web build-level-editor build-tile-maker build-pixel-art build-sprite-editor build-sound-maker build-font-editor ## Write the screenshots of docs/gallery.md to docs/images with Chromium
+	GO="$(GO)" PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/gallery.mjs
+
 .PHONY: smoke-hot-reload
 smoke-hot-reload: ## Edit Hero's assets while it runs on desktop and in Chromium, and check that the running game follows
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" GO="$(GO)" NODE="$(NODE)" PYTHON="$(PYTHON)" scripts/smoke-hot-reload.sh
@@ -463,6 +469,10 @@ smoke-hero-clip-roundtrip: build-sprite-editor ## Re-author Hero's swing hitbox 
 .PHONY: smoke-goje-new
 smoke-goje-new: ## Create a game with goje new, build it for the web, and play it in Chromium
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" GO="$(GO)" NODE="$(NODE)" scripts/smoke-goje-new.sh
+
+.PHONY: smoke-tutorial
+smoke-tutorial: ## Play the tutorial's last step in Chromium, then package it and check the signed manifest
+	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" GO="$(GO)" NODE="$(NODE)" scripts/smoke-tutorial.sh
 
 .PHONY: test-installers-deb test-installers-macos
 test-installers-deb: ## Build beacon's .deb on linux/amd64 and install, remove, and purge it in Debian (needs Docker; slow when emulated)

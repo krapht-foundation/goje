@@ -31,7 +31,9 @@ var ErrFull = errors.New("match log is full")
 type Mode uint8
 
 const (
+	// Cooperative means the players play together, and is 0 in the encoding.
 	Cooperative Mode = iota
+	// Versus means the players play against each other, and is 1 in the encoding.
 	Versus
 )
 

@@ -11,8 +11,9 @@ import (
 )
 
 const (
-	// Width and Height are the ground tile dimensions in pixels.
-	Width  = 32
+	// Width is the ground tile width in pixels.
+	Width = 32
+	// Height is the ground tile height in pixels.
 	Height = 16
 	// MaxPNGBytes limits the encoded file, including ancillary chunks.
 	MaxPNGBytes = 64 << 10
