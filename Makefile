@@ -542,6 +542,11 @@ check-example: ## Build the reference playground from a separate module on deskt
 		cp cmd/playground/outpost_online.go cmd/playground/outpost_online_app.go cmd/playground/outpost_match_watch.go "$$tmp/"; \
 		cp cmd/playground/outpost_live_watch.go cmd/playground/outpost_online_proof.go cmd/playground/outpost_rejoin.go "$$tmp/"; \
 		cp cmd/playground/outpost_online_config.go cmd/playground/outpost_online_config_js.go "$$tmp/"; \
+		cp cmd/playground/terrace.go cmd/playground/outpost_desync.go "$$tmp/"; \
+		printf '%s\n' 'package main' '' 'import "github.com/krapht-foundation/goje/engine"' '' \
+			'// The crowd scene drives the internal navigation benchmark, which a separate module cannot import.' \
+			'func newCrowdScene() engine.Scene { return nil }' > "$$tmp/crowd.go"; \
+		cp cmd/playground/outpost_report_js.go cmd/playground/outpost_report_native.go "$$tmp/"; \
 		cp cmd/playground/outpost_music.json "$$tmp/"; \
 		cp -R cmd/playground/levels cmd/playground/art cmd/playground/sounds "$$tmp/"; \
 		go_version=$$($(GO) list -m -f '{{.GoVersion}}'); \

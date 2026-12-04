@@ -22,11 +22,16 @@ const (
 	crowdStageDone
 )
 
-// crowdSmokeSteps is how many simulation ticks run in each frame while the crowd crosses, so
+// crowdSmokeSteps is how many simulation ticks run in each update while the crowd crosses, so
 // that the crossing fits in the smoke's time budget. The crowd needs about 900 ticks.
+//
+// The host runs 60 updates a second however many frames it draws, and a frame can come as
+// often as 240 times a second, as under software GL without vertical sync. The limit therefore
+// counts simulation ticks, never frames: a frame limit would end the crossing after a number of
+// ticks that depends on the frame rate.
 const (
 	crowdSmokeSteps = 4
-	crowdSmokeLimit = 3000 // Simulation ticks, counted in frames, before the crossing counts as failed.
+	crowdSmokeLimit = 3000 // Simulation ticks before the crossing counts as failed.
 )
 
 // crowdScript presses the door key and the reset key through the scene's normal Update, and
@@ -35,7 +40,6 @@ type crowdScript struct {
 	scene   *crowdScene // The live scene; a restart replaces it.
 	stage   int
 	pressed bool // The stage's key was sent.
-	frames  int  // Frames drawn while the crowd crosses.
 }
 
 type crowdSmokeScene struct {
@@ -102,16 +106,12 @@ func (t *crowdScript) check(viewport image.Rectangle) (bool, error) {
 		}
 		return true, nil
 	case crowdStageCross:
-		t.frames++
-		if t.frames > crowdSmokeLimit/crowdSmokeSteps {
-			return false, fmt.Errorf(
-				"%d of %d agents crossed in %d frames",
-				d.Arrived(),
-				2*crowdEach,
-				t.frames,
-			)
-		}
 		if d.Arrived() < 2*crowdEach {
+			if d.Tick() > crowdSmokeLimit {
+				return false, fmt.Errorf(
+					"%d of %d agents crossed in %d ticks", d.Arrived(), 2*crowdEach, d.Tick(),
+				)
+			}
 			return false, nil
 		}
 		for i := range d.Agents() {
