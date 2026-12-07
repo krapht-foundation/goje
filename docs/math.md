@@ -28,7 +28,7 @@ All of these are in `engine/fixed` and use only integer operations. Every result
 
 On top of them are the scalar operations that games need: `Sqrt`, `Clamp`, `Min`, `Max`, `Mod`, `Wrap`, `Lerp`, `InverseLerp`, `Remap`, and `MulRatio`. Vectors have `Dot`, `Cross`, `Length`, `Distance`, `Normalize`, `Rotate`, and `Lerp`. Angles have `Sin`, `Cos`, `Tan`, `Atan2`, and the `Vec2` of a given direction and length. The [RFC for the fixed-point operations](../rfcs/0025-m24-fixed-point-math.md) and the [RFC for angles](../rfcs/0026-m25-angles-and-trigonometry.md) give the exact rounding rules.
 
-`Fine` has `Add`, `Sub`, `Mul`, `Div`, `Lerp`, `Clamp`, `Min`, `Max`, `Abs`, `Neg`, `Sign`, `Sqrt`, and `Wrap`, and the functions `FineFromRatio`, `FineHypot`, `FineSinCos`, and `FineAtan2`. They are described [below](#fine-in-radians-and-lengths). A [simulation of a mechanical system](simulation.md) uses them with the integrator in `engine/ode`.
+`Fine` has `Add`, `Sub`, `Mul`, `Div`, `Lerp`, `Clamp`, `Min`, `Max`, `Abs`, `Neg`, `Sign`, `Sqrt`, and `Wrap`, and the functions `FineFromRatio`, `FineHypot`, `FineSinCos`, and `FineAtan2`. They are described [below](#fine-in-radians-and-lengths). A [simulation of a mechanical system](simulation.md) uses them with the integrator in `engine/ode`, and a [path that an object follows](paths.md) uses them in `engine/curve`.
 
 A unit is whatever your game decides. The [collision guide](collision.md) measures in tiles, and the [tutorial](tutorial/README.md) measures positions in pixels, which both work because `Num` only counts 1/256 of the unit. `fixed.FromFloat` returns a value and a flag and cannot be used in a constant, so write a fraction as a ratio of `fixed.One`, as in `const gravity = fixed.One / 4` for a quarter of a unit. `fixed.FromInt` converts a whole number.
 
@@ -48,6 +48,19 @@ Physics is written in radians and in lengths, and a `Fine` keeps both at 2⁻³�
 | `f.Wrap(low, high)` | `f` brought into [low, high) by whole spans, for example `Wrap(-FinePi, FinePi)`. | Exact. |
 | `FineSinCos(r)` | The sine and the cosine of r radians. The sine is exactly odd and the cosine exactly even. | Within 0.501 units for every `Fine` argument, up to ±2.1×10⁹ rad. |
 | `FineAtan2(y, x)` | The direction of the point as an `Angle`, for coordinates down to one raw unit. | Within 0.52 units of an `Angle`, 1.46×10⁻⁹ rad, in a test. |
+
+`FineVec2` has `Add`, `Sub`, `Neg`, `Scale`, and the following. Each product is kept in 128 bits and rounded once, and each result saturates.
+
+| Method | What it returns | Accuracy |
+| --- | --- | --- |
+| `v.Dot(w)` | The dot product. | Half a unit. |
+| `v.Cross(w)` | The z component of the cross product, positive when `w` is counterclockwise of `v` with y up. | Half a unit. |
+| `v.LengthSq()` | x²+y². It saturates beyond a length of about 46,340 units, so use it for a comparison of short lengths. | Half a unit. |
+| `v.Length()` | √(x²+y²), as `FineHypot` gives it. | Half a unit. |
+| `v.Normalize()` | The vector of length `FineOne` in the direction of `v`; a zero vector stays zero, and a vector of a single raw unit keeps its direction. | Within 0.51 units per component, in a test. |
+| `v.Rotate(a)` | `v` turned by an `Angle`, counterclockwise with y up. | The one unit of the sine and cosine, times the size of `v`. |
+
+Native costs on an Apple M-series laptop are 1.8 ns for `Dot`, 1.5 ns for `Cross`, 12 ns for `Length`, 27 ns for `Normalize`, and 8 ns for `Rotate`, and in WebAssembly 8, 7, 35, 78, and 41 ns.
 | `AngleFromRadians(r)` | The nearest `Angle` to r radians, wrapped into one turn for any `Fine`. | Within half an `Angle` unit. |
 | `a.FineRadians()` | The signed angle in radians, in [−π, π). | Half a unit. |
 
