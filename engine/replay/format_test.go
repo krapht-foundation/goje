@@ -192,16 +192,14 @@ func TestTouchAndGamepadRoundTrip(t *testing.T) {
 
 func TestEncodeRejects(t *testing.T) {
 	for name, edit := range map[string]func(*replay.Recording){
-		"bad game":            func(r *replay.Recording) { r.Game = "Bad" },
-		"zero interval":       func(r *replay.Recording) { r.Interval = 0 },
-		"large interval":      func(r *replay.Recording) { r.Interval = 1 << 16 },
-		"large start":         func(r *replay.Recording) { r.Start = make([]byte, replay.MaxStartSize+1) },
-		"empty run":           func(r *replay.Recording) { r.Runs[0].Ticks = 0 },
-		"too many ticks":      func(r *replay.Recording) { r.Runs[0].Ticks = replay.MaxTicks },
-		"unknown held key":    func(r *replay.Recording) { r.Runs[0].Input.Held = engine.KeyTab << 1 },
-		"unknown pressed key": func(r *replay.Recording) { r.Runs[0].Input.Pressed = 1 << 31 },
-		"same adjacent runs":  func(r *replay.Recording) { r.Runs[1].Input = r.Runs[0].Input },
-		"checkpoint order":    func(r *replay.Recording) { r.Checkpoints[1].Tick = 2 },
+		"bad game":           func(r *replay.Recording) { r.Game = "Bad" },
+		"zero interval":      func(r *replay.Recording) { r.Interval = 0 },
+		"large interval":     func(r *replay.Recording) { r.Interval = 1 << 16 },
+		"large start":        func(r *replay.Recording) { r.Start = make([]byte, replay.MaxStartSize+1) },
+		"empty run":          func(r *replay.Recording) { r.Runs[0].Ticks = 0 },
+		"too many ticks":     func(r *replay.Recording) { r.Runs[0].Ticks = replay.MaxTicks },
+		"same adjacent runs": func(r *replay.Recording) { r.Runs[1].Input = r.Runs[0].Input },
+		"checkpoint order":   func(r *replay.Recording) { r.Checkpoints[1].Tick = 2 },
 		"inactive touch with data": func(r *replay.Recording) {
 			r.Runs[0].Input.Touches[2].X = math.Copysign(0, -1)
 		},
@@ -321,7 +319,9 @@ func TestDecodeRejectsNonCanonicalRuns(t *testing.T) {
 	}
 	for _, data := range [][]byte{
 		run(1 << 12),
-		run(1, 0, 0, 0, 2), // Tab extends the key bit set without changing the layout.
+		run(1, 0, 0, 0, 2),    // Tab extends the key bit set without changing the layout.
+		run(1, 0, 0, 0, 4),    // F1 is bit 26.
+		run(1, 0, 0, 0, 0x80), // F6 is bit 31.
 		run(touches, list(1, touch(1))...),
 		run(pads, list(2, pad(0), pad(3))...),
 		run(touches|pads, append(list(1, touch(9)), list(1, pad(2))...)...),
@@ -337,7 +337,6 @@ func TestDecodeRejectsNonCanonicalRuns(t *testing.T) {
 		"held zero":        {run(1, 0, 0, 0, 0), "held keys flagged but empty"},
 		"pressed zero":     {run(2, 0, 0, 0, 0), "pressed keys flagged but empty"},
 		"pointer zero":     {run(4, make([]byte, 16)...), "coordinates flagged but zero"},
-		"unknown key":      {run(1, 0, 0, 0, 4), "unknown key bits"},
 		"no touches":       {run(touches, 0), "touch count 0"},
 		"too many touches": {run(touches, 6), "touch count 6"},
 		"inactive touch":   {run(touches, list(2, touch(1), touch(0))...), "touch 1 is inactive"},
@@ -380,4 +379,32 @@ func FuzzDecode(f *testing.F) {
 			t.Fatal("re-encoding differs")
 		}
 	})
+}
+
+func TestFunctionKeysRoundTrip(t *testing.T) {
+	want := &replay.Recording{
+		Meta:     meta,
+		Interval: replay.CheckpointInterval,
+		Runs: []replay.Run{
+			{Input: engine.Input{Held: engine.KeyF3, Pressed: engine.KeyF3}, Ticks: 1},
+			{Input: engine.Input{Held: engine.KeyF3}, Ticks: 4},
+			{Input: engine.Input{Held: engine.KeyF1 | engine.KeyF6 | engine.KeyTab}, Ticks: 2},
+		},
+	}
+	data, err := replay.Encode(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := replay.Decode(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Runs) != len(want.Runs) {
+		t.Fatalf("decoded %d runs", len(got.Runs))
+	}
+	for i := range want.Runs {
+		if g, w := got.Runs[i], want.Runs[i]; g.Ticks != w.Ticks || !exactInput(g.Input, w.Input) {
+			t.Errorf("run %d = %+v, want %+v", i, g, w)
+		}
+	}
 }

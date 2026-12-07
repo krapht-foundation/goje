@@ -25,8 +25,6 @@ const (
 	// Recorder takes.
 	CheckpointInterval = 60
 	maxInterval        = 1<<16 - 1
-	// knownKeys has a bit for every engine key, from KeyArrowLeft to KeyTab.
-	knownKeys = engine.KeyTab<<1 - 1
 )
 
 // ErrContentMismatch reports a recording or save made for another game or with
@@ -131,9 +129,6 @@ func (r *Recording) validate() (int, error) {
 	for i, run := range r.Runs {
 		if run.Ticks < 1 || run.Ticks > MaxTicks-total {
 			return 0, fmt.Errorf("run %d: tick count %d is outside 1-%d in total", i, run.Ticks, MaxTicks)
-		}
-		if run.Input.Held&^knownKeys != 0 || run.Input.Pressed&^knownKeys != 0 {
-			return 0, fmt.Errorf("run %d: unknown key bits", i)
 		}
 		if err := encodableLists(&run.Input); err != nil {
 			return 0, fmt.Errorf("run %d: %w", i, err)

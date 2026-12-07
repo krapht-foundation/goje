@@ -159,6 +159,21 @@ func TestRebindingChangesOnlyThatAction(t *testing.T) {
 	}
 }
 
+func TestFunctionKeyCanBeBound(t *testing.T) {
+	m := newMap(t)
+	if err := m.Bind("attack", 0, action.Key(engine.KeyF3)); err != nil {
+		t.Fatal(err)
+	}
+	m.Update(engine.Input{Held: engine.KeyF3, Pressed: engine.KeyF3})
+	if !m.Button("attack").Pressed {
+		t.Fatal("F3 should attack")
+	}
+	m.Update(engine.Input{Held: engine.KeyF2, Pressed: engine.KeyF2})
+	if m.Button("attack").Held {
+		t.Fatal("F2 attacks")
+	}
+}
+
 func TestBindRefusals(t *testing.T) {
 	m := newMap(t)
 	for _, s := range []action.Source{action.Key(engine.KeyEscape), action.PadButton(engine.GamepadStart), {}} {
@@ -346,6 +361,9 @@ func TestNewRefusesBadDefinitions(t *testing.T) {
 func TestLabels(t *testing.T) {
 	for s, want := range map[action.Source]string{
 		action.Key(engine.KeySpace):                     "Key Space",
+		action.Key(engine.KeyF1):                        "Key F1",
+		action.Key(engine.KeyF3):                        "Key F3",
+		action.Key(engine.KeyF6):                        "Key F6",
 		action.PadButton(engine.GamepadSouth):           "Pad South",
 		action.StickDir(action.LeftStick, action.Up):    "Left Stick Up",
 		action.StickDir(action.RightStick, action.Down): "Right Stick Down",

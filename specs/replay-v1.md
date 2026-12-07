@@ -51,7 +51,7 @@ A run is a number of consecutive ticks with the same `engine.Input`. It starts w
 | 14 | At least one touch is active (M15). | 1 byte, the count `n` of active touches, 1–5, then `n` entries of 20 bytes each: the 4-byte `ID`, then the 8-byte `X` and `Y`. |
 | 15 | At least one gamepad is connected (M15). | 1 byte, the count `m` of connected pads, 1–4, then `m` entries of 9 bytes each: the 1-byte slot, the 2-byte `Buttons`, and one byte each for `LeftX`, `LeftY`, `RightX`, `RightY`, `LeftTrigger`, and `RightTrigger`. |
 
-A coordinate is the 8-byte IEEE 754 bit pattern of the `float64`, so playback reproduces the exact value on every target, including the sign of zero and the payload of a NaN. Coordinates are present exactly when at least one of the two values has a nonzero bit pattern, so a pair of `+0` values is never written and `-0` is. Key bits are the `engine.Keys` values. Bit 25 represents `KeyTab`; older readers reject inputs that use that bit.
+A coordinate is the 8-byte IEEE 754 bit pattern of the `float64`, so playback reproduces the exact value on every target, including the sign of zero and the payload of a NaN. Coordinates are present exactly when at least one of the two values has a nonzero bit pattern, so a pair of `+0` values is never written and `-0` is. Key bits are the `engine.Keys` values. Bit 25 represents `KeyTab`; older readers reject inputs that use that bit. Bits 26 to 31 represent `KeyF1` to `KeyF6`; every bit is now assigned, so no key bit is unknown.
 
 Touches are written in their order in `Input.Touches`, which lists active touches first, and every entry is active, so its `ID` is nonzero; `Active` is not stored. A touch's coordinates are always written, including `+0`. Pads are written in increasing slot order, each slot 0–3 at most once, and every entry is connected; `Connected` is not stored. Stick bytes are the two's complement of the `int8` values. A run whose input has no active touch and no connected pad sets neither bit 14 nor bit 15, so it has exactly the bytes it had before M15 added them.
 
@@ -72,7 +72,7 @@ Every recording has exactly one encoding. Adjacent runs differ in at least one f
 - a start state longer than 1 MiB;
 - more than 1,048,576 ticks, more runs than ticks, or more runs than the remaining bytes could hold at 6 bytes each;
 - more checkpoints than ⌊`T` / interval⌋ + 1, or than the remaining bytes could hold at 12 bytes each;
-- a run with a tick count of 0, unknown key bits, or a present field that is zero;
+- a run with a tick count of 0, or a present field that is zero;
 - a touch list with a count of 0 or more than 5, or with an entry whose `ID` is 0, which is how an inactive touch would read; the count is checked before any entry is read;
 - a pad list with a count of 0 or more than 4, or with a slot above 3, a repeated slot, or slots out of increasing order; the count is checked before any entry is read;
 - adjacent runs with the same input;
@@ -115,6 +115,7 @@ Unit tests cover round trips of every input field, including touches and pads, a
 ## Changes
 
 - **M15.** Bits 14 and 15, which version 1 required to be zero, now mark touch and gamepad lists, as [RFC 0016](../rfcs/0016-m15-audio-mixing-vision-and-platform-reach.md#replays-and-the-new-input) proposed. The version stays 1: every earlier recording, and every recording whose input has no active touch and no connected pad, has the same bytes. A decoder from before M15 rejects a recording that uses the new bits as having unknown flags.
+- **Function keys.** Bits 26 to 31 of the key masks, which version 1 required to be zero, now represent `KeyF1` to `KeyF6`. The version stays 1: every recording whose input uses none of these keys has the same bytes. A decoder from before this change rejects a recording that uses one of them as having unknown key bits.
 
 ## References
 

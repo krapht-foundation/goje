@@ -127,12 +127,17 @@ func runLoop(
 				sounds.unlock(window)
 			}
 			if key := gameKey(e.Get("code").String()); key != 0 {
-				if key == engine.KeyTab && kind == "keydown" &&
+				if (key == engine.KeyTab || key >= engine.KeyF1) && kind == "keydown" &&
 					(e.Get("shiftKey").Bool() || e.Get("ctrlKey").Bool() ||
 						e.Get("altKey").Bool() || e.Get("metaKey").Bool()) {
-					break // Modified Tab still navigates browser focus and tabs.
+					break // Modified Tab and function keys still run the browser's shortcuts.
 				}
-				e.Call("preventDefault")
+				if key != engine.KeyF5 {
+					// F5 keeps reloading the page so that a developer can reload; the
+					// other function keys would open help (F1), find next (F3), or move
+					// focus off the canvas (F6) while the game reads them.
+					e.Call("preventDefault")
+				}
 				switch {
 				case key == engine.KeyShift || key == engine.KeyControl:
 					// Either physical key holds the logical key, which the event's
@@ -399,6 +404,8 @@ func gameKey(code string) engine.Keys {
 		return engine.KeyF
 	case "Tab":
 		return engine.KeyTab
+	case "F1", "F2", "F3", "F4", "F5", "F6":
+		return engine.KeyF1 << (code[len("F")] - '1')
 	case "Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9":
 		return engine.Key1 << (code[len("Digit")] - '1')
 	default:

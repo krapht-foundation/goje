@@ -135,6 +135,12 @@ var keyNames = map[engine.Keys]string{
 	engine.Key8:          "8",
 	engine.Key9:          "9",
 	engine.KeyTab:        "Tab",
+	engine.KeyF1:         "F1",
+	engine.KeyF2:         "F2",
+	engine.KeyF3:         "F3",
+	engine.KeyF4:         "F4",
+	engine.KeyF5:         "F5",
+	engine.KeyF6:         "F6",
 }
 
 var padNames = [16]string{

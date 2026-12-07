@@ -56,6 +56,18 @@ const (
 	Key9
 	// KeyTab is the Tab key, used for switching a view.
 	KeyTab
+	// KeyF1 is the F1 function key.
+	KeyF1
+	// KeyF2 is the F2 function key.
+	KeyF2
+	// KeyF3 is the F3 function key.
+	KeyF3
+	// KeyF4 is the F4 function key.
+	KeyF4
+	// KeyF5 is the F5 function key.
+	KeyF5
+	// KeyF6 is the F6 function key.
+	KeyF6
 )
 
 // Has reports whether all the specified keys are in the set.
