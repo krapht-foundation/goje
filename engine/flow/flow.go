@@ -75,6 +75,16 @@ func New(root Factory) engine.SceneFactory {
 	return func() engine.Scene { return &stack{root: root} }
 }
 
+// Top returns the screen on top of the stack that scene is, or nil when scene is not a stack made
+// by New. It is for tests, which can tell by it which screen a game is on after an update.
+func Top(scene engine.Scene) Scene {
+	s, ok := scene.(*stack)
+	if !ok || len(s.scenes) == 0 {
+		return nil
+	}
+	return s.scenes[len(s.scenes)-1]
+}
+
 // stack is the engine.Scene that holds the screens.
 type stack struct {
 	root   Factory

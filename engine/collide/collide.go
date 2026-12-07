@@ -328,13 +328,16 @@ func (w *World) newIndex(kind string, shapes []Shape) (index, error) {
 		if i > 0 && s.ID == ix.shapes[i-1].ID {
 			return index{}, fmt.Errorf("%w: duplicate %s ID %d", ErrInvalid, kind, s.ID)
 		}
-		if !s.wellFormed() || !w.contains(s.Footprint) {
+		if !s.wellFormed() {
 			return index{}, fmt.Errorf(
-				"%w: %s %d must be non-empty and inside the board",
+				"%w: %s %d needs a non-empty footprint and vertical extent, and a footprint that suits its kind",
 				ErrInvalid,
 				kind,
 				s.ID,
 			)
+		}
+		if !w.contains(s.Footprint) {
+			return index{}, fmt.Errorf("%w: %s %d must be inside the board", ErrInvalid, kind, s.ID)
 		}
 		x0, y0, x1, y1 := cells(s.Footprint)
 		for y := y0; y <= y1; y++ {

@@ -30,6 +30,30 @@ Call `platform.Run(ctx, config, factory)` from `main`, importing `github.com/kra
 
 ## Play an animated sprite
 
+A sprite asset is one PNG sheet and one JSON document that names clips as lists of rectangles on the sheet. This is the smallest document, with one clip of two frames:
+
+```json
+{
+  "version": 1,
+  "clips": [
+    {
+      "name": "idle",
+      "frames": [
+        {"x": 0, "y": 0, "width": 16, "height": 16, "pivotX": 8, "pivotY": 16, "ticks": 30},
+        {"x": 16, "y": 0, "width": 16, "height": 16, "pivotX": 8, "pivotY": 16, "ticks": 30}
+      ]
+    }
+  ]
+}
+```
+
+- Every key is lowercase camel case and is required. A missing, unknown, or duplicate key is an error, so a generator written with Go's default capitalized field names is rejected; add `json` tags.
+- `name` starts with a lowercase letter and uses lowercase letters, digits, and underscores, up to 32 bytes. A document holds 1 to 32 clips.
+- `x`, `y`, `width`, and `height` are a rectangle in sheet pixels, and it must lie inside the PNG. `pivotX` and `pivotY` are offsets from the rectangle's upper-left corner, so a bottom-edge pivot lets a sprite stand on its anchor.
+- `ticks` is how many simulation ticks to show the frame, from 1 to 3,600. A tick is 1/60 second.
+
+[Version 2](../specs/sprite-sheet-v2.md) adds frame events and hitboxes. [Sprite sheet v1](../specs/sprite-sheet-v1.md) gives the exact rules and limits, and `cmd/goje/template/assets/tomato.json` in a checkout is a complete example. Check a pair with `go run github.com/krapht-foundation/goje/cmd/spritecheck SHEET.png CLIPS.json`. `projectcheck` checks the level and the ground tile of a game, not its sprites, as [the level guide](levels.md#validate-a-project-from-the-command-line) explains.
+
 Load the PNG and clip JSON with [`sprite.Decode`](../specs/sprite-sheet-v1.md) before launching the host. Copy the sheet into the game's launch image. Resolve each clip name once, check that it exists, then call `clip.InAtlas(offset)` with the sheet's upper-left position in that image. Share the returned clips across actors.
 
 Give each actor a `sprite.Player`. Select the initial clip with `player.Step(idle)` in `Enter`. In each `Update`, call `player.Step` once with the clip the game chose for that tick. Changing clips starts at the first frame; passing the same clip advances it. Restart creates a fresh player, not a new sheet or launch image.
@@ -61,9 +85,50 @@ err := platform.Run(ctx, config, newScene)
 
 Read the result only after `Run` returns. The host does not execute game exporters, record raw input or game data, or transmit a report. The caller owns the finished trace and decides whether to inspect or serialize it. The [reference playground](playground.md#capture-a-local-run) shows how to view a capture on desktop and web.
 
+## Show a frame rate while developing
+
+No clock is available to `Update`, and `platform.Diagnostics.Result` is filled only after `Run` returns, so neither gives a live number. A development overlay can make one, under three rules:
+
+- Keep its state outside the scene's `StateHash`, its snapshot, and the replay.
+- Never read it from the game rules in `Update`. It may be switched on and off from `Update`, because that does not change the simulation.
+- Take the number from a wall clock that `Draw` reads and that decides only what the overlay prints, or from a counter of frames drawn per 60 ticks that `Update` turns into a rate once a second. The counter needs no clock, but it assumes the host runs 60 updates a second.
+
+`engine.Keys` has no function keys, so toggle the overlay with a letter such as `engine.KeyF`:
+
+```go
+type overlay struct {
+	on     bool
+	frames int
+	since  time.Time
+	rate   int
+}
+
+// toggle is called from Update.
+func (o *overlay) toggle(in engine.Input) {
+	if in.Pressed.Has(engine.KeyF) {
+		o.on = !o.on
+	}
+}
+
+// draw is called from Draw. The clock only decides what the overlay prints.
+func (o *overlay) draw(c engine.Canvas, face font.Face) {
+	o.frames++
+	if now := time.Now(); now.Sub(o.since) >= time.Second {
+		o.rate, o.frames, o.since = o.frames, 0, now
+	}
+	if o.on {
+		face.Draw(c, fmt.Sprintf("FPS %d", o.rate), 4, 4, 1, color.NRGBA{R: 255, G: 255, B: 255, A: 255})
+	}
+}
+```
+
+This is the one sanctioned exception to the rule that `Draw` changes nothing the simulation reads: `Draw` changes the overlay's counter, and only the overlay reads it. Leave the overlay off by default, or build it only into a development binary, so that players do not see it.
+
 ## Choose a view for the game
 
 The scene runtime and canvas do not require a projection. A 2D game can draw and pick directly in logical pixels. A 2.5D game can keep gameplay on a flat ground plane, project it for presentation, and draw elevated or depth-sorted visuals. The same game can use different views for different scenes.
+
+`engine.Camera` works on any pixel space, flat or isometric: at `Zoom: 1`, `canvas.Push(cam.Affine())` scrolls a flat world. The [top-down guide](topdown.md#scroll-with-a-camera) shows a camera, the visible-cell loop, and picking for a square-cell game.
 
 Goje aims to support games that mix 2D and 2.5D presentation, including the kind of variety seen in *Cult of the Lamb*. The current canvas can draw flat and isometric scenes with sprites. It does not yet provide a general mesh renderer or a ready-made pipeline for 2D characters in 3D environments.
 

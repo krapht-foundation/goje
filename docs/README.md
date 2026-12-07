@@ -4,6 +4,8 @@ Goje is a Go game framework and toolchain in development. The project is focused
 
 The [runtime guide](runtime.md) explains how to step a scene headlessly, launch it on desktop or web, and collect a local diagnostics report. The [M1 performance baseline](runtime-baseline.md) documents how to measure the cost of diagnostics on both hosts. [Text and UI](text-and-ui.md) now covers wrapping, layout, and string tables. [Animation data](animation.md) shows clip events, hitboxes, and the clip state machine. [Effects](effects.md) explains particles, camera shake, and screen flash, and the rule that keeps them out of the simulation. [Large-map drawing](tilemap-performance.md) explains how to draw only the cells and items the camera can show, with its budget and measurements.
 
+The [top-down guide](topdown.md) shows how to make a square-cell game with a camera that scrolls over a large level, with the vertical ranges, ground tiles, picking, draw order, and facing it needs.
+
 The [level authoring guide](levels.md) shows how to edit, export, and play a Goje level with collision zones and authored sight.
 
 The [brand asset guide](brand/) covers the Goje logo and the Android, iOS, and web icon sets.
@@ -32,8 +34,9 @@ The guides name packages by their last element. These are the full import paths 
 
 | Name in the guides | Import path suffix |
 | --- | --- |
-| `engine`, `platform`, `project`, `level`, `font`, `ui`, `sprite`, `audio`, `tile`, `update` | The same name: `/engine`, `/platform`, and so on. |
-| `fixed`, `rng`, `collide`, `dynamics`, `steer`, `grid`, `vision`, `flow`, `replay`, `save` | `/engine/` followed by the name, for example `/engine/fixed` and `/engine/flow`. |
+| `engine`, `platform`, `project`, `level`, `font`, `ui`, `sprite`, `audio`, `tile`, `update`, `assets`, `locale`, `netlink`, `diagnostics` | The same name: `/engine`, `/platform`, and so on. |
+| `fixed`, `rng`, `collide`, `dynamics`, `steer`, `grid`, `vision`, `flow`, `replay`, `save`, `action`, `effects`, `lockstep`, `matchlog`, `rollback`, `desync` | `/engine/` followed by the name, for example `/engine/fixed` and `/engine/flow`. |
+| `gmath` | `/engine/gmath`. It holds `Affine`, which `engine.Canvas.Push` takes, so a game that draws a transformed sprite imports it. |
 
 `go doc` takes the same paths, for example `go doc github.com/krapht-foundation/goje/engine/collide`.
 

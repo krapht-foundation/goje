@@ -2,9 +2,11 @@ package engine
 
 import "github.com/krapht-foundation/goje/engine/gmath"
 
-// Camera pans and uniformly scales a projected isometric view. CenterX and
-// CenterY are unzoomed projected pixels. Width and Height are logical viewport
-// pixels. Dimensions and Zoom must be positive, and all fields must be finite.
+// Camera pans and uniformly scales a view of any pixel space: the projected
+// pixels of an isometric world, or the pixels of a flat top-down or side-on
+// one, for which Affine at Zoom 1 scrolls the drawing. CenterX and CenterY are
+// unzoomed projected pixels. Width and Height are logical viewport pixels. Dimensions and Zoom must
+// be positive, and all fields must be finite.
 // The camera does not know about the framebuffer or letterboxing.
 type Camera struct {
 	CenterX, CenterY float64

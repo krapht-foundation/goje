@@ -17,7 +17,7 @@ Goje owns exact arithmetic, shape overlap, movement against static solids and ag
 
 ### Worlds
 
-- `collide.New` builds an immutable world for a board of 1–128 tiles on each side from a list of solids and a list of triggers. Each shape must have a non-empty footprint and vertical extent and lie inside the board. IDs must be unique within each list; a solid and a trigger may share an ID. A world holds at most 65,536 solids and 65,536 triggers.
+- `collide.New` builds an immutable world for a board of 1–128 tiles on each side from a list of solids and a list of triggers. Each shape must have a non-empty footprint and vertical extent and lie inside the board, and the error names which of these is wrong. IDs must be unique within each list; a solid and a trigger may share an ID. A world holds at most 65,536 solids and 65,536 triggers.
 - A world is safe for concurrent use. Games replace the world to add or remove shapes.
 
 ### Moving

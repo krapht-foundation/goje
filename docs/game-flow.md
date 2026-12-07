@@ -21,7 +21,7 @@ func (*pause) Update(t engine.Tick) (flow.Result, error) {
 }
 ```
 
-`Update` returns what the stack does next: `flow.Push(factory)` enters a screen over this one, `flow.Pop()` leaves this one, `flow.Replace(factory)` swaps it, `flow.Engine(engine.Restart())` hands a runtime transition to the runtime, and the zero `flow.Result` does nothing. Only the top screen updates, so a game under a pause does not tick. A screen that implements `Transparent() bool` and returns true lets the one below be drawn first.
+`Update` returns what the stack does next: `flow.Push(factory)` enters a screen over this one, `flow.Pop()` leaves this one, `flow.Replace(factory)` swaps it, `flow.Engine(engine.Restart())` hands a runtime transition to the runtime, and the zero `flow.Result` does nothing. Only the top screen updates, so a game under a pause does not tick. A screen that implements `Transparent() bool` and returns true lets the one below be drawn first. In a test, build the stack with `flow.New(root)()`, call `Enter` and `Update` on it directly, and use `flow.Top(scene)` to see which screen is on top after an update; it returns nil for a scene that is not a flow stack.
 
 A stack holds at most 8 screens. A recording of a session that pauses replays, because the recorder sees every tick. The stack's hash is the depth and the hashes of the screens that have one, and its snapshot is the root's, so a saved game holds the game and none of the menus above it.
 

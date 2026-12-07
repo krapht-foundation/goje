@@ -11,7 +11,7 @@ go install github.com/krapht-foundation/goje/cmd/goje@v0.1.1
 goje new my-game
 ```
 
-[Start your first game](docs/first-game.md) explains what you get, and the [tutorial](docs/tutorial/README.md) builds a complete game in six lessons. `v0.1.1` is a preview, and the [stability guide](docs/stability.md) says what a version promises.
+[Start your first game](docs/first-game.md) explains what you get, and the [tutorial](docs/tutorial/README.md) builds a complete game in six lessons. `v0.1.1` is a preview, and the [stability guide](docs/stability.md) says what a version promises. For a game seen from above, read [Make a top-down game](docs/topdown.md).
 
 The reference [playground](docs/playground.md) runs an isometric courtyard on desktop and web. Build maps and [author sight](docs/levels.md#set-what-units-can-see) in the Level Builder. The other browser tools edit [tiles](docs/playground.md#draw-a-ground-tile-in-the-browser), [sprite art](docs/playground.md#draw-pixel-art-in-the-browser), [sprite clips](docs/playground.md#author-sprite-clips-in-the-browser), [sounds and music](docs/audio.md), and [bitmap fonts](docs/text-and-ui.md#make-your-own-font).
 

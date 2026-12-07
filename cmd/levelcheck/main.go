@@ -1,4 +1,5 @@
-// Command levelcheck validates a Goje level for the reference courtyard.
+// Command levelcheck validates a Goje level against the reference courtyard's rules: one scout
+// and one lookout, and no other placement. A game's own level is checked with projectcheck.
 package main
 
 import (
@@ -11,7 +12,10 @@ import (
 
 func main() {
 	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: levelcheck LEVEL.json")
+		fmt.Fprintln(
+			os.Stderr,
+			"usage: levelcheck LEVEL.json (courtyard rules only; use projectcheck for a game's own level)",
+		)
 		os.Exit(2)
 	}
 	if err := check(os.Args[1]); err != nil {

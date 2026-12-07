@@ -89,7 +89,7 @@ The courtyard still needs exactly one `scout` and one `lookout`, and `levelcheck
 
 After `make setup-web`, run `make build-level-editor` and then `PLAYWRIGHT_BROWSERS_PATH=.build/playwright node scripts/smoke-placement-editor.mjs` to add scouts and guards with the pointer, the keyboard, and typed cells in Chromium, change a kind, delete a placement, undo and redo, and export and reopen the level.
 
-## Validate a level from the command line
+## Validate the courtyard level from the command line
 
 A Goje level is a JSON document with walkable cells, walls, named placements, from version 2, collision zones, from version 3, a sight radius, and, from version 4, ground surfaces and layers. Edit the [authored courtyard](../cmd/playground/levels/courtyard.json) in a text editor, then validate it from the repository root:
 
@@ -97,7 +97,9 @@ A Goje level is a JSON document with walkable cells, walls, named placements, fr
 go run ./cmd/levelcheck cmd/playground/levels/courtyard.json
 ```
 
-Replace a `#` with `.` in one of the courtyard rows to open that ground cell. `levelcheck` reports the version, the board size, the placement count, and the zone, surface, and layer counts, or points to a malformed field or invalid cell. The courtyard needs one `scout` and one `lookout`; the validator checks the same rule and never rewrites the file, so it rejects the skirmish level, which lists several scouts and guards.
+`levelcheck` is the courtyard's checker and not a general one. Besides the level format, it enforces the courtyard's placements: exactly one `scout` and one `lookout`, and nothing else. It rejects any other level that decodes, including the skirmish level, which lists several scouts and guards, and a level for a new game, with an error such as `kind "player" is not one the reference courtyard uses (scout or lookout)`. To check the level of your own game, use [`projectcheck`](#validate-a-project-from-the-command-line).
+
+Replace a `#` with `.` in one of the courtyard rows to open that ground cell. `levelcheck` reports the version, the board size, the placement count, and the zone, surface, and layer counts, or points to a malformed field or invalid cell. It never rewrites the file.
 
 Other games can use `level.Decode` with a reader they supply. The decoder validates geometry and identifier syntax; the game must decide which placement kinds it can instantiate. See the [v1](../specs/level-v1.md), [v2](../specs/level-v2.md), [v3](../specs/level-v3.md), and [v4](../specs/level-v4.md) format specifications for coordinates, bounds, and compatibility.
 
@@ -111,7 +113,7 @@ Put a Level Builder export and a Tile Maker PNG in the same project directory. N
 go run ./cmd/projectcheck path/to/project
 ```
 
-`projectcheck` validates the paths and both assets without rewriting them, and reports the level's version and its surface and layer counts. Unlike `levelcheck`, it does not enforce the courtyard's placement rules. A Go game can call `project.Load` with a filesystem rooted at its `goje.json` and then validate the placement kinds it supports.
+`projectcheck` validates the paths and both assets without rewriting them, and reports the level's version, its size, its surface and layer counts, and the ground tile's size. Unlike `levelcheck`, it does not enforce the courtyard's placement rules, so use it for the level and ground tile of a new game. For example, from the game that `goje new` creates, after `go mod tidy`, run `go run github.com/krapht-foundation/goje/cmd/projectcheck assets`, which prints `assets: valid project (level version 1, 10 × 7 cells, 0 surfaces, 0 layers, ground 32 × 16 pixels, no autotile set)`. It does not read sprite or sound files: check a sprite with `go run github.com/krapht-foundation/goje/cmd/spritecheck SHEET.png CLIPS.json`, and a sound by decoding it with `audio.DecodeWAV` in a test. A Go game can call `project.Load` with a filesystem rooted at its `goje.json` and then validate the placement kinds it supports.
 
 ## Route a unit on the ground grid
 

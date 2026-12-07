@@ -10,7 +10,7 @@ Goje owns the order in which a stack calls its scenes, the sources and edges of 
 
 - `flow.Scene` has `Enter() error`, `Update(engine.Tick) (flow.Result, error)`, `Draw(engine.Canvas)`, and `Exit()`, with the lifecycle rules of `engine.Scene`: `Exit` is called only after a successful `Enter`.
 - `flow.Factory` is `func() flow.Scene`. `flow.New(root flow.Factory) engine.SceneFactory` returns the factory of one `engine.Scene`, the stack. The stack's `Enter` enters the root. A failed `Enter` of the root fails the stack's `Enter`.
-- A `flow.Result` has one of: nothing, `flow.Push(factory)`, `flow.Pop()`, `flow.Replace(factory)`, or `flow.Engine(transition)`, which the stack returns from its own `Update` as the `engine.Transition` it gives the runtime. `Engine(engine.Restart())` makes a new stack from the same root.
+- A `flow.Result` has one of: nothing, `flow.Push(factory)`, `flow.Pop()`, `flow.Replace(factory)`, or `flow.Engine(transition)`, which the stack returns from its own `Update` as the `engine.Transition` it gives the runtime. `Engine(engine.Restart())` makes a new stack from the same root. `flow.Top(scene)` returns the screen on top of a stack made by `New`, and nil for any other scene, so that a test can tell which screen a game is on.
 - `Update` calls the top scene only, with the same `engine.Tick`. Then it applies the result before the next call:
   - *Push* creates the scene and calls its `Enter`. If `Enter` fails the stack is unchanged and `Update` returns the error. A stack has at most 8 scenes, and a ninth push is the error `flow.ErrDepth`.
   - *Pop* calls the top scene's `Exit` and removes it. Popping the only scene is `flow.ErrEmpty`.

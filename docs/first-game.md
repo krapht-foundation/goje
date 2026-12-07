@@ -32,11 +32,13 @@ The command writes `go.mod`, `main.go`, an `assets` directory, a `README.md` tha
 
 The same code runs in a desktop window and in a browser. Nothing in it names a platform.
 
+When you change `Update`, test the rule without a window, as [Test your scene](runtime.md#test-your-scene) shows.
+
 ## Change the room
 
 Open `assets/arena.json` in the [Level Builder](levels.md). A `#` cell is a wall and a `.` cell is floor. The `tomato` placement says where the tomato starts. The window grows or shrinks to fit the room, and each cell is 32 pixels square.
 
-Draw a ground tile in the [Tile Maker](playground.md#draw-a-ground-tile-in-the-browser), a 32 by 16 pixel PNG, and save it as `assets/floor.png`. Make a sound in the [Sound Maker](playground.md#make-a-sound-effect-in-the-browser) and save it as `assets/pop.wav`. To change the tomato, draw a sheet in the [Pixel Art Maker](playground.md#draw-pixel-art-in-the-browser), describe its `idle` and `move` clips in the [Sprite Clip Editor](playground.md#author-sprite-clips-in-the-browser), and save both as `assets/tomato.png` and `assets/tomato.json`.
+Draw a ground tile in the [Tile Maker](playground.md#draw-a-ground-tile-in-the-browser), a 32 by 16 pixel PNG, and save it as `assets/floor.png`. The tile is 32 by 16 pixels even though a cell is 32 by 32; the [top-down guide](topdown.md#draw-ground-in-32-by-16-tiles) explains how to draw it on a square cell. Make a sound in the [Sound Maker](playground.md#make-a-sound-effect-in-the-browser) and save it as `assets/pop.wav`. To change the tomato, draw a sheet in the [Pixel Art Maker](playground.md#draw-pixel-art-in-the-browser), describe its `idle` and `move` clips in the [Sprite Clip Editor](playground.md#author-sprite-clips-in-the-browser), and save both as `assets/tomato.png` and `assets/tomato.json`.
 
 Check the files before you run the game. From your game's directory:
 
@@ -65,3 +67,5 @@ The scaffold's scene returns `engine.Restart()` and `engine.Replace`, which suit
 ## Next step
 
 The [tutorial](tutorial/README.md) builds a game like this one in six lessons, starting from the code of `goje new`, and ends with a title screen, a saved best score, and a packaged release.
+
+If your game is seen from above, with a camera that scrolls over a level larger than the screen, read [Make a top-down game](topdown.md) next. It covers the vertical ranges that collision wants, the camera, picking a cell from a click, and drawing in y order.

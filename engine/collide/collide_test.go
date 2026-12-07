@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/krapht-foundation/goje/engine/collide"
@@ -276,6 +277,19 @@ func TestNewRejectsMalformedWorlds(t *testing.T) {
 		if _, err := build(); !errors.Is(err, collide.ErrInvalid) {
 			t.Errorf("%s: err = %v, want ErrInvalid", name, err)
 		}
+	}
+	// The error names the field that is wrong: a trigger with no vertical extent is not reported as
+	// being outside the board, and a trigger outside the board is not reported as empty.
+	_, noHeight := collide.New(4, 4, nil, []collide.Shape{{ID: 7, Footprint: good.Footprint}})
+	_, outside := collide.New(4, 4, nil, []collide.Shape{solid(7, tiles(3, 3, 5, 4))})
+	if noHeight == nil ||
+		!strings.Contains(
+			noHeight.Error(),
+			"trigger 7 needs a non-empty footprint and vertical extent",
+		) ||
+		outside == nil ||
+		!strings.Contains(outside.Error(), "trigger 7 must be inside the board") {
+		t.Errorf("errors do not name their causes:\n%v\n%v", noHeight, outside)
 	}
 	// A solid and a trigger may share an ID: the lists are separate.
 	if _, err := collide.New(4, 4, []collide.Shape{good}, []collide.Shape{good}); err != nil {

@@ -27,6 +27,17 @@ func (s *Scene) Restore(data []byte) error { ... }
 
 A scene that implements `engine.Hasher` gets a checkpoint every 60 ticks and on the last tick, so playback detects where a session first went differently. A scene that implements `engine.Snapshotter` can be saved, and its replays can start from a loaded save. Without `StateHash`, a replay still plays, but nothing checks it.
 
+### What to put in a hash
+
+Hash plain data only: numbers, booleans, fixed-point values, and IDs, fed to the hash in a fixed order. Never hash:
+
+- a pointer, because its address differs between runs;
+- a map in iteration order, because Go randomizes it; hash the keys in sorted order instead;
+- a presentation object, such as a `sprite.Player`, which holds clip data that has no meaning for the rules and is not the same in every process;
+- the text that `fmt.Appendf("%v")` makes of a struct that holds any of those, because it prints pointer addresses and internal fields and so differs between processes.
+
+Keep animation and other presentation state out of the structs that you hash. A flow stack hashes only the screens that implement `StateHash`, as the [game flow guide](game-flow.md) says, so give the title and end screens one when a run depends on them, for example when the ticks that the title waited seed the run. Without it, two sessions that differ on those screens can end with the same final hash.
+
 ## Seed a run
 
 A game that wants a different layout on every run, such as the pipes of a flapping game, needs a seed that differs between runs and still replays. Goje has no launch seed, and a factory receives no input and no tick, so take the seed from what the player did. Count the ticks that the title or game-over screen waited, and pass the count to the factory of the next scene:
@@ -132,6 +143,8 @@ if errors.As(err, &divergence) {
 ```
 
 Keep a recorded session as a test fixture and verify it on every target to catch changes in behavior and differences between targets.
+
+To test a single rule without a recording, call the scene's `Update` directly, as [Test your scene](runtime.md#test-your-scene) shows.
 
 ## Save and load
 

@@ -283,3 +283,28 @@ func TestARecordedRunThatPausesReplaysToTheSameHash(t *testing.T) {
 		t.Fatalf("%d ticks recorded", n)
 	}
 }
+
+func TestTopNamesTheScreenOnTopOfTheStack(t *testing.T) {
+	var calls log
+	game := &fake{name: "game", log: &calls, results: []flow.Result{flow.Pop()}}
+	title := &fake{name: "title", log: &calls, results: []flow.Result{flow.Push(factory(game))}}
+	scene := start(t, title)
+	if flow.Top(scene) != flow.Scene(title) {
+		t.Fatalf("Top = %v, want the title", flow.Top(scene))
+	}
+	if _, err := scene.Update(engine.Tick{}); err != nil {
+		t.Fatal(err)
+	}
+	if flow.Top(scene) != flow.Scene(game) {
+		t.Fatalf("after a push Top = %v, want the game", flow.Top(scene))
+	}
+	if _, err := scene.Update(engine.Tick{}); err != nil {
+		t.Fatal(err)
+	}
+	if flow.Top(scene) != flow.Scene(title) {
+		t.Fatalf("after the game pops Top = %v, want the title", flow.Top(scene))
+	}
+	if flow.Top(nil) != nil {
+		t.Error("Top of a scene that is not a stack should be nil")
+	}
+}

@@ -36,7 +36,11 @@ func Resolve(board level.Board) (Layout, error) {
 		case "lookout":
 			spawn = &layout.Lookout
 		default:
-			return Layout{}, fmt.Errorf("placement ID %d: unknown reference kind %q", p.ID, p.Kind)
+			return Layout{}, fmt.Errorf(
+				"placement ID %d: kind %q is not one the reference courtyard uses (scout or lookout)",
+				p.ID,
+				p.Kind,
+			)
 		}
 		if spawn.ID != 0 {
 			return Layout{}, fmt.Errorf("placement ID %d: unexpected second %s", p.ID, p.Kind)

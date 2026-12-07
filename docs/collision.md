@@ -41,6 +41,7 @@ events = tracker.Update(events[:0], []collide.Shape{scout})
 ```
 
 - A body is blocked only by solids whose vertical extent overlaps its own. Give a bridge a deck that starts above your characters' heads and they walk beneath it.
+- A flat game, such as a top-down dungeon, picks one range for walls and one for bodies, for example 0 to 32 and 0 to 16. The [top-down guide](topdown.md#choose-the-vertical-ranges-once) explains the convention and the hole that a body above a wall falls through.
 - `Move` stops the body flush against what blocks it and reports the contact for each axis. A step that lands exactly flush is not blocked.
 - Keep per-tick speed in your game. Convert to drawing positions with `Num.Float64` at the end of the tick; never feed floats back into the simulation.
 - Reuse the `events` and result buffers between ticks. After they have grown, a tick allocates nothing.
@@ -139,5 +140,45 @@ world, err := collide.New(width, height, solids, triggers)
 ```
 
 A zone keeps its own ID, so read `board.Zones()` to find out which ID is the deck and which is the door, by `Kind`. Do not rely on the numbers: they change when an author adds or deletes zones. A wall cell has the ID `collide.WallID(width, x, y)`.
+
+### Keep IDs apart
+
+An ID must be unique within its list: `collide.New` refuses two solids with one ID, or two triggers with one ID, with an error such as `duplicate trigger ID 2`. `LevelShapes` assigns them like this:
+
+- A wall cell is a solid with the ID `collide.WallID(width, x, y)`, which is `collide.WallIDBase + y*width + x`. `WallIDBase` is `1<<32`, above every zone ID, so a wall never clashes with a zone.
+- A zone keeps the ID it has in the level, an integer from 1 to 4,294,967,295. A zone with the role `trigger` is a trigger, and a zone with the role `solid` is a solid, so the level's zones share the ID space of the shapes your game adds.
+
+A game that adds triggers for pickups, or solids of its own, must give them IDs that no zone of the level uses, for example numbers below 100 while the level's zones start at 101. Pick the split once and write it in a comment next to the constants, because a clash appears only when the level and the code meet.
+
+### Open a door
+
+A `World` is immutable, so opening a door replaces it. Draw the door as a solid zone in the Level Builder. At load, build two worlds: one with every solid, and one without the door's. Play with the first, and when the last key is taken, build a new `Tracker` for the second and carry the overlaps across, so that a body already standing in a trigger reports no entry again:
+
+```go
+var doorID uint64
+for z := range board.Zones() {
+	if z.Kind == "door" {
+		doorID = uint64(z.ID)
+	}
+}
+closed, err := collide.New(width, height, solids, triggers)
+if err != nil {
+	return err
+}
+open, err := collide.New(width, height,
+	slices.DeleteFunc(slices.Clone(solids), func(s collide.Shape) bool { return s.ID == doorID }), triggers)
+if err != nil {
+	return err
+}
+
+// When the last key is taken:
+overlaps := tracker.AppendOverlaps(nil)
+world, tracker = open, collide.NewTracker(open)
+if err := tracker.Restore(overlaps); err != nil {
+	return err
+}
+```
+
+Draw the door only while `world` is `closed`. Both worlds share the triggers, so `Restore` accepts every pair. Keep both worlds in the scene, built once, and not in the `StateHash`: the hash needs only whether the door is open.
 
 A `World` cannot change during a tick. The [measurements](collision-performance.md) show the cost of 2,048 moving bodies and of a 128 against 128 fight on both targets.

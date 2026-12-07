@@ -39,7 +39,7 @@ Mute and volume belong to the game. Multiply the gain you pass by your volume se
 
 A music track is a prepared mono 48 kHz clip that the host loops. You can render a score at startup as shown below, or load a mono 48 kHz, 16-bit FLAC with `audio.DecodeFLAC`. FLAC saves space in the bundle; after decode it uses the same memory and playback path as a score. The [FLAC specification](../specs/music-flac-m18.md) gives the limits and the Beacon conversion recipe. Pass at most 16 tracks in `platform.Config.Music`; the index is the track number.
 
-Write a score in the Sound Maker's Music panel, or by hand following the [score specification](../specs/music-m17.md):
+Write a score in the Sound Maker's Music panel, by hand following the [score specification](../specs/music-m17.md), or [in code](#generate-sounds-and-music-in-code):
 
 ```go
 //go:embed theme.json
@@ -65,6 +65,49 @@ tick.StopMusic(1000)                  // match over
 ```
 
 Music is not cleared with sounds. It keeps playing across scene changes, restarts, and focus loss, and stops only when asked or when the game ends. Requests made before the browser's first click are kept and take effect then. Music requests share the 64-request queue with sounds, so request music when it should change, not on every update. The music track plays centered at its gain, on top of the sounds, so leave room for both: keep the music gain well below 1.
+
+## Generate sounds and music in code
+
+The Sound Maker is the usual way to make an effect or a score. A game, or a tool that builds its assets, can also make them in Go, which suits effects that are a simple formula and themes that are a few notes.
+
+`audio.EncodeWAV(pcm)` wraps packed little-endian signed 16-bit mono samples at `audio.SampleRate` in a WAV file that `audio.DecodeWAV` accepts. It refuses empty input, a partial sample, and a clip longer than three seconds. `audio.EncodeScore(score)` writes a `Score` in the canonical JSON that the Sound Maker opens. A `Score` has a tempo, a loop length in sixteenth-note steps, and up to four channels, each with one waveform and its notes. `audio.RenderScore` turns it into a track directly, so a game does not need the file.
+
+```go
+// A 0.15 second blip that falls in pitch and fades out.
+n := audio.SampleRate * 15 / 100
+pcm := make([]byte, 2*n)
+for i := range n {
+	t := float64(i) / audio.SampleRate
+	cycles := 880*t - 2000*t*t // The integral of a frequency that falls from 880 Hz.
+	s := int16(12000 * (1 - float64(i)/float64(n)) * audio.Square.Oscillate(cycles-math.Floor(cycles)))
+	pcm[2*i], pcm[2*i+1] = byte(s), byte(s>>8)
+}
+wav, err := audio.EncodeWAV(pcm) // Write wav to assets/blip.wav to keep it.
+if err != nil {
+	return err
+}
+blip, err := audio.DecodeWAV(bytes.NewReader(wav))
+if err != nil {
+	return err
+}
+
+// A looping two-channel theme: a square melody over a triangle bass.
+score := audio.Score{Version: audio.ScoreVersion, Tempo: 120, Steps: 8, Channels: []audio.Channel{
+	{Waveform: audio.Square, Notes: []audio.Note{
+		{Step: 0, Pitch: 69, Length: 2, Level: 60},
+		{Step: 4, Pitch: 72, Length: 2, Level: 60},
+	}},
+	{Waveform: audio.Triangle, Notes: []audio.Note{{Step: 0, Pitch: 45, Length: 8, Level: 80}}},
+}}
+theme, err := audio.RenderScore(score)
+if err != nil {
+	return err
+}
+config.Sounds = []audio.Clip{blip} // cue 0
+config.Music = []audio.Clip{theme} // track 0
+```
+
+Request them as usual, `tick.PlaySound(0)` for the blip and `tick.PlayMusic(0, 0.6, 500)` once for the theme. Generation uses the `math` package, which is fine here because it runs once at startup and its samples are output, not simulation state. `RenderScore` and `EncodeWAV` give the same bytes for the same input. A score is checked by `Score.Validate`, which `EncodeScore` and `RenderScore` call, so a pitch or length out of range is an error and not a bad sound.
 
 ## Duck the music under a cue
 
