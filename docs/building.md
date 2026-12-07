@@ -10,6 +10,15 @@ Run the command from your game's module, which requires Goje, so that the tool a
 go run github.com/krapht-foundation/goje/cmd/goje build -name my-game -version 1.0.0
 ```
 
+When it finishes, the command prints one line on standard output for each output that it wrote, with the path relative to the current directory when the output is inside it. On a Mac it prints:
+
+```text
+web: dist/web
+desktop: dist/desktop/darwin-arm64/my-game.app
+```
+
+On Linux the `desktop` line names the directory `dist/desktop/linux-amd64`, which holds the executable and its launcher and icon, and on Windows it names `dist/desktop/windows-amd64/my-game.exe`. With `-target web` or `-target desktop` the line of the other target is absent. Messages from the Go compiler and from `codesign` go to standard error.
+
 The package is the current directory unless you name another one, such as `./cmd/my-game`. Useful flags:
 
 - `-o DIR` chooses the output directory, which is `dist` by default.
@@ -50,6 +59,16 @@ go run github.com/krapht-foundation/goje/cmd/goje package -name my-game -version
 - `my-game-1.0.0-darwin-arm64.tar.gz`, `my-game-1.0.0-linux-amd64.tar.gz`, or `my-game-1.0.0-windows-amd64.zip`, the application bundle, the Linux files, or the Windows executable.
 - `SHA256SUMS`, which players check with `sha256sum -c SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS. On Windows, `Get-FileHash FILE` in PowerShell prints a digest to compare.
 
+The command prints the lines of `build` and then one line for each file in `dist/release/`:
+
+```text
+web: dist/web
+desktop: dist/desktop/darwin-arm64/my-game.app
+checksums: dist/release/SHA256SUMS
+release: dist/release/my-game-1.0.0-darwin-arm64.tar.gz
+release: dist/release/my-game-1.0.0-web.zip
+```
+
 Packaging the same build twice gives identical files, and so does building the same sources again with the same Go and C toolchains. Set `SOURCE_DATE_EPOCH` to choose the time stored in the archives; it is 2020-01-01 otherwise.
 
 To publish for macOS, Linux, and Windows, run `package` on each system. The repository's release workflow does this on GitHub-hosted runners for the playground and Beacon and drafts a release when a `v` tag is pushed; use it as a model for your own. Windows has no execute bits, so a web archive packaged there differs from the Unix one in one file mode; the workflow takes the web archive from Linux and macOS and only the desktop archive from Windows.
@@ -86,7 +105,18 @@ Then package with the key:
 go run github.com/krapht-foundation/goje/cmd/goje package -name my-game -version 1.1.0 -sign my-game.key
 ```
 
-`dist/release/` then also holds `SHA256SUMS.sig`, the signature of `SHA256SUMS`, and `update.json`, a signed manifest of the game's name, version, and archives. Publish `my-game.pub` where players can find it. With OpenSSL 3 they check the signature before the checksums:
+`dist/release/` then also holds `SHA256SUMS.sig`, the signature of `SHA256SUMS`, and `update.json`, a signed manifest of the game's name, version, and archives. With `-installer` as well, on a Mac the command prints:
+
+```text
+web: dist/web
+desktop: dist/desktop/darwin-arm64/my-game.app
+checksums: dist/release/SHA256SUMS
+signature: dist/release/SHA256SUMS.sig
+release: dist/release/my-game-1.0.0-darwin-arm64.dmg
+release: dist/release/my-game-1.0.0-darwin-arm64.tar.gz
+release: dist/release/my-game-1.0.0-web.zip
+update manifest: dist/release/update.json
+``` Publish `my-game.pub` where players can find it. With OpenSSL 3 they check the signature before the checksums:
 
 ```sh
 openssl pkeyutl -verify -pubin -inkey my-game.pub -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig

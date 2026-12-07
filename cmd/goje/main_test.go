@@ -2,7 +2,11 @@ package main
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
 	"errors"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -133,5 +137,99 @@ func TestResolveRejects(t *testing.T) {
 	if _, err := resolve(t.Context(), opts); err == nil ||
 		!strings.Contains(err.Error(), "only for the host system") {
 		t.Fatalf("cross desktop error = %v", err)
+	}
+}
+
+func TestPrintArtifactsListsExactlyWhatWasWritten(t *testing.T) {
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name     string
+		opts     options
+		platform string
+		release  bool
+		sign     bool
+		want     string
+	}{
+		{
+			name: "build for the web only", opts: options{out: "dist", web: true},
+			want: "web: dist/web\n",
+		},
+		{
+			name: "build for linux without the web", opts: options{out: "dist", desktop: true},
+			platform: "linux-amd64", want: "desktop: dist/desktop/linux-amd64\n",
+		},
+		{
+			name: "build for macOS", opts: options{out: "dist", name: "game", web: true, desktop: true},
+			platform: "darwin-arm64", want: "web: dist/web\ndesktop: dist/desktop/darwin-arm64/game.app\n",
+		},
+		{
+			name: "build for windows", opts: options{out: "dist", name: "game", desktop: true},
+			platform: "windows-amd64", want: "desktop: dist/desktop/windows-amd64/game.exe\n",
+		},
+		{
+			name: "package for the web only", opts: options{out: "dist", name: "game", web: true},
+			release: true,
+			want:    "web: dist/web\nchecksums: dist/release/SHA256SUMS\nrelease: dist/release/game-1.0.0-web.zip\n",
+		},
+		{
+			name: "signed package for linux", opts: options{out: "dist", name: "game", web: true, desktop: true},
+			platform: "linux-amd64", release: true, sign: true,
+			want: "web: dist/web\ndesktop: dist/desktop/linux-amd64\n" +
+				"checksums: dist/release/SHA256SUMS\nsignature: dist/release/SHA256SUMS.sig\n" +
+				"release: dist/release/game-1.0.0-linux-amd64.tar.gz\nrelease: dist/release/game-1.0.0-web.zip\n" +
+				"update manifest: dist/release/update.json\n",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			fakeBuild(t, "dist")
+			if test.release {
+				var private ed25519.PrivateKey
+				if test.sign {
+					private = key
+				}
+				if err := pack("dist", "game", "1.0.0", test.platform, defaultDate, private); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var out bytes.Buffer
+			g := &game{options: test.opts, platform: test.platform}
+			if err := printArtifacts(&out, g, test.release); err != nil {
+				t.Fatal(err)
+			}
+			if out.String() != test.want {
+				t.Errorf("artifacts =\n%s\nwant\n%s", out.String(), test.want)
+			}
+		})
+	}
+}
+
+func TestPrintArtifactsListsAnInstallerAndKeepsOutsidePathsWhole(t *testing.T) {
+	t.Chdir(t.TempDir())
+	out := t.TempDir()
+	fakeBuild(t, out)
+	if err := pack(out, "game", "1.0.0", "linux-amd64", defaultDate, nil); err != nil {
+		t.Fatal(err)
+	}
+	deb := filepath.Join(out, "release", "game-1.0.0-linux-amd64.deb")
+	if err := os.WriteFile(deb, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var got bytes.Buffer
+	g := new(game)
+	g.options = options{out: out, name: "game", web: true}
+	if err := printArtifacts(&got, g, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"web: " + filepath.Join(out, "web") + "\n", "release: " + deb + "\n",
+		"checksums: " + filepath.Join(out, "release", "SHA256SUMS") + "\n",
+	} {
+		if !strings.Contains(got.String(), want) {
+			t.Errorf("artifacts lack %q:\n%s", want, got.String())
+		}
 	}
 }

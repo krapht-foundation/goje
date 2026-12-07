@@ -4,7 +4,7 @@ A game made with [Goje](https://github.com/krapht-foundation/goje). It needs Go 
 
 ## Commands
 
-Run them from this directory. The `go run` commands use the Goje release that `go.mod` requires, so you need to install nothing else.
+Run them from this directory. The `go run` commands use the Goje that `go.mod` requires, so you need to install nothing else.
 
 | Command | What it does |
 | --- | --- |

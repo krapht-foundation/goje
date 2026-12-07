@@ -63,7 +63,7 @@ func newGame(args []string, log io.Writer) error {
 		return fmt.Errorf("%w: -module %q must be lowercase path elements separated by slashes",
 			errUsage, *module)
 	}
-	gomod, err := goMod(*module, *replace)
+	gomod, dir, err := goMod(*module, *replace)
 	if err != nil {
 		return err
 	}
@@ -74,6 +74,15 @@ func newGame(args []string, log io.Writer) error {
 		"Build it for the web and your desktop with:\n\tgo run %s/cmd/goje build\n",
 		name, name, gojeModule); printErr != nil {
 		return fmt.Errorf("print the next steps: %w", printErr)
+	}
+	if dir == "" {
+		return nil
+	}
+	if _, printErr := fmt.Fprintf(log, "This game builds against %s through the replace line of its "+
+		"go.mod, which requires the placeholder version v0.0.0.\nTo depend on a release instead, "+
+		"install the tool with `go install %s/cmd/goje@VERSION` and run `goje new` without -replace.\n",
+		dir, gojeModule); printErr != nil {
+		return fmt.Errorf("print the replace note: %w", printErr)
 	}
 	return nil
 }
@@ -88,26 +97,32 @@ func goje() string {
 	return "v0.0.0"
 }
 
-// goMod returns the new module's go.mod.
-func goMod(module, replace string) ([]byte, error) {
-	version := gojeVersion()
+// goMod returns the new module's go.mod and, with a replace, the checkout that it names. A replace
+// is the point of -replace, so it requires v0.0.0: the version of the checkout the tool was built
+// from does not exist upstream, and v0.0.0 cannot be mistaken for a release.
+func goMod(module, replace string) (gomod []byte, dir string, err error) {
+	version := "v0.0.0"
+	if replace == "" {
+		version = gojeVersion()
+	}
 	if replace == "" && version == "v0.0.0" {
-		return nil, fmt.Errorf("%w: this goje has no release version, so a game needs -replace DIR, "+
-			"where DIR is a Goje checkout", errUsage)
+		return nil, "", fmt.Errorf(
+			"%w: this goje has no release version, so a game needs -replace DIR, "+
+				"where DIR is a Goje checkout", errUsage)
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "module %s\n\ngo %s\n\nrequire %s %s\n", module, minGo, gojeModule, version)
 	if replace != "" {
-		dir, err := filepath.Abs(replace)
+		dir, err = filepath.Abs(replace)
 		if err != nil {
-			return nil, fmt.Errorf("-replace %q: %w", replace, err)
+			return nil, "", fmt.Errorf("-replace %q: %w", replace, err)
 		}
 		if _, err = os.Stat(filepath.Join(dir, "go.mod")); err != nil {
-			return nil, fmt.Errorf("-replace %q is not a Goje checkout: %w", replace, err)
+			return nil, "", fmt.Errorf("-replace %q is not a Goje checkout: %w", replace, err)
 		}
 		fmt.Fprintf(&b, "\nreplace %s => %s\n", gojeModule, filepath.ToSlash(dir))
 	}
-	return []byte(b.String()), nil
+	return []byte(b.String()), dir, nil
 }
 
 // writeScaffold creates the game's directory. It refuses a directory that has anything in

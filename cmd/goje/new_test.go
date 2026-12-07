@@ -112,6 +112,49 @@ func TestNewRejectsBadArgumentsAndNeverOverwrites(t *testing.T) {
 	}
 }
 
+// TestNewReplaceRequiresThePlaceholderVersion covers a tool built from a checkout, whose build
+// information carries a pseudo-version that does not exist upstream.
+func TestNewReplaceRequiresThePlaceholderVersion(t *testing.T) {
+	old := gojeVersion
+	gojeVersion = func() string { return "v0.1.3-0.20261206134141-b77d3ecd1d38+dirty" }
+	t.Cleanup(func() { gojeVersion = old })
+	root := checkout(t)
+	t.Chdir(t.TempDir())
+	var log bytes.Buffer
+	if err := newGame([]string{"-replace", root, "game"}, &log); err != nil {
+		t.Fatal(err)
+	}
+	gomod, err := os.ReadFile("game/go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "require " + gojeModule + " v0.0.0\n"; !strings.Contains(string(gomod), want) {
+		t.Errorf("go.mod lacks %q:\n%s", want, gomod)
+	}
+	if strings.Contains(string(gomod), "b77d3ecd1d38") {
+		t.Errorf("go.mod names the checkout's pseudo-version:\n%s", gomod)
+	}
+	for _, want := range []string{root, "replace line", "go install " + gojeModule + "/cmd/goje@VERSION", "without -replace"} {
+		if !strings.Contains(log.String(), want) {
+			t.Errorf("next steps lack %q:\n%s", want, log.String())
+		}
+	}
+}
+
+func TestNewWithoutReplaceSaysNothingOfIt(t *testing.T) {
+	old := gojeVersion
+	gojeVersion = func() string { return "v0.1.0" }
+	t.Cleanup(func() { gojeVersion = old })
+	t.Chdir(t.TempDir())
+	var log bytes.Buffer
+	if err := newGame([]string{"game"}, &log); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(log.String(), "replace") {
+		t.Errorf("next steps mention a replace:\n%s", log.String())
+	}
+}
+
 func TestNewReplaceNamesTheCheckout(t *testing.T) {
 	root := checkout(t)
 	t.Chdir(t.TempDir())

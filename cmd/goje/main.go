@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
@@ -49,7 +50,7 @@ type options struct {
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	err := run(ctx, os.Args[1:], os.Stderr)
+	err := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
 	stop()
 	if status, ok := errors.AsType[exitStatus](err); ok {
 		os.Exit(int(status)) // The game has said what it had to.
@@ -64,7 +65,8 @@ func main() {
 	}
 }
 
-func run(ctx context.Context, args []string, log io.Writer) error {
+// run executes a command. It prints the artifacts of build and package to stdout and notes to log.
+func run(ctx context.Context, args []string, stdout, log io.Writer) error {
 	if len(args) > 0 {
 		switch args[0] {
 		case "new":
@@ -101,7 +103,7 @@ func run(ctx context.Context, args []string, log io.Writer) error {
 		return err
 	}
 	if opts.command != "package" {
-		return nil
+		return printArtifacts(stdout, game, false)
 	}
 	modTime, err := sourceDate(os.Getenv("SOURCE_DATE_EPOCH"))
 	if err != nil {
@@ -111,10 +113,69 @@ func run(ctx context.Context, args []string, log io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if !opts.installer {
-		return nil
+	if opts.installer {
+		if err := game.writeInstaller(ctx, modTime); err != nil {
+			return err
+		}
 	}
-	return game.writeInstaller(ctx, modTime)
+	return printArtifacts(stdout, game, true)
+}
+
+// printArtifacts prints one "kind: path" line for each output that the command wrote. The release
+// directory is cleared before it is written, so every file in it is this run's.
+func printArtifacts(w io.Writer, g *game, release bool) error {
+	var lines []string
+	if g.web {
+		lines = append(lines, "web: "+shown(filepath.Join(g.out, "web")))
+	}
+	if g.desktop {
+		dir := filepath.Join(g.out, "desktop", g.platform)
+		// Linux keeps the executable, the launcher, and the icon together, so it names the directory.
+		switch goos, _, _ := strings.Cut(g.platform, "-"); goos {
+		case "darwin":
+			dir = filepath.Join(dir, g.name+".app")
+		case "windows":
+			dir = filepath.Join(dir, g.name+".exe")
+		}
+		lines = append(lines, "desktop: "+shown(dir))
+	}
+	if release {
+		dir := filepath.Join(g.out, "release")
+		files, err := os.ReadDir(dir)
+		if err != nil {
+			return fmt.Errorf("list %s: %w", dir, err)
+		}
+		for _, file := range files {
+			kind, ok := map[string]string{
+				"SHA256SUMS": "checksums", "SHA256SUMS.sig": "signature", "update.json": "update manifest",
+			}[file.Name()]
+			if !ok {
+				kind = "release"
+			}
+			lines = append(lines, kind+": "+shown(filepath.Join(dir, file.Name())))
+		}
+	}
+	if _, err := fmt.Fprintln(w, strings.Join(lines, "\n")); err != nil {
+		return fmt.Errorf("print the artifacts: %w", err)
+	}
+	return nil
+}
+
+// shown returns p relative to the working directory when it is inside it, and p otherwise.
+func shown(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return p
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return p
+	}
+	rel, err := filepath.Rel(wd, abs)
+	if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return rel
+	}
+	return p
 }
 
 // parse reads and validates the command line. goos is the host system, which
