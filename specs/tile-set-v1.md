@@ -24,6 +24,7 @@ A tile set is one PNG of 16 ground tiles, one for each combination of the four n
 - A version 2 manifest is the [version 1](project-v1.md) object with one more optional field, `autotile`, the relative path of a tile set PNG. The path follows the rules of `ground`: its final component ends in `.png`.
 - A reader reads versions 1 and 2. A version 1 manifest that has an `autotile` field is invalid, wherever the `version` field sits in the object. Missing, duplicate, unknown, and null fields are invalid as before, and the file is still at most 4 KiB.
 - `ground` is still required. It is the tile that a tool that does not read sets shows, and a game that does not use sets can ignore `autotile`.
+- A manifest with an `autotile` has the default 32 × 16 ground: it is invalid if it also declares a different [`groundSize`](project-v1.md#ground-size).
 - A writer writes the lowest version that holds the data: version 1 without `autotile`, version 2 with it.
 - `project.Load` reads the set with `tile.DecodeSet` when the field is present, and returns it as `Project.Autotile`, which is nil when the field is absent. It returns no partial project on failure.
 - `projectcheck` reports whether the project has a set.

@@ -5,20 +5,27 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"io"
+	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/krapht-foundation/goje/tile"
 )
 
 const (
 	maxManifestBytes = 4 << 10
 	maxPathBytes     = 128
+	maxGroundSize    = 256
 )
 
 type manifest struct {
 	level    string
 	ground   string
 	autotile string
+	// groundSize is the declared ground size, or the zero Point when absent.
+	groundSize image.Point
 }
 
 func decodeManifest(r io.Reader) (manifest, error) {
@@ -69,6 +76,15 @@ func decodeManifest(r io.Reader) (manifest, error) {
 			if err := readAssetPath(decoder, "autotile", ".png", &result.autotile); err != nil {
 				return manifest{}, err
 			}
+		case "groundSize":
+			if result.groundSize != (image.Point{}) {
+				return manifest{}, errors.New(`duplicate field "groundSize"`)
+			}
+			size, sizeErr := readGroundSize(decoder)
+			if sizeErr != nil {
+				return manifest{}, sizeErr
+			}
+			result.groundSize = size
 		default:
 			return manifest{}, fmt.Errorf("unknown field %.64q", field)
 		}
@@ -91,6 +107,17 @@ func decodeManifest(r io.Reader) (manifest, error) {
 	if version == 1 && result.autotile != "" {
 		return manifest{}, errors.New(`field "autotile" needs project version 2`)
 	}
+	if result.groundSize == (image.Point{}) {
+		result.groundSize = image.Pt(tile.Width, tile.Height)
+	} else if result.autotile != "" && result.groundSize != image.Pt(tile.Width, tile.Height) {
+		return manifest{}, fmt.Errorf(
+			"field \"groundSize\" must be %d × %d with an \"autotile\" set, which is made of %d × %d tiles",
+			tile.Width,
+			tile.Height,
+			tile.Width,
+			tile.Height,
+		)
+	}
 	return result, nil
 }
 
@@ -103,6 +130,54 @@ func readDelimiter(decoder *json.Decoder, want json.Delim) error {
 		return fmt.Errorf("expected %q", want)
 	}
 	return nil
+}
+
+// readGroundSize reads {"width": W, "height": H} with both sides whole numbers
+// from 1 to maxGroundSize, and no other, repeated, or missing field.
+func readGroundSize(decoder *json.Decoder) (image.Point, error) {
+	if err := readDelimiter(decoder, '{'); err != nil {
+		return image.Point{}, fmt.Errorf("groundSize: %w", err)
+	}
+	var size image.Point
+	for decoder.More() {
+		field, err := decoder.Token()
+		if err != nil {
+			return image.Point{}, fmt.Errorf("read groundSize field: %w", err)
+		}
+		var dest *int
+		switch field {
+		case "width":
+			dest = &size.X
+		case "height":
+			dest = &size.Y
+		default:
+			return image.Point{}, fmt.Errorf("unknown groundSize field %.64q", field)
+		}
+		if *dest != 0 {
+			return image.Point{}, fmt.Errorf("duplicate groundSize field %q", field)
+		}
+		value, err := decoder.Token()
+		if err != nil {
+			return image.Point{}, fmt.Errorf("groundSize %s: %w", field, err)
+		}
+		number, ok := value.(json.Number)
+		n, convErr := strconv.Atoi(string(number))
+		if !ok || convErr != nil || n < 1 || n > maxGroundSize {
+			return image.Point{}, fmt.Errorf(
+				"groundSize %s must be a whole number from 1 to %d",
+				field,
+				maxGroundSize,
+			)
+		}
+		*dest = n
+	}
+	if err := readDelimiter(decoder, '}'); err != nil {
+		return image.Point{}, fmt.Errorf("groundSize: %w", err)
+	}
+	if size.X == 0 || size.Y == 0 {
+		return image.Point{}, errors.New(`groundSize needs both "width" and "height"`)
+	}
+	return size, nil
 }
 
 func readVersion(decoder *json.Decoder) (int, error) {

@@ -3,30 +3,56 @@ package main
 
 import (
 	"errors"
+	"flag"
 	"fmt"
 	"os"
+	"strconv"
+	"strings"
 
 	"github.com/krapht-foundation/goje/tile"
 )
 
 func main() {
-	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: tilecheck TILE.png")
+	flags := flag.NewFlagSet("tilecheck", flag.ContinueOnError)
+	size := flags.String(
+		"size",
+		"32x16",
+		"expected size in pixels, WIDTHxHEIGHT, as the groundSize of goje.json declares it",
+	)
+	flags.Usage = func() { fmt.Fprintln(os.Stderr, "usage: tilecheck [-size WIDTHxHEIGHT] TILE.png") }
+	if err := flags.Parse(os.Args[1:]); err != nil || flags.NArg() != 1 {
+		flags.Usage()
 		os.Exit(2)
 	}
-	if err := check(os.Args[1]); err != nil {
+	width, height, err := parseSize(*size)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "tilecheck: %v\n", err)
+		os.Exit(2)
+	}
+	if err := check(flags.Arg(0), width, height); err != nil {
 		fmt.Fprintf(os.Stderr, "tilecheck: %v\n", err)
 		os.Exit(1)
 	}
 }
 
-func check(path string) (err error) {
+// parseSize reads WIDTHxHEIGHT with each side from 1 to 256, the range of groundSize.
+func parseSize(text string) (width, height int, err error) {
+	w, h, ok := strings.Cut(text, "x")
+	width, werr := strconv.Atoi(w)
+	height, herr := strconv.Atoi(h)
+	if !ok || werr != nil || herr != nil || width < 1 || width > 256 || height < 1 || height > 256 {
+		return 0, 0, fmt.Errorf("size %q must be WIDTHxHEIGHT with each side from 1 to 256", text)
+	}
+	return width, height, nil
+}
+
+func check(path string, width, height int) (err error) {
 	file, err := os.Open(path) // #nosec G304 G703 -- User-selected file.
 	if err != nil {
 		return fmt.Errorf("open tile: %w", err)
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	pixels, err := tile.Decode(file)
+	pixels, err := tile.DecodeSized(file, width, height)
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}

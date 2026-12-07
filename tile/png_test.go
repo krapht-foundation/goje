@@ -50,6 +50,23 @@ func TestDecodePNG(t *testing.T) {
 	}
 }
 
+func TestDecodeSized(t *testing.T) {
+	square := encodePNG(t, image.NewNRGBA(image.Rect(0, 0, 32, 32)))
+	got, err := tile.DecodeSized(bytes.NewReader(square), 32, 32)
+	if err != nil || got.Bounds().Dx() != 32 || got.Bounds().Dy() != 32 {
+		t.Fatalf("DecodeSized = %v, %v", got, err)
+	}
+	if _, err := tile.DecodeSized(bytes.NewReader(square), 32, 16); err == nil ||
+		!strings.Contains(err.Error(), "must be 32 × 16 pixels, got 32 × 32") {
+		t.Fatalf("wrong size error = %v, want both sizes", err)
+	}
+	over := append(bytes.Clone(square), make([]byte, 64<<10)...)
+	if _, err := tile.DecodeSized(bytes.NewReader(over), 32, 32); err == nil ||
+		!strings.Contains(err.Error(), "exceeds 64 KiB") {
+		t.Fatalf("over limit error = %v", err)
+	}
+}
+
 func encodePNG(t *testing.T, pixels image.Image) []byte {
 	t.Helper()
 	var buf bytes.Buffer

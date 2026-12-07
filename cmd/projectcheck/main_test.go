@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"image"
+	"image/png"
 	"io"
 	"os"
 	"path/filepath"
@@ -97,4 +98,39 @@ func TestCheckReportsSet(t *testing.T) {
 			t.Fatalf("check = %v, output %q, want %q", err, out.String(), want)
 		}
 	}
+}
+
+func TestCheckReportsGroundSize(t *testing.T) {
+	root := t.TempDir()
+	ground, err := encodeSquare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string][]byte{
+		"level.json": []byte(`{"version":1,"rows":["."],"placements":[]}`),
+		"ground.png": ground,
+		"goje.json": []byte(
+			`{"version":1,"level":"level.json","ground":"ground.png","groundSize":{"width":32,"height":32}}`),
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out bytes.Buffer
+	if err := check(
+		root,
+		&out,
+	); err != nil ||
+		!strings.Contains(
+			out.String(),
+			"ground 32 × 32 pixels (declared by groundSize), no autotile set)",
+		) {
+		t.Fatalf("check = %v, output %q", err, out.String())
+	}
+}
+
+func encodeSquare() ([]byte, error) {
+	var buf bytes.Buffer
+	err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, 32, 32)))
+	return buf.Bytes(), err
 }

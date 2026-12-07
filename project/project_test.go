@@ -1,9 +1,11 @@
 package project_test
 
 import (
+	"bytes"
 	"embed"
 	"fmt"
 	"image"
+	"image/png"
 	"io/fs"
 	"strings"
 	"testing"
@@ -190,4 +192,105 @@ func assertRejected(t *testing.T, root fs.FS, diagnostic string) {
 		loaded.Autotile != nil {
 		t.Fatal("load exposed a partial project")
 	}
+}
+
+func TestGroundSize(t *testing.T) {
+	square := func(w, h int) *fstest.MapFile {
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, w, h))); err != nil {
+			t.Fatal(err)
+		}
+		return &fstest.MapFile{Data: buf.Bytes()}
+	}
+	const head = `{"version":%d,"level":"levels/arena.json","ground":"art/stone.png"%s}`
+	load := func(version int, extra string, ground *fstest.MapFile) (project.Project, error) {
+		return project.Load(fstest.MapFS{
+			"goje.json":         {Data: fmt.Appendf(nil, head, version, extra)},
+			"levels/arena.json": validBoard(),
+			"art/stone.png":     ground,
+			"art/set.png":       {Data: make([]byte, 1)},
+		})
+	}
+	for name, tc := range map[string]struct {
+		version int
+		extra   string
+		w, h    int
+		want    image.Point
+	}{
+		"default":   {1, "", 32, 16, image.Pt(32, 16)},
+		"custom v1": {1, `,"groundSize":{"width":32,"height":32}`, 32, 32, image.Pt(32, 32)},
+		"custom v2": {2, `,"groundSize":{"height":8,"width":256}`, 256, 8, image.Pt(256, 8)},
+		"explicit":  {1, `,"groundSize":{"width":32,"height":16}`, 32, 16, image.Pt(32, 16)},
+		"smallest":  {1, `,"groundSize":{"width":1,"height":1}`, 1, 1, image.Pt(1, 1)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			loaded, err := load(tc.version, tc.extra, square(tc.w, tc.h))
+			if err != nil || loaded.GroundSize != tc.want || loaded.Ground.Bounds().Size() != tc.want {
+				t.Fatalf("load = %v, size %v, want %v", err, loaded.GroundSize, tc.want)
+			}
+		})
+	}
+	for name, tc := range map[string]struct{ extra, diagnostic string }{
+		"too wide":      {`,"groundSize":{"width":257,"height":16}`, "width must be a whole number from 1 to 256"},
+		"too tall":      {`,"groundSize":{"width":32,"height":257}`, "height must be a whole number from 1 to 256"},
+		"zero":          {`,"groundSize":{"width":0,"height":16}`, "width must be a whole number"},
+		"negative":      {`,"groundSize":{"width":32,"height":-16}`, "height must be a whole number"},
+		"fractional":    {`,"groundSize":{"width":32.5,"height":16}`, "width must be a whole number"},
+		"exponent":      {`,"groundSize":{"width":3.2e1,"height":16}`, "width must be a whole number"},
+		"string":        {`,"groundSize":{"width":"32","height":16}`, "width must be a whole number"},
+		"null":          {`,"groundSize":{"width":null,"height":16}`, "width must be a whole number"},
+		"huge":          {`,"groundSize":{"width":99999999999999999999,"height":16}`, "width must be a whole number"},
+		"missing":       {`,"groundSize":{"width":32}`, `needs both "width" and "height"`},
+		"empty":         {`,"groundSize":{}`, `needs both "width" and "height"`},
+		"not object":    {`,"groundSize":32`, "groundSize"},
+		"array":         {`,"groundSize":[32,16]`, "groundSize"},
+		"unknown field": {`,"groundSize":{"width":32,"height":16,"depth":1}`, `unknown groundSize field "depth"`},
+		"dup side":      {`,"groundSize":{"width":32,"width":32,"height":16}`, `duplicate groundSize field "width"`},
+		"dup field": {
+			`,"groundSize":{"width":32,"height":16},"groundSize":{"width":32,"height":16}`,
+			`duplicate field "groundSize"`,
+		},
+		"autotile": {
+			`,"autotile":"art/set.png","groundSize":{"width":32,"height":32}`,
+			`"groundSize" must be 32 × 16 with an "autotile" set`,
+		},
+		"autotile first": {
+			`,"groundSize":{"width":32,"height":32},"autotile":"art/set.png"`,
+			`"groundSize" must be 32 × 16 with an "autotile" set`,
+		},
+	} {
+		t.Run("reject "+name, func(t *testing.T) {
+			loaded, err := load(2, tc.extra, square(32, 16))
+			if err == nil || !strings.Contains(err.Error(), tc.diagnostic) || loaded.Ground != nil {
+				t.Fatalf("load error = %v, want %q", err, tc.diagnostic)
+			}
+		})
+	}
+	t.Run("size mismatch names both sizes", func(t *testing.T) {
+		_, err := load(1, `,"groundSize":{"width":32,"height":32}`, square(32, 16))
+		if err == nil || !strings.Contains(err.Error(), "must be 32 × 32 pixels, got 32 × 16") {
+			t.Fatalf("load error = %v", err)
+		}
+		_, err = load(1, "", square(32, 32))
+		if err == nil || !strings.Contains(err.Error(), "must be 32 × 16 pixels, got 32 × 32") {
+			t.Fatalf("default load error = %v", err)
+		}
+	})
+	t.Run("byte limit", func(t *testing.T) {
+		ground := &fstest.MapFile{Data: make([]byte, 64<<10+1)}
+		if _, err := load(1, `,"groundSize":{"width":256,"height":256}`, ground); err == nil ||
+			!strings.Contains(err.Error(), "tile PNG exceeds 64 KiB") {
+			t.Fatalf("load error = %v", err)
+		}
+	})
+	t.Run("explicit default with autotile", func(t *testing.T) {
+		_, err := load(
+			2,
+			`,"autotile":"art/set.png","groundSize":{"width":32,"height":16}`,
+			square(32, 16),
+		)
+		if err == nil || strings.Contains(err.Error(), "groundSize") {
+			t.Fatalf("load error = %v, want only the autotile decode failure", err)
+		}
+	})
 }

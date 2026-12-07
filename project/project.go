@@ -14,11 +14,14 @@ import (
 
 const manifestName = "goje.json"
 
-// Project holds the decoded level, ground tile, and optional autotile set.
+// Project holds the decoded level, ground tile and its size, and optional autotile set.
 // The caller owns the result.
 type Project struct {
 	Level  level.Board
 	Ground image.Image
+	// GroundSize is the size of Ground in pixels: the manifest's groundSize,
+	// or 32 × 16 when it has none.
+	GroundSize image.Point
 	// Autotile is nil when the manifest has no autotile field.
 	Autotile *tile.Set
 }
@@ -35,11 +38,13 @@ func Load(root fs.FS) (Project, error) {
 	if err != nil {
 		return Project{}, fmt.Errorf("level: %w", err)
 	}
-	ground, err := readRegular(root, manifest.ground, tile.Decode)
+	ground, err := readRegular(root, manifest.ground, func(r io.Reader) (image.Image, error) {
+		return tile.DecodeSized(r, manifest.groundSize.X, manifest.groundSize.Y)
+	})
 	if err != nil {
 		return Project{}, fmt.Errorf("ground: %w", err)
 	}
-	loaded := Project{Level: board, Ground: ground}
+	loaded := Project{Level: board, Ground: ground, GroundSize: manifest.groundSize}
 	if manifest.autotile != "" {
 		set, err := readRegular(root, manifest.autotile, tile.DecodeSet)
 		if err != nil {

@@ -22,7 +22,14 @@ const (
 // Decode reads a single 32 × 16 PNG of at most 64 KiB. It preserves the
 // source color model and alpha and does not infer a diamond mask.
 func Decode(r io.Reader) (image.Image, error) {
-	return decodeSized(r, Width, Height, "tile PNG")
+	return DecodeSized(r, Width, Height)
+}
+
+// DecodeSized is Decode for a PNG of exactly width × height pixels, which a
+// project may declare as its ground size. It applies the same 64 KiB limit and
+// checks, and reports the expected size in a size error.
+func DecodeSized(r io.Reader, width, height int) (image.Image, error) {
+	return decodeSized(r, width, height, "tile PNG")
 }
 
 // decodeSized reads a PNG of exactly the given size and at most MaxPNGBytes.

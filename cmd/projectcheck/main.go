@@ -6,10 +6,12 @@ package main
 import (
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"os"
 
 	"github.com/krapht-foundation/goje/project"
+	"github.com/krapht-foundation/goje/tile"
 )
 
 func main() {
@@ -39,13 +41,17 @@ func check(directory string, out io.Writer) (err error) {
 	if loaded.Autotile != nil {
 		autotile = "autotile set"
 	}
+	ground := "ground %d × %d pixels"
+	if loaded.GroundSize != image.Pt(tile.Width, tile.Height) {
+		ground += " (declared by groundSize)"
+	}
 	surfaces := 0
 	for range loaded.Level.Surfaces() {
 		surfaces++
 	}
 	if _, err := fmt.Fprintf(
 		out,
-		"%s: valid project (level version %d, %d × %d cells, %d surfaces, %d layers, ground %d × %d pixels, %s)\n",
+		"%s: valid project (level version %d, %d × %d cells, %d surfaces, %d layers, "+ground+", %s)\n",
 		directory,
 		loaded.Level.Version(),
 		width,
