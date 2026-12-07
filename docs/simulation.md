@@ -1,6 +1,6 @@
 # Simulate a mechanical system
 
-A pendulum, a spring, a cart with a rod on it, and a robot arm are mechanical systems: a few numbers that change according to equations. Goje makes them easy to write and keeps them repeatable. [`engine/fixed`](math.md) holds the numbers, with square root, radian trigonometry, and angle wrapping in `Fine`, and [`engine/ode`](../specs/ode-v1.md) holds the integrator and a linear solver. This guide builds a pendulum that a game can replay, check against a reference, and draw.
+A pendulum, a spring, a cart with a rod on it, and a robot arm are mechanical systems: a few numbers that change according to equations. Goje makes them easy to write and keeps them repeatable. [`engine/fixed`](math.md) holds the numbers, with square root, radian trigonometry, and angle wrapping in `Fine`, and [`engine/ode`](../specs/ode-v1.md) holds the integrator and a linear solver. This guide builds a pendulum that a game can replay, check against a reference, and draw. Boxes and circles that tumble and collide need no equations of yours: [`engine/rigid`](rigid.md) solves them, as the [rigid body guide](rigid.md) shows. An object that rides a track or a rail, such as a roller coaster car, gets its position and slope from a [path](paths.md#speed-from-the-slope-a-roller-coaster), and the same integrator moves it along the path's distance.
 
 ## Why fixed point and a fixed step
 

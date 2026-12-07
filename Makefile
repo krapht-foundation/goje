@@ -51,7 +51,7 @@ lint: $(GOLANGCI) ## Run the Go lint policy in .golangci.yml
 test: ## Run headless Go tests
 	$(GO) test ./...
 
-WASM_PACKAGES := ./assets ./internal/atlas ./tile ./project ./internal/tilemaker ./engine/fixed ./engine/ode ./engine/rng ./engine/gmath ./locale ./engine/effects ./engine/collide ./internal/collidebench ./engine/dynamics ./internal/dynamicsbench ./examples/skirmish ./examples/hero/arena ./examples/hero ./examples/hero/control ./internal/skirmishbench ./font ./ui ./engine/flow ./engine/action ./engine/replay ./engine/desync ./engine/save ./engine ./engine/vision ./engine/lockstep ./engine/rollback ./engine/matchlog ./netlink/... ./audio ./internal/sound ./internal/soundmaker ./level ./internal/leveleditor ./internal/fonteditor ./internal/pixelproject ./cmd/playground
+WASM_PACKAGES := ./assets ./internal/atlas ./tile ./project ./internal/tilemaker ./engine/fixed ./engine/ode ./engine/rigid ./engine/curve ./engine/rng ./engine/gmath ./locale ./engine/effects ./engine/collide ./internal/collidebench ./engine/dynamics ./internal/dynamicsbench ./examples/skirmish ./examples/hero/arena ./examples/hero ./examples/hero/control ./internal/skirmishbench ./font ./ui ./engine/flow ./engine/action ./engine/replay ./engine/desync ./engine/save ./engine ./engine/vision ./engine/lockstep ./engine/rollback ./engine/matchlog ./netlink/... ./audio ./internal/sound ./internal/soundmaker ./level ./internal/leveleditor ./internal/fonteditor ./internal/pixelproject ./cmd/playground
 WASM_TEST = GOOS=js GOARCH=wasm $(GO) test -exec="$$($(GO) env GOROOT)/lib/wasm/go_js_wasm_exec"
 
 LINUX_AMD64_PACKAGES := ./engine/... ./examples/... ./level/... ./internal/collidebench ./internal/navbench ./internal/dynamicsbench

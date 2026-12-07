@@ -40,6 +40,7 @@ The table lists every package. A row with `/...` stands for every package below 
 | `engine` | Stable | The simulation loop and scene host. |
 | `engine/action` | Stable | Rebindable actions. |
 | `engine/collide` | Stable | Bodies, walls, and triggers. |
+| `engine/curve` | Preview | Paths that an object follows by distance: curves, headings, and nearest points. |
 | `engine/desync` | Preview | State naming, traces, and report comparison. |
 | `engine/dynamics` | Preview | Velocity, mass, friction, and sleep. |
 | `engine/effects` | Stable | Particles, shake, and flash. |
@@ -51,6 +52,7 @@ The table lists every package. A row with `/...` stands for every package below 
 | `engine/matchlog` | Preview | Match logs. |
 | `engine/ode` | Preview | Fixed-point integration and linear solves for mechanical simulations. |
 | `engine/replay` | Stable | Recordings and checkpoints. |
+| `engine/rigid` | Preview | Rotating boxes and circles: contacts, friction, stacking, and sleep. |
 | `engine/rng` | Stable | The deterministic random generator. |
 | `engine/rollback` | Preview | Prediction and replay for action games. |
 | `engine/save` | Stable | Saved games. |
