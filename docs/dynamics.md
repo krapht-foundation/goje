@@ -2,7 +2,7 @@
 
 The `engine/dynamics` package gives bodies velocity, mass, gravity, friction, bounce, and sleep. It sits on the shapes and casts of [`engine/collide`](collision.md) and uses the same exact integer arithmetic, so a game gets the same result on desktop and in the browser. It is opt-in: the kinematic calls `Move` and `MoveAmong` do not change, and a game that does not create a `Space` is not affected. See the [behavior specification](../specs/dynamics-m35.md) for the full rules and [RFC 0035](../rfcs/0035-m35-dynamics.md) for the design and its measurements.
 
-A body is a particle with a shape. It has no rotation, so a box stays an axis-aligned box and nothing tips or spins. The ground plane is X and Y in tiles, and height is Z in projected pixels, the unit of `collide.Interval`. Gravity acts on Z.
+A body is a particle with a shape. It has no rotation, so a box stays an axis-aligned box and nothing tips or spins. For a system with rotation or joints, such as a pendulum, write its equations and integrate them as the [simulation guide](simulation.md) shows. The ground plane is X and Y in tiles, and height is Z in projected pixels, the unit of `collide.Interval`. Gravity acts on Z.
 
 A game seen from the side, such as a platformer, uses X for the horizontal and Z for the vertical. [Make a side-on platformer](sideon.md) shows how to lay out its level and space, and the sections [on contacts](#read-contacts) and [on walking and pushing](#walk-and-push) below give the ground check, the stomp, and the push that such a game needs.
 

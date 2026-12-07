@@ -176,6 +176,103 @@ func (f Fine) Div(g Fine) Fine {
 // [0, FineOne] extrapolates. Saturation follows Add, Sub, and Mul.
 func (f Fine) Lerp(to, t Fine) Fine { return f.Add(to.Sub(f).Mul(t)) }
 
+// FineFromRatio returns num÷den rounded to the nearest unit, with ties away from zero, and
+// saturating on overflow. It names a fraction that is not a whole number, such as 9.8 as
+// FineFromRatio(98, 10), without a float: FineFromFloat cannot be used in a constant. A zero
+// den saturates toward the sign of num, and 0÷0 is 0, as Div does. The arguments are plain
+// integers, so the whole range of int64 is available; FineFromInt reaches only ±2³¹ whole
+// units, so a ratio of its results saturates for a larger numerator.
+func FineFromRatio(num, den int64) Fine { return Fine(num).Div(Fine(den)) }
+
+// Sqrt returns the square root of f, the integer square root of f×2³² rounded to the
+// nearest unit, so it is never more than half a unit away from the exact value. A negative
+// or zero f returns 0, as Num.Sqrt does.
+func (f Fine) Sqrt() Fine {
+	if f <= 0 {
+		return 0
+	}
+	return Fine(
+		isqrt128(uint64(f)>>FineFrac, uint64(f)<<FineFrac),
+	) // #nosec G115 -- the root of f×2³² is below 2^48.
+}
+
+// FineHypot returns √(x²+y²) rounded to the nearest unit and saturating at the largest Fine.
+// The squares are kept in 128 bits, so the result keeps its precision when one coordinate is
+// tiny and its square would round to zero as a Fine, and nothing overflows before the root.
+func FineHypot(x, y Fine) Fine {
+	hx, lx := bits.Mul64(x.magnitude(), x.magnitude())
+	hy, ly := bits.Mul64(y.magnitude(), y.magnitude())
+	lo, carry := bits.Add64(lx, ly, 0)
+	hi := hx + hy + carry
+	// Squares of values below 2^63 sum to at most 2^127, and a sum from 2^126 up has a root
+	// from 2^63 up, beyond the Fine range.
+	if hi>>62 != 0 {
+		return math.MaxInt64
+	}
+	return fineFromMagnitude(isqrt128(hi, lo), false)
+}
+
+// isqrt128 returns √(hi×2⁶⁴+lo) rounded to the nearest integer, which is the integer root
+// plus one when the radicand exceeds r²+r, since (r+½)² is r²+r+¼. It needs hi below 2⁶²,
+// so that the root stays below 2⁶³ and nothing overflows. Newton's iteration starts at a
+// power of two above the root, or for a large radicand from a float estimate that one
+// step makes safe, and falls to the integer root, so the result is exact for every radicand.
+func isqrt128(hi, lo uint64) uint64 {
+	n := 128 - bits.LeadingZeros64(hi)
+	if hi == 0 {
+		n = 64 - bits.LeadingZeros64(lo)
+	}
+	if n == 0 {
+		return 0
+	}
+	r := uint64(1) << ((n + 1) / 2)
+	if n > 52 {
+		// The hardware square root of the radicand is within 2⁻⁵² of the root, which starts
+		// the iteration two divisions from the end. It may be below the root, and one step
+		// of Newton's iteration, which never ends below it, makes it a valid start. The
+		// float only sets the speed: the result is exact whatever it holds.
+		r = uint64(math.Sqrt(float64(hi)*(1<<64)+float64(lo))) + 1
+		q, _ := bits.Div64(hi, lo, r)
+		r = r>>1 + q>>1 + r&q&1
+	}
+	for {
+		q, _ := bits.Div64(hi, lo, r) // hi < r, because r is at least the root.
+		next := (r + q) / 2
+		if next >= r {
+			break
+		}
+		r = next
+	}
+	// The radicand minus r² is below 2r, so the low words hold all of it.
+	_, square := bits.Mul64(r, r)
+	if lo-square > r {
+		r++
+	}
+	return r
+}
+
+// Wrap returns f brought into [low, high) by adding or subtracting whole multiples of the
+// span, as Num.Wrap does, for example to keep an angle in radians in [−FinePi, FinePi). It
+// returns low when high is not greater than low. The span may be as wide as the whole Fine
+// range, and the result never saturates.
+func (f Fine) Wrap(low, high Fine) Fine {
+	if high <= low {
+		return low
+	}
+	// The differences fit a uint64 even when they do not fit an int64.
+	span := uint64(high) - uint64(low) // #nosec G115 -- high > low, so the difference is positive.
+	if f >= low {
+		return Fine(
+			uint64(low) + (uint64(f)-uint64(low))%span,
+		) // #nosec G115 -- the result is below high.
+	}
+	r := (uint64(low) - uint64(f)) % span // #nosec G115 -- f < low, so the difference is positive.
+	if r != 0 {
+		r = span - r
+	}
+	return Fine(uint64(low) + r) // #nosec G115 -- the result is below high.
+}
+
 // magnitude returns |f| as a uint64, which holds the minimum's 2^63.
 func (f Fine) magnitude() uint64 {
 	if f < 0 {

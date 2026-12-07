@@ -28,11 +28,34 @@ All of these are in `engine/fixed` and use only integer operations. Every result
 
 On top of them are the scalar operations that games need: `Sqrt`, `Clamp`, `Min`, `Max`, `Mod`, `Wrap`, `Lerp`, `InverseLerp`, `Remap`, and `MulRatio`. Vectors have `Dot`, `Cross`, `Length`, `Distance`, `Normalize`, `Rotate`, and `Lerp`. Angles have `Sin`, `Cos`, `Tan`, `Atan2`, and the `Vec2` of a given direction and length. The [RFC for the fixed-point operations](../rfcs/0025-m24-fixed-point-math.md) and the [RFC for angles](../rfcs/0026-m25-angles-and-trigonometry.md) give the exact rounding rules.
 
+`Fine` has `Add`, `Sub`, `Mul`, `Div`, `Lerp`, `Clamp`, `Min`, `Max`, `Abs`, `Neg`, `Sign`, `Sqrt`, and `Wrap`, and the functions `FineFromRatio`, `FineHypot`, `FineSinCos`, and `FineAtan2`. They are described [below](#fine-in-radians-and-lengths). A [simulation of a mechanical system](simulation.md) uses them with the integrator in `engine/ode`.
+
 A unit is whatever your game decides. The [collision guide](collision.md) measures in tiles, and the [tutorial](tutorial/README.md) measures positions in pixels, which both work because `Num` only counts 1/256 of the unit. `fixed.FromFloat` returns a value and a flag and cannot be used in a constant, so write a fraction as a ratio of `fixed.One`, as in `const gravity = fixed.One / 4` for a quarter of a unit. `fixed.FromInt` converts a whole number.
 
 ### Why two number types
 
 A `Num` has 1/256 of a unit of resolution. That suits a position, where a tile is 256 units. It is too coarse for a number that is multiplied every tick. A speed damped by 0.95 each tick stops shrinking once the product rounds back to the same `Num`, so the body never comes to rest. In a test with a speed of 24/256 tile per tick, a `Num` stalls at about 0.035 tile per tick, which is two tiles a second, while a `Fine` reaches zero. Use a `Fine` for the velocity and convert to a `Num` when the motion changes a position.
+
+### Fine in radians and lengths
+
+Physics is written in radians and in lengths, and a `Fine` keeps both at 2⁻³² resolution, which is 2.3×10⁻¹⁰. Each function below rounds once, to the nearest unit with ties away from zero, and saturates beyond the range of a `Fine`, about ±2.1×10⁹ whole units.
+
+| Function | What it returns | Accuracy |
+| --- | --- | --- |
+| `f.Sqrt()` | The square root, 0 for a value at or below 0. | Exact: the integer root of f×2³², rounded to the nearest unit. |
+| `FineFromRatio(num, den)` | `num÷den` as a `Fine`, such as `FineFromRatio(981, 100)` for 9.81. The numbers are plain `int64`. A zero `den` saturates toward the sign of `num`. | Half a unit. |
+| `FineHypot(x, y)` | √(x²+y²), with the squares kept in 128 bits, so a tiny coordinate beside a large one still counts. | Half a unit. |
+| `f.Wrap(low, high)` | `f` brought into [low, high) by whole spans, for example `Wrap(-FinePi, FinePi)`. | Exact. |
+| `FineSinCos(r)` | The sine and the cosine of r radians. The sine is exactly odd and the cosine exactly even. | Within 0.501 units for every `Fine` argument, up to ±2.1×10⁹ rad. |
+| `FineAtan2(y, x)` | The direction of the point as an `Angle`, for coordinates down to one raw unit. | Within 0.52 units of an `Angle`, 1.46×10⁻⁹ rad, in a test. |
+| `AngleFromRadians(r)` | The nearest `Angle` to r radians, wrapped into one turn for any `Fine`. | Within half an `Angle` unit. |
+| `a.FineRadians()` | The signed angle in radians, in [−π, π). | Half a unit. |
+
+`FinePi`, `FineTwoPi`, and `FineHalfPi` are each rounded to the nearest unit, so `FineTwoPi` is one unit less than `2*FinePi`, and `Wrap(-FinePi, FinePi)` has a period of `2*FinePi`. The difference from 2π is 0.96 units. Native costs on an Apple M-series laptop are about 1.6 ns for `AngleFromRadians`, 1.2 ns for `FineRadians`, 0.7 ns for `Wrap`, 2.5 ns for `FineFromRatio`, 6.5 ns for `FineSinCos`, 15 ns for `FineHypot`, 19 ns for `Sqrt`, and 74 ns for `FineAtan2`.
+
+An `Angle` sine has a resolution that a radian argument does not: one `Angle` unit is six units of a `Fine`, so `AngleFromRadians(r).Sin()` can be 3.6 units off, and `FineSinCos` removes that. `Angle.Sin` is not exactly odd: about 2 angles in 10,000 give a result one unit from the negation of the sine of the opposite angle, and fixing it would change results that exist, so use `FineSinCos` when a mirrored start must stay mirrored.
+
+`Fine` has no `Log2`, `Exp`, or `Pow`. A quantity that needs one is better computed in a table, or in the drawing code with `math`.
 
 ### Random numbers
 

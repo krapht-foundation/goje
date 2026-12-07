@@ -49,6 +49,7 @@ The table lists every package. A row with `/...` stands for every package below 
 | `engine/grid` | Stable | Grids and routes. |
 | `engine/lockstep` | Stable | The lockstep protocol. |
 | `engine/matchlog` | Preview | Match logs. |
+| `engine/ode` | Preview | Fixed-point integration and linear solves for mechanical simulations. |
 | `engine/replay` | Stable | Recordings and checkpoints. |
 | `engine/rng` | Stable | The deterministic random generator. |
 | `engine/rollback` | Preview | Prediction and replay for action games. |

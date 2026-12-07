@@ -174,7 +174,18 @@ const twoPi60 uint64 = 7244019458077122842
 // is kept in 128 bits, so the only visible rounding is the last one, to a Fine, and the table's
 // 10⁻¹³.
 func (a Angle) SinCos() (sin, cos Fine) {
-	quarter := uint32(a) >> 30
+	s, c := a.sinCosWide()
+	return roundWide(s), roundWide(c)
+}
+
+// wideBits is the number of fractional bits of the sine and the cosine that sinCosWide
+// returns: 56, which is 24 more than a Fine keeps.
+const wideBits = 56
+
+// sinCosWide returns the sine and cosine of a scaled by 2⁵⁶ and truncated, so that a caller
+// can add a correction before it rounds once to a Fine. Its error is the table's 10⁻¹³, and
+// it is zero at multiples of a quarter turn.
+func (a Angle) sinCosWide() (sin, cos int64) {
 	offset := uint64(a & (QuarterTurn - 1))
 	i, rem := offset>>(30-tableBits), offset&(1<<(30-tableBits)-1)
 	// d = rem × 2π ÷ 2³², scaled by 2⁶⁰. The product is below 2⁸³, so it needs 128 bits.
@@ -189,16 +200,28 @@ func (a Angle) SinCos() (sin, cos Fine) {
 	), uint64(
 		cosTable[i],
 	) // #nosec G115 -- the first quarter is not negative.
-	s, c := sumToFine(st, cosD, ct, sinD, false), sumToFine(ct, cosD, st, sinD, true)
-	switch quarter {
+	// The first quarter turn has a sine and a cosine in [0, 1], which are at most 2⁵⁶ here.
+	s := int64(min(sumHigh(st, cosD, ct, sinD, false), 1<<wideBits)) // #nosec G115 -- at most 2^56.
+	c := int64(min(sumHigh(ct, cosD, st, sinD, true), 1<<wideBits))  // #nosec G115 -- at most 2^56.
+	switch uint32(a) >> 30 {
 	case 0:
 		return s, c
 	case 1:
-		return c, s.Neg()
+		return c, -s
 	case 2:
-		return s.Neg(), c.Neg()
+		return -s, -c
 	}
-	return c.Neg(), s
+	return -c, s
+}
+
+// roundWide returns v, scaled by 2⁵⁶, as a Fine rounded to the nearest unit with ties away
+// from zero.
+func roundWide(v int64) Fine {
+	const half = 1 << (wideBits - FineFrac - 1)
+	if v < 0 {
+		return Fine(-((-v + half) >> (wideBits - FineFrac)))
+	}
+	return Fine((v + half) >> (wideBits - FineFrac))
 }
 
 // mul60 returns a×b÷2⁶⁰ for two values scaled by 2⁶⁰, without overflow. The result must fit
@@ -208,31 +231,30 @@ func mul60(a, b uint64) uint64 {
 	return hi<<4 | lo>>60
 }
 
-// sumToFine returns a×b + c×d, or a×b − c×d if subtract is set, as a Fine rounded to the
-// nearest unit. All four are scaled by 2⁶⁰, so the exact result has 120 fractional bits and
-// is shifted down by 88. The result is clamped to [0, 1], which is the range of the sine and
-// the cosine in the first quarter turn.
-func sumToFine(a, b, c, d uint64, subtract bool) Fine {
+// sumHigh returns a×b + c×d, or a×b − c×d if subtract is set, scaled by 2⁵⁶ and truncated.
+// All four are scaled by 2⁶⁰, so the exact result has 120 fractional bits and the high word
+// of the 128-bit sum keeps 56 of them.
+func sumHigh(a, b, c, d uint64, subtract bool) uint64 {
 	hi1, lo1 := bits.Mul64(a, b)
 	hi2, lo2 := bits.Mul64(c, d)
-	// Only the high word survives the shift, but the low words decide the carry or borrow.
-	var hi uint64
+	// Only the high word survives, but the low words decide the carry or borrow.
 	if subtract {
 		_, borrow := bits.Sub64(lo1, lo2, 0)
-		var out uint64
-		hi, out = bits.Sub64(hi1, hi2, borrow)
+		hi, out := bits.Sub64(hi1, hi2, borrow)
 		if out != 0 {
 			return 0 // Rounding pushed a value that is zero in theory below it.
 		}
-	} else {
-		_, carry := bits.Add64(lo1, lo2, 0)
-		hi = hi1 + hi2 + carry
+		return hi
 	}
-	// 2⁸⁷ is exactly 2²³ in the high word, so adding it rounds to the nearest unit.
-	return Fine(min((hi+1<<23)>>24, uint64(FineOne))) // #nosec G115 -- the value is at most 2^32.
+	_, carry := bits.Add64(lo1, lo2, 0)
+	return hi1 + hi2 + carry
 }
 
-// Sin returns the sine of a. See SinCos.
+// Sin returns the sine of a. See SinCos. It is not exactly odd: for about 2 in 10,000 angles,
+// a.Sin() differs by one unit from −(−a).Sin(), and Cos is likewise not exactly even, because
+// the table lookup for a and for −a starts from different entries and rounds a value that is
+// within 10⁻¹³ of a tie differently. Making it odd would change results that exist, which
+// the stability promise forbids. FineSinCos is exactly odd and even.
 func (a Angle) Sin() Fine {
 	s, _ := a.SinCos()
 	return s
@@ -254,8 +276,11 @@ func (a Angle) Tan() Fine {
 // Atan2 returns the direction of the point (x, y) from the origin, as the angle that
 // Vec2{x, y}.Angle gives. The result is within one Angle unit of the exact direction. The
 // origin has no direction and gives 0.
-func Atan2(y, x Num) Angle {
-	xx, yy := int64(x), int64(y)
+func Atan2(y, x Num) Angle { return atan2Raw(int64(y), int64(x)) }
+
+// atan2Raw returns the direction of (xx, yy) for coordinates below 2⁵² in magnitude, in
+// any common unit. It is exact to CORDIC's rounding for every ratio the integers can express.
+func atan2Raw(yy, xx int64) Angle {
 	if xx == 0 && yy == 0 {
 		return 0
 	}
