@@ -210,7 +210,8 @@ func (r Report) validate() error {
 	}
 	if n := len(r.Window); n > 0 && r.Window[n-1].Tick > r.Reason.Tick {
 		return fmt.Errorf(
-			"window ends at tick %d, after the desync tick %d",
+			"window ends at tick %d, after the desync tick %d: "+
+				"drop the states after Reason.Tick (a lockstep.DesyncError's Tick) before NewWindow",
 			r.Window[n-1].Tick,
 			r.Reason.Tick,
 		)

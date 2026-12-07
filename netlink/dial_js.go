@@ -157,8 +157,15 @@ func (t *jsTransport) handle(msg []byte) error {
 }
 
 func (t *jsTransport) closed(_ js.Value, args []js.Value) any {
-	ev := args[0]
-	t.failed(fmt.Errorf("%w: closed by the relay (status %d)", ErrLost, ev.Get("code").Int()))
+	code := args[0].Get("code").Int()
+	if code == 1006 && t.conn == nil {
+		// A browser reports every refused or failed handshake as 1006 and hides
+		// the HTTP status.
+		t.failed(fmt.Errorf("%w: the relay did not accept the connection (status 1006; "+
+			"a browser does not say why, for example a wrong room code or a full relay)", ErrLost))
+		return nil
+	}
+	t.failed(closedByRelay(code))
 	return nil
 }
 

@@ -170,6 +170,8 @@ type Server struct {
 	// keepAlive is keepAliveTimeout and resumeWait is resumeAuthTimeout; tests
 	// shorten them.
 	keepAlive, resumeWait time.Duration
+	// refusalLogEvery is refusalLogEvery; tests shorten it.
+	refusalLogEvery time.Duration
 
 	addrs addrTable
 	stats counters
@@ -212,7 +214,7 @@ func New(cfg Config) *Server {
 		cfg:       cfg,
 		mux:       http.NewServeMux(),
 		start:     time.Now(),
-		keepAlive: keepAliveTimeout, resumeWait: resumeAuthTimeout,
+		keepAlive: keepAliveTimeout, resumeWait: resumeAuthTimeout, refusalLogEvery: refusalLogEvery,
 		rooms:   map[string]*room{},
 		rooms2:  map[string]*room2{},
 		views:   map[string]*room2{},
@@ -262,10 +264,10 @@ func (s *Server) Close() {
 	// connections closed, which ends the writes that hold it up.
 	var wg sync.WaitGroup
 	for _, rm := range rooms {
-		wg.Go(func() { s.closeRoom(rm, -1, closeShutdown, "shutdown") })
+		wg.Go(func() { s.closeRoom(rm, -1, closeShutdown, "") })
 	}
 	for _, rm := range rooms2 {
-		wg.Go(func() { s.closeRoom2(rm, closeShutdown, "shutdown") })
+		wg.Go(func() { s.closeRoom2(rm, closeShutdown, "") })
 	}
 	done := make(chan struct{})
 	go func() {
@@ -333,11 +335,10 @@ func (s *Server) refuseOpen(w http.ResponseWriter, err error) {
 // upgradeFailed records a request that ws.Accept answered with an error.
 // A failed handshake is a strike for a program, which can send a correct one.
 func (s *Server) upgradeFailed(route string, err error, l *lease) {
-	s.stats.refused[refBadRequest].Add(1)
 	if violation(err) {
 		l.strike()
 	}
-	s.cfg.Logger.Info("upgrade rejected", "route", route, "reason", reasonOf(err))
+	s.countRefusal(refBadRequest, "route", route, "cause", reasonOf(err))
 }
 
 func (s *Server) wsOptions() ws.Options {
@@ -529,13 +530,14 @@ func (s *Server) expire(rm *room) {
 		kind = closeIdle
 	}
 	s.mu.Unlock()
-	s.closeRoom(rm, -1, kind, "expired")
+	s.closeRoom(rm, -1, kind, "")
 }
 
 // closeRoom removes a room and closes both connections. When a player left a
 // paired room, the other player is told first. leaver is -1 when the relay
-// closes the room itself. kind is closeNone for a room that never opened.
-func (s *Server) closeRoom(rm *room, leaver int, kind closeKind, reason string) {
+// closes the room itself. kind is closeNone for a room that never opened. cause
+// refines kind in the log and may be empty.
+func (s *Server) closeRoom(rm *room, leaver int, kind closeKind, cause string) {
 	s.mu.Lock()
 	if rm.closed {
 		s.mu.Unlock()
@@ -560,7 +562,17 @@ func (s *Server) closeRoom(rm *room, leaver int, kind closeKind, reason string) 
 			closeQuietly(c)
 		}
 	}
-	s.cfg.Logger.Info("room closed", "room", rm.code, "reason", reason)
+	s.logRoomClosed(rm.code, kind, cause)
+}
+
+// logRoomClosed logs a closed room with the word that rooms_closed counts it
+// under, and with the cause, such as a transport error class, when there is one.
+func (s *Server) logRoomClosed(code string, kind closeKind, cause string) {
+	if cause == "" {
+		s.cfg.Logger.Info("room closed", "room", code, "reason", closeKindNames[kind])
+		return
+	}
+	s.cfg.Logger.Info("room closed", "room", code, "reason", closeKindNames[kind], "cause", cause)
 }
 
 // newCodeLocked returns an unused room code. The caller holds s.mu.

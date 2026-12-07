@@ -2,6 +2,7 @@ package lockstep
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -476,4 +477,55 @@ func FuzzSessionMessages(f *testing.F) {
 			}
 		}
 	})
+}
+
+// finish polls every session until it has confirmed its final tick, as the
+// documented end sequence does, and returns each session's error.
+func finish(tb testing.TB, ss []*Session) []error {
+	tb.Helper()
+	errs := make([]error, len(ss))
+	for range 1000 {
+		done := true
+		for p, s := range ss {
+			if errs[p] = s.Poll(); errs[p] == nil && s.Confirmed() < s.Tick() {
+				done = false
+			}
+		}
+		if done {
+			return errs
+		}
+	}
+	tb.Fatal("the end sequence did not finish")
+	return nil
+}
+
+func TestDivergenceAfterTheLastCheckpointNeedsAnEndOnACheckpoint(t *testing.T) {
+	// Player 1 diverges at tick 100, after the checkpoint at tick 98. A match
+	// that ends at tick 103 never compares the state after tick 100; a match
+	// that ends at the next checkpoint, tick 105, reports it on both sides.
+	flip := func(p int, tick uint64) uint64 {
+		if p == 1 && tick == 100 {
+			return 1
+		}
+		return 0
+	}
+	for _, c := range []struct {
+		end  uint64
+		want bool
+	}{{103, false}, {105, true}} {
+		net := NewMemoryNet(2)
+		net.SetLatency(2)
+		cfg := testConfig(2, 0, 3)
+		ss := sessions(t, net, cfg)
+		errs, _ := play(t, ss, c.end, flip)
+		for p, err := range finish(t, ss) {
+			errs[p] = cmp.Or(errs[p], err)
+			if _, desync := errors.AsType[*DesyncError](
+				errs[p],
+			); desync != c.want ||
+				!desync && errs[p] != nil {
+				t.Fatalf("end %d: player %d: error %v, want a desync: %v", c.end, p, errs[p], c.want)
+			}
+		}
+	}
 }

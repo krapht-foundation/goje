@@ -103,6 +103,17 @@ var (
 	// ErrEpochChanged reports a SendEpoch or RecvEpoch for an epoch that is no
 	// longer the connection's live epoch. The connection itself is fine.
 	ErrEpochChanged = errors.New("netlink: epoch changed")
+	// ErrRoomNotFound reports that Dial or Match was refused because the relay
+	// has no open room with the code in the URL: the code is wrong, or the room
+	// has already ended. Only a native Dial can tell: a browser is not told why
+	// its WebSocket was refused, so there Dial fails with an error wrapping
+	// ErrLost instead.
+	ErrRoomNotFound = errors.New("netlink: no room with that code")
+	// ErrRelayFull reports that Dial was refused with 503 Service Unavailable:
+	// the relay is at its room or connection limit, or is shutting down. The
+	// error says how many seconds to wait when the relay's Retry-After header
+	// gives them. Like ErrRoomNotFound, it is reported by a native Dial only.
+	ErrRelayFull = errors.New("netlink: the relay is full or busy")
 )
 
 // closeLost is the WebSocket close status a connection sends when it gives
@@ -169,7 +180,12 @@ func newConn(tr transport, w welcome) *Conn {
 // for a spectator.
 func (c *Conn) Slot() int { return c.slot }
 
-// Code returns the room's invitation code, or "" for a spectator.
+// Code returns the room's invitation code, or "" for a spectator. It is the
+// string to show to a guest, who passes it to the relay's join route. The relay
+// makes it of exactly 6 characters from the 31 capital letters and digits
+// "ABCDEFGHJKMNPQRSTUVWXYZ23456789", which leave out I, L, O, 0, and 1 so that
+// a code read aloud or typed is not mistaken. The relay upper-cases the code
+// of a join request, so a guest's text field may accept lowercase letters.
 func (c *Conn) Code() string { return c.code }
 
 // String describes the connection for logs without its resume token, which
@@ -419,6 +435,29 @@ func (c *Conn) fail(err error) {
 
 // lost wraps a transport error so that it matches ErrLost.
 func lost(err error) error { return fmt.Errorf("%w: %w", ErrLost, err) }
+
+// relayClosed is a normal close (status 1000) that the relay sent without a
+// PeerLeft first. The relay does that when it ends a room itself, for example
+// when the room expired from idleness, and when it drops a connection that
+// broke a limit; it is not a network failure, so its text does not say "lost".
+// It still matches ErrLost, because a v2 player may try Resume, which then
+// reports whether the room has ended.
+type relayClosed struct{}
+
+func (relayClosed) Error() string {
+	return "netlink: the relay closed the connection (status 1000): " +
+		"the room expired, the relay shut down, or a limit was broken"
+}
+
+func (relayClosed) Is(target error) bool { return target == ErrLost }
+
+// closedByRelay is the error for a close frame or event with the given status.
+func closedByRelay(code int) error {
+	if code == 1000 {
+		return relayClosed{}
+	}
+	return fmt.Errorf("%w: closed by the relay (status %d)", ErrLost, code)
+}
 
 // writeLoop writes queued messages until the connection fails or is closed
 // and drained, then closes the transport. Each platform runs it on its own

@@ -7,7 +7,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -18,8 +17,6 @@ import (
 
 // abuserIP is the one address every abuse connection claims.
 const abuserIP = "192.0.2.1"
-
-var statusRE = regexp.MustCompile(`status (\d{3})`)
 
 // tally counts how the relay answered each kind of abuse.
 type tally struct {
@@ -37,13 +34,14 @@ func (t *tally) add(kind string, err error) {
 // code it sent, or what the connection reported.
 func outcome(err error) string {
 	var ce *ws.CloseError
-	switch m := statusRE.FindStringSubmatch(fmt.Sprint(err)); {
+	re, refused := errors.AsType[*ws.ResponseError](err)
+	switch {
 	case err == nil:
 		return "accepted"
 	case errors.As(err, &ce):
 		return fmt.Sprintf("closed %d", ce.Code)
-	case m != nil:
-		return "HTTP " + m[1]
+	case refused:
+		return fmt.Sprintf("HTTP %d", re.Status)
 	case errors.Is(err, netlink.ErrPeerLeft):
 		return "not found"
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):

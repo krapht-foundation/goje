@@ -108,7 +108,7 @@ The M16 flags apply to v2 rooms as well. `-rate` counts every client message, in
 - On every pause and every new epoch, the receive queue is emptied, except a message the caller still holds. The writer drops queued Data of an ended epoch before writing it.
 - `SendView(id, msg)` is for the host only. At most 16 views, a quarter of the 64-message send queue, may wait at once; beyond that `SendView` returns `ErrQueueFull`, so views never take the room game messages need.
 - `EndRoom` queues End; a following `Close` writes it after everything queued before it.
-- `ErrLost` marks a lost transport, and retrying `Resume` within the hold may succeed. `ErrPeerLeft`, `ErrProtocol`, `ErrRecvFull`, and `ErrClosed` are final. `ErrQueueFull` and `ErrEpochChanged` concern a single call.
+- `ErrLost` marks a lost transport, and retrying `Resume` within the hold may succeed. `ErrPeerLeft`, `ErrProtocol`, `ErrRecvFull`, and `ErrClosed` are final. `ErrQueueFull` and `ErrEpochChanged` concern a single call. A normal close (status 1000) that the relay sends without a PeerLeft, which it does when it expires or shuts down a v1 room or drops a connection that broke a limit, matches `ErrLost` and is reported as the relay having closed the connection, not as a lost transport. A native `Dial` refused with 404 and the relay's `no such room` body returns an error wrapping `ErrRoomNotFound`, and one refused with 503 returns an error wrapping `ErrRelayFull` that names the `Retry-After` seconds when the relay sent them; a browser cannot read the status of a refused WebSocket, so it reports neither.
 - In the browser, the token is sent from the socket's `open` handler. Natively, it is written before the Welcome is read.
 
 ## WebSocket subset changes

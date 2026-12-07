@@ -25,7 +25,13 @@ type Dump struct {
 func (d Dump) Len() int { return len(d.Paths) }
 
 // Capture returns the fields of scene. It reports false when the scene is not
-// an engine.Describer. It returns an error for a walker that visits more than
+// an engine.Describer.
+//
+// It takes an engine.Scene because Goje finds the optional Describer and Hasher
+// interfaces by asserting them on the scene that the runtime runs, and Capture
+// is that assertion. A simulation that is not a scene and implements
+// StateFields needs a minimal engine.Scene that embeds or returns it to be
+// passed here. It returns an error for a walker that visits more than
 // MaxFields fields, repeats a path, or passes a path that is not valid.
 func Capture(scene engine.Scene) (Dump, bool, error) {
 	describer, ok := scene.(engine.Describer)

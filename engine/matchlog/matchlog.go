@@ -17,7 +17,10 @@ const (
 	MaxEncodedSize = 2 << 20
 	// MaxTicks is the largest number of ticks in a log.
 	MaxTicks = 1 << 20
-	// Interval is the interval between checkpoints, in ticks.
+	// Interval is the interval between checkpoints, in ticks. The log format
+	// fixes it, but it does not have to equal [lockstep.Config].HashInterval:
+	// the log records whatever hash the game passes at each of its own
+	// checkpoints, and lockstep compares hashes at its own interval.
 	Interval = 60
 
 	magic       = "GML\x01"
@@ -40,10 +43,28 @@ const (
 // Header identifies the exact content and options used to start the match.
 type Header struct {
 	replay.Meta
+	// ContentName names the content the match was played on. It is 1 to 32
+	// bytes: a lowercase letter, then lowercase letters, digits or hyphens.
+	// An uppercase room code is therefore not a valid name as it is.
+	//
+	// The header has no field for a seed or for game options beyond Mode,
+	// Tactics and Players. A game derives those from what both peers already
+	// hold, such as the room code or the agreed start message.
 	ContentName string
 	Mode        Mode
 	Tactics     bool
 	Players     int
+}
+
+const contentNameRule = "1 to 32 bytes: a lowercase letter, then lowercase letters, digits or hyphens"
+
+// quoteName quotes a name for an error message and cuts it to 32 bytes, so a
+// long or hostile name cannot flood or forge a log line.
+func quoteName(name string) string {
+	if len(name) > 32 {
+		return fmt.Sprintf("%q...", name[:32])
+	}
+	return fmt.Sprintf("%q", name)
 }
 
 func (h Header) validate() error {
@@ -51,13 +72,17 @@ func (h Header) validate() error {
 		return err
 	}
 	if h.ContentName == "" || len(h.ContentName) > 32 {
-		return errors.New("invalid content name length")
+		return fmt.Errorf("invalid content name %s: want %s", quoteName(h.ContentName), contentNameRule)
 	}
 	for i, c := range []byte(h.ContentName) {
 		alpha := c >= 'a' && c <= 'z'
 		suffix := i > 0 && (c >= '0' && c <= '9' || c == '-')
 		if !alpha && !suffix {
-			return errors.New("invalid content name")
+			return fmt.Errorf(
+				"invalid content name %s: want %s",
+				quoteName(h.ContentName),
+				contentNameRule,
+			)
 		}
 	}
 	if h.Mode > Versus || h.Mode == Versus && h.Tactics || h.Players < 2 || h.Players > 4 {

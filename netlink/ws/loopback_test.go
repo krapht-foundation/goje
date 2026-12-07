@@ -176,3 +176,22 @@ func TestDialHeader(t *testing.T) {
 		t.Fatalf("reserved headers overridden: %v", h)
 	}
 }
+
+func TestDialReportsARefusal(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "3")
+		http.Error(w, strings.Repeat("x", 1000), http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	_, err := Dial(t.Context(), "ws"+strings.TrimPrefix(srv.URL, "http"), Options{})
+	re, ok := errors.AsType[*ResponseError](err)
+	if !ok || !errors.Is(err, ErrProtocol) {
+		t.Fatalf("Dial = %v, want a ResponseError matching ErrProtocol", err)
+	}
+	if re.Status != 503 || re.RetryAfter != 3*time.Second || len(re.Body) != maxRefusalBody {
+		t.Fatalf("%+v: want status 503, retry after 3s, and a body cut to %d bytes", re, maxRefusalBody)
+	}
+	if want := "ws: protocol error: status 503 Service Unavailable"; err.Error() != want {
+		t.Fatalf("text %q, want %q", err, want)
+	}
+}

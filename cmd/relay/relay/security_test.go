@@ -315,7 +315,7 @@ func TestLogsHaveNoClientAddress(t *testing.T) {
 	_ = h
 	waitFor(t, "the reset and timeout lines", func() bool {
 		log := buf.String()
-		return strings.Contains(log, "reason=reset") && strings.Contains(log, "reason=timeout")
+		return strings.Contains(log, "cause=reset") && strings.Contains(log, "cause=timeout")
 	})
 	log := buf.String()
 	for _, addr := range []string{"127.0.0.1", "[::1]"} {

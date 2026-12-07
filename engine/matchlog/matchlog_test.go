@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/krapht-foundation/goje/engine/lockstep"
@@ -190,6 +191,29 @@ func BenchmarkAppendEmpty(b *testing.B) {
 		}
 		if err := r.Append(payload[:], 0); err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+func TestContentNameErrorsStateTheRuleAndTheValue(t *testing.T) {
+	for _, name := range []string{"", "8MBTCZ", "Upper", "a_b", "a\nb", strings.Repeat("a", 33), strings.Repeat("\n", 100)} {
+		h := testHeader
+		h.ContentName = name
+		_, err := New(h)
+		if err == nil {
+			t.Fatalf("accepted content name %q", name)
+		}
+		msg := err.Error()
+		for _, want := range []string{"1 to 32 bytes", "lowercase letter", "digits", "hyphens"} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("name %q: error %q does not state %q", name, msg, want)
+			}
+		}
+		if strings.ContainsAny(msg, "\n\r") || len(msg) > 250 {
+			t.Errorf("name %q: error is unsafe or too long: %q", name, msg)
+		}
+		if name == "8MBTCZ" && !strings.Contains(msg, `"8MBTCZ"`) {
+			t.Errorf("error %q does not quote the offending name", msg)
 		}
 	}
 }

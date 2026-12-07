@@ -52,7 +52,7 @@ A room holds two players. Whenever either connection ends, for any reason includ
 
 The HTTP server reads request headers within 5 seconds, bounds them at 8 KiB, and applies 10-second read and write timeouts and a 30-second keep-alive timeout before the upgrade. Upgraded connections clear those deadlines; each write then has the subset's 30-second deadline, and reads have none because the room timers bound idle connections. When a peer stops reading, a forward to it blocks for at most that write deadline and then closes the room.
 
-On SIGINT or SIGTERM the relay stops accepting connections, closes every room with a close frame, and exits. It logs with `log/slog` to standard error: the listening address, rooms opening, pairing, and closing with their code and the reason, and rejected upgrades. It never logs message contents.
+On SIGINT or SIGTERM the relay stops accepting connections, closes every room with a close frame, and exits. It logs with `log/slog` to standard error: the listening address, rooms opening, pairing, and closing with their code and the reason, and refused requests (see M51 for the reason words and the rate limit). It never logs message contents.
 
 ## Deployment
 

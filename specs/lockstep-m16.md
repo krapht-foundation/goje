@@ -65,7 +65,7 @@ Frames are copied into a ring of `2D + 2` buffers of `MaxPayload` bytes per play
 
 ## Desync detection
 
-At every checkpoint each player sends the hash that it passed to `Done` for that tick. When the local hash and another player's hash for one checkpoint are both known, in `Done` or in `Poll`, they are compared. A difference ends the session with a `*DesyncError` that names the tick, the local hash, the other player's hash, and that player's index. Because every player compares, every player whose copy differs from another reports the same tick. A divergence while applying tick `t` changes the hash passed to `Done` for tick `t + 1`, so it is reported at the first checkpoint at or after `t + 1`.
+At every checkpoint each player sends the hash that it passed to `Done` for that tick. When the local hash and another player's hash for one checkpoint are both known, in `Done` or in `Poll`, they are compared. A difference ends the session with a `*DesyncError` that names the tick, the local hash, the other player's hash, and that player's index. Because every player compares, every player whose copy differs from another reports the same tick. A divergence while applying tick `t` changes the hash passed to `Done` for tick `t + 1`, so it is reported at the first checkpoint at or after `t + 1`. A match that ends after the last checkpoint never compares the ticks since then, because a Hash message exists only for checkpoint ticks and the protocol has no message for a final hash; a game that wants the final state compared ends its match on a checkpoint tick. `HashInterval` must be equal for every player, which Hello does not check, and is independent of the match log's interval.
 
 There is no repair, retry, or resynchronization.
 

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/krapht-foundation/goje/netlink/ws"
@@ -72,7 +73,7 @@ func dial(ctx context.Context, rawURL string, first []byte, header http.Header) 
 		ws.Options{Limit: maxFrame, WriteTimeout: writeTimeout, Header: header},
 	)
 	if err != nil {
-		return nil, fmt.Errorf("netlink: %w", err)
+		return nil, dialError(err)
 	}
 	buf := make([]byte, maxFrame)
 	// Closing the connection is the only way to interrupt a read, and a
@@ -94,7 +95,7 @@ func dial(ctx context.Context, rawURL string, first []byte, header http.Header) 
 	var w welcome
 	switch {
 	case err != nil && first != nil:
-		err = lost(err)
+		err = transportError(err)
 	case err == nil:
 		w, err = parseFirst(msg, first != nil)
 	}
@@ -107,12 +108,58 @@ func dial(ctx context.Context, rawURL string, first []byte, header http.Header) 
 	return c, nil
 }
 
+// refusal is a relay's answer to the handshake in the relay's terms. It matches
+// its sentinel and, for a program that wants the status, the ws.ResponseError.
+type refusal struct {
+	text     string
+	sentinel error
+	cause    *ws.ResponseError
+}
+
+func (r *refusal) Error() string   { return r.text }
+func (r *refusal) Unwrap() []error { return []error{r.sentinel, r.cause} }
+
+// dialError names why the relay refused the opening handshake, in the relay's
+// terms, for the refusals a game can act on. Other errors keep the ws text.
+func dialError(err error) error {
+	re, ok := errors.AsType[*ws.ResponseError](err)
+	if !ok {
+		return fmt.Errorf("netlink: %w", err)
+	}
+	switch {
+	case re.Status == http.StatusNotFound && strings.HasPrefix(re.Body, "no such room"):
+		return &refusal{
+			text:     fmt.Sprintf("%v (the relay answered %s)", ErrRoomNotFound, re.StatusText),
+			sentinel: ErrRoomNotFound, cause: re,
+		}
+	case re.Status == http.StatusServiceUnavailable:
+		detail := re.StatusText
+		if re.RetryAfter > 0 {
+			detail += fmt.Sprintf(", retry after %d seconds", int(re.RetryAfter.Seconds()))
+		}
+		return &refusal{
+			text:     fmt.Sprintf("%v (%s)", ErrRelayFull, detail),
+			sentinel: ErrRelayFull, cause: re,
+		}
+	}
+	return fmt.Errorf("netlink: %w", err)
+}
+
+// transportError is lost(err), except that a close frame from the relay is
+// reported as the relay's own act.
+func transportError(err error) error {
+	if ce, ok := errors.AsType[*ws.CloseError](err); ok {
+		return closedByRelay(int(ce.Code))
+	}
+	return lost(err)
+}
+
 // readLoop feeds the relay's messages to c until the connection fails.
 func readLoop(c *Conn, wc *ws.Conn, buf []byte) {
 	for {
 		msg, err := wc.ReadMessage(buf)
 		if err != nil {
-			c.fail(lost(err))
+			c.fail(transportError(err))
 			return
 		}
 		if err := c.receive(msg); err != nil {

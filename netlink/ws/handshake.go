@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -231,13 +232,16 @@ func checkResponse(br *bufio.Reader, key string) error {
 	if err != nil {
 		return fmt.Errorf("ws: read handshake response: %w", err)
 	}
-	// A 101 response has no body; any other status is rejected unread.
+	if resp.StatusCode != http.StatusSwitchingProtocols {
+		// The start of a refusal's body says why; the rest is not kept.
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxRefusalBody))
+		return errors.Join(newResponseError(resp, body), readErr, resp.Body.Close())
+	}
+	// A 101 response has no body.
 	if err := resp.Body.Close(); err != nil {
 		return fmt.Errorf("ws: handshake response: %w", err)
 	}
 	switch {
-	case resp.StatusCode != http.StatusSwitchingProtocols:
-		return fmt.Errorf("%w: status %s", ErrProtocol, resp.Status)
 	case !hasToken(resp.Header, "Upgrade", "websocket"):
 		return fmt.Errorf("%w: response lacks Upgrade: websocket", ErrProtocol)
 	case !hasToken(resp.Header, "Connection", "upgrade"):
@@ -251,6 +255,44 @@ func checkResponse(br *bufio.Reader, key string) error {
 	}
 	return nil
 }
+
+// maxRefusalBody is the most bytes of a refusal's body that ResponseError keeps.
+const maxRefusalBody = 256
+
+// ResponseError is the error Dial returns when the server answers the opening
+// handshake with a status other than 101, such as a relay refusing a room. It
+// matches ErrProtocol with errors.Is, and its text is "ws: protocol error:
+// status 404 Not Found".
+type ResponseError struct {
+	// Status is the HTTP status code.
+	Status int
+	// StatusText is the status line after the HTTP version, such as
+	// "404 Not Found".
+	StatusText string
+	// Body is the start of the response body, at most 256 bytes, with
+	// surrounding space removed.
+	Body string
+	// RetryAfter is the delay of a Retry-After header given in seconds, or
+	// zero when the header is absent or not a number of seconds.
+	RetryAfter time.Duration
+}
+
+func newResponseError(resp *http.Response, body []byte) *ResponseError {
+	e := &ResponseError{
+		Status: resp.StatusCode, StatusText: resp.Status, Body: strings.TrimSpace(string(body)),
+	}
+	if secs, err := strconv.ParseUint(resp.Header.Get("Retry-After"), 10, 31); err == nil {
+		e.RetryAfter = time.Duration(secs) * time.Second
+	}
+	return e
+}
+
+func (e *ResponseError) Error() string {
+	return fmt.Sprintf("%v: status %s", ErrProtocol, e.StatusText)
+}
+
+// Unwrap returns ErrProtocol.
+func (e *ResponseError) Unwrap() error { return ErrProtocol }
 
 // budgetReader fails once it has read n bytes; a negative n is unlimited.
 type budgetReader struct {

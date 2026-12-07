@@ -108,6 +108,10 @@ type Config struct {
 	// at: a payload submitted during tick t is applied at tick t+Delay+1.
 	Delay int
 	// HashInterval is the number of ticks between checkpoints, at least 1.
+	// Every player must use the same value: Hello does not check it, and a
+	// player whose Hash arrives at a tick the receiver does not expect ends
+	// the session with a ProtocolError. It need not equal matchlog.Interval,
+	// which only chooses the ticks whose hashes a match log keeps.
 	HashInterval int
 	// StallLimit is the number of consecutive Ready calls without every
 	// payload after which the session ends with ErrStalled, at least 1.
@@ -273,6 +277,15 @@ func (s *Session) Ready() ([][]byte, bool) {
 // new tick is a checkpoint it sends hash and compares it with the other
 // players' hashes, and then it sends the pending payload as the local frame
 // for Tick+Delay and clears it.
+//
+// Only checkpoint ticks are compared, so a divergence after the last
+// checkpoint, in up to HashInterval-1 ticks, is not reported if the match ends
+// there. A game that wants the final state compared ends its match on a
+// checkpoint: both players keep stepping, with empty payloads, until Tick is a
+// multiple of HashInterval, then call Poll until Confirmed equals Tick, and
+// Poll reports a DesyncError if the final hashes differ. Hash messages are
+// fixed to those ticks, so lockstep cannot compare an arbitrary final tick
+// without a protocol change.
 func (s *Session) Done(hash uint64) error {
 	if s.err != nil {
 		return s.err

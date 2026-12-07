@@ -599,3 +599,18 @@ func TestEncodeRefusesLargeReport(t *testing.T) {
 		t.Fatalf("EncodeReport = %v, wrote %d bytes", err, b.Len())
 	}
 }
+
+func TestWindowPastTheDesyncTickSaysHowToFixIt(t *testing.T) {
+	r := report(t, 0, "linux/amd64", 0, true)
+	r.Reason.Tick = 6
+	var b bytes.Buffer
+	err := desync.EncodeReport(&b, r)
+	if err == nil {
+		t.Fatal("EncodeReport accepted a window that ends after the desync tick")
+	}
+	for _, want := range []string{"window ends at tick 12", "desync tick 6", "Reason.Tick", "NewWindow"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not contain %q", err, want)
+		}
+	}
+}

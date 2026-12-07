@@ -17,7 +17,7 @@ All integers are unsigned and little endian. The complete log is at most 2 MiB a
 | Content check | 8 | The game's content hash. |
 | Completed tick count | 4 | 0–1,048,576. |
 | Game name | Variable | `[a-z][a-z0-9_]*`, as in replay metadata. |
-| Content name | Variable | `[a-z][a-z0-9-]*`. |
+| Content name | Variable | `[a-z][a-z0-9-]*`, 1 to 32 bytes. An invalid name is rejected with an error that states the rule and quotes the name. |
 | Tick records | Variable | Empty runs and nonempty ticks, described below. |
 | Checkpoints | Variable | One 8-byte hash every 60 ticks and at the final tick if it is not a regular checkpoint. |
 

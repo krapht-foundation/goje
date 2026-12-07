@@ -41,9 +41,46 @@ var refusalStatus = [numRefusals]int{
 	http.StatusNotFound, http.StatusConflict,
 }
 
+// refusalNames are the keys of refused in /stats, and the reason of a logged
+// refusal.
+var refusalNames = [numRefusals]string{
+	"max_rooms",
+	"max_conns",
+	"conns_per_ip",
+	"open_rate",
+	"blocked",
+	"bad_request",
+	"not_found",
+	"taken",
+}
+
+// refusalLogEvery is the shortest time between two log lines for one reason.
+const refusalLogEvery = 10 * time.Second
+
+// countRefusal counts a refusal and, for the first of a reason in
+// refusalLogEvery, logs it with the number of refusals of that reason since the
+// last line. One client can therefore make at most one line per reason per
+// interval, and the check is two atomic operations without a lock. attrs are
+// added to the line.
+func (s *Server) countRefusal(why refusal, attrs ...any) {
+	s.stats.refused[why].Add(1)
+	l := &s.stats.refusalLog[why]
+	now := int64(s.now()) + 1
+	last := l.last.Load()
+	if last != 0 && now-last < int64(s.refusalLogEvery) || !l.last.CompareAndSwap(last, now) {
+		l.suppressed.Add(1)
+		return
+	}
+	attrs = append([]any{"reason", refusalNames[why]}, attrs...)
+	if n := l.suppressed.Swap(0); n > 0 {
+		attrs = append(attrs, "suppressed", n)
+	}
+	s.cfg.Logger.Info("request refused", attrs...)
+}
+
 // refuse counts a refusal and answers it. A positive retry adds Retry-After.
 func (s *Server) refuse(w http.ResponseWriter, why refusal, retry time.Duration, msg string) {
-	s.stats.refused[why].Add(1)
+	s.countRefusal(why)
 	// A refused client must not keep its socket for further requests.
 	w.Header().Set("Connection", "close")
 	if retry > 0 {
@@ -126,7 +163,7 @@ func (s *Server) admit(w http.ResponseWriter, r *http.Request, opens bool) *leas
 	if origin != "" && len(s.cfg.Origins) > 0 && !slices.Contains(s.cfg.Origins, origin) {
 		// Checked before anything is looked up or counted, so a page on another
 		// site can neither strike a visitor nor spend its open-rate tokens.
-		s.stats.refused[refBadRequest].Add(1)
+		s.countRefusal(refBadRequest, "cause", "origin")
 		w.Header().Set("Connection", "close")
 		http.Error(w, "origin not allowed", http.StatusForbidden)
 		return nil

@@ -33,7 +33,8 @@ func (t Transition) Replacement() (SceneFactory, bool) {
 // ".", "[", and "]", such as "unit[7].health", and is unique in one call. A
 // signed value is passed as its 64-bit two's complement and a float as its
 // bits. The same state gives the same paths, values, and order on every
-// target. See specs/desync-m49.md.
+// target. Like Hasher, it is found by asserting the running Scene, which is
+// why package desync takes a Scene. See specs/desync-m49.md.
 type Describer interface {
 	StateFields(visit func(path string, value uint64))
 }

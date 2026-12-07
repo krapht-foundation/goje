@@ -23,12 +23,26 @@ const (
 	numCloseKinds
 )
 
+// closeKindNames are the words of the log's reason for a closed room. Apart
+// from none, they are the keys of rooms_closed, so a log line and a counter
+// name the same event with the same word.
+var closeKindNames = [numCloseKinds]string{
+	"none", "left", "lost", "idle", "join_window", "rejoin", "shutdown", "violation",
+}
+
 // counters are the totals since the start. They are atomics so that counting a
 // forwarded message takes no lock and allocates nothing.
 type counters struct {
 	roomsOpened, matchesMade, messages, bytes atomic.Int64
 	closed                                    [numCloseKinds]atomic.Int64
 	refused                                   [numRefusals]atomic.Int64
+	// refusalLog rate-limits the log line of each refusal reason.
+	refusalLog [numRefusals]struct {
+		// last is 1 plus the time of the last logged line, or 0 for none.
+		last atomic.Int64
+		// suppressed counts the refusals since that line.
+		suppressed atomic.Int64
+	}
 }
 
 // statsView is the JSON of GET /stats. It holds no message, token, room code,

@@ -394,9 +394,9 @@ func (s *Server) handleMatch(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 		switch {
 		case errors.Is(err, errRoomsFull):
-			s.stats.refused[refMaxRooms].Add(1)
+			s.countRefusal(refMaxRooms)
 		case errors.Is(err, errTooManyWaiting):
-			s.stats.refused[refConnsPerIP].Add(1)
+			s.countRefusal(refConnsPerIP)
 		}
 		sendLeftAndClose(c)
 		return
@@ -481,7 +481,7 @@ func (s *Server) handleResume(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		// Closing before authenticating holds a pending slot for nothing.
 		l.strike()
-		s.cfg.Logger.Info("resume rejected", "reason", reasonOf(err))
+		s.cfg.Logger.Info("resume rejected", "cause", reasonOf(err))
 		return
 	case len(msg) != 1+tokenLen || msg[0] != msgResume:
 		l.strike()
@@ -611,7 +611,7 @@ read:
 		return notes
 	})
 	if held {
-		s.cfg.Logger.Info("player lost", "room", rm.code, "slot", slot, "reason", reason)
+		s.cfg.Logger.Info("player lost", "room", rm.code, "slot", slot, "cause", reason)
 	}
 }
 
@@ -784,7 +784,7 @@ func (s *Server) handleWatch(w http.ResponseWriter, r *http.Request) {
 		// The room still runs; a spectator that broke the contract is dropped
 		// even though its queue still holds messages.
 		closeQuietly(c)
-		s.cfg.Logger.Info("spectator left", "room", rm.code, "reason", reason)
+		s.cfg.Logger.Info("spectator left", "room", rm.code, "cause", reason)
 	}
 }
 
@@ -822,7 +822,7 @@ func (s *Server) expire2(rm *room2) {
 		}
 	}
 	s.mu.Unlock()
-	s.closeRoom2(rm, kind, "expired")
+	s.closeRoom2(rm, kind, "")
 }
 
 // deadlineLocked is when the room expires: the join window before the first
@@ -856,7 +856,7 @@ func (s *Server) rearmLocked(rm *room2) {
 // closeRoom2 ends a room: every connected player and the spectator receive
 // PeerLeft, the spectator after the views already queued for it, and all
 // credentials stop working.
-func (s *Server) closeRoom2(rm *room2, kind closeKind, reason string) {
+func (s *Server) closeRoom2(rm *room2, kind closeKind, cause string) {
 	rm.out[0].Lock()
 	defer rm.out[0].Unlock()
 	rm.out[1].Lock()
@@ -898,7 +898,7 @@ func (s *Server) closeRoom2(rm *room2, kind closeKind, reason string) {
 			sendLeftAndClose(c)
 		}
 	}
-	s.cfg.Logger.Info("room closed", "room", rm.code, "reason", reason)
+	s.logRoomClosed(rm.code, kind, cause)
 }
 
 func sendLeftAndClose(c *ws.Conn) {

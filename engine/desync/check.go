@@ -24,7 +24,8 @@ type checked struct {
 // that tick and return the scene. At every tick the dump and the hash are
 // compared with those of every earlier tick, and t fails when two states have
 // equal hashes and different dumps, or different hashes and equal dumps. The
-// scene must implement engine.Describer and engine.Hasher. A different state
+// scene must implement engine.Describer and engine.Hasher, and it returns an
+// engine.Scene because both interfaces are found on a scene, as in Capture. A different state
 // with a colliding hash would be reported, and is not expected.
 func CheckDescriber(t TB, ticks int, scene func(tick int) engine.Scene) {
 	t.Helper()
