@@ -16,7 +16,7 @@ go mod tidy
 go run .
 ```
 
-To work on Goje itself, build the tool from a checkout and pass the checkout's path, so that the new game builds against your changes: `go build -o goje ./cmd/goje` in the checkout, then `goje new -replace PATH_TO_CHECKOUT my-game` from the directory above it.
+To work on Goje itself, build the tool from a checkout and pass the checkout's path, so that the new game builds against your changes: `go build -o goje ./cmd/goje` in the checkout, then `goje new -replace PATH_TO_CHECKOUT my-game` from the directory above it. That game's `go.mod` requires the placeholder version `v0.0.0`, which only the `replace` line makes real, so it builds against your checkout and nothing else, and the command says so when it finishes. To depend on a release, install the tool with `go install github.com/krapht-foundation/goje/cmd/goje@VERSION` and run `goje new` without `-replace`.
 
 `goje new` refuses to write into a directory that already has anything in it, and it never overwrites a file. The name must use lowercase letters, digits, and hyphens. Use `-module example.org/studio/my-game` to choose the Go module path, which is `example.com/my-game` by default.
 
@@ -34,11 +34,13 @@ The same code runs in a desktop window and in a browser. Nothing in it names a p
 
 When you change `Update`, test the rule without a window, as [Test your scene](runtime.md#test-your-scene) shows.
 
+The tomato, its sprite and sound, the room, and the window title that `load` sets, which names the tomato's controls, are placeholders: replace them with your own when you make your game, and change the `Title` in `load` and the comment at the top of `main.go` with them.
+
 ## Change the room
 
 Open `assets/arena.json` in the [Level Builder](levels.md). A `#` cell is a wall and a `.` cell is floor. The `tomato` placement says where the tomato starts. The window grows or shrinks to fit the room, and each cell is 32 pixels square.
 
-Draw a ground tile in the [Tile Maker](playground.md#draw-a-ground-tile-in-the-browser), a 32 by 16 pixel PNG, and save it as `assets/floor.png`. The tile is 32 by 16 pixels even though a cell is 32 by 32; the [top-down guide](topdown.md#draw-ground-in-32-by-16-tiles) explains how to draw it on a square cell. Make a sound in the [Sound Maker](playground.md#make-a-sound-effect-in-the-browser) and save it as `assets/pop.wav`. To change the tomato, draw a sheet in the [Pixel Art Maker](playground.md#draw-pixel-art-in-the-browser), describe its `idle` and `move` clips in the [Sprite Clip Editor](playground.md#author-sprite-clips-in-the-browser), and save both as `assets/tomato.png` and `assets/tomato.json`.
+Draw a ground tile in the [Tile Maker](playground.md#draw-a-ground-tile-in-the-browser), a 32 by 16 pixel PNG, and save it as `assets/floor.png`. The tile is 32 by 16 pixels even though a cell is 32 by 32; the [top-down guide](topdown.md#draw-ground-in-tiles-that-fit-your-cells) explains how to declare a ground size that fits a square cell. Make a sound in the [Sound Maker](playground.md#make-a-sound-effect-in-the-browser) and save it as `assets/pop.wav`. To change the tomato, draw a sheet in the [Pixel Art Maker](playground.md#draw-pixel-art-in-the-browser), describe its `idle` and `move` clips in the [Sprite Clip Editor](playground.md#author-sprite-clips-in-the-browser), and save both as `assets/tomato.png` and `assets/tomato.json`.
 
 Check the files before you run the game. From your game's directory:
 
@@ -69,3 +71,5 @@ The scaffold's scene returns `engine.Restart()` and `engine.Replace`, which suit
 The [tutorial](tutorial/README.md) builds a game like this one in six lessons, starting from the code of `goje new`, and ends with a title screen, a saved best score, and a packaged release.
 
 If your game is seen from above, with a camera that scrolls over a level larger than the screen, read [Make a top-down game](topdown.md) next. It covers the vertical ranges that collision wants, the camera, picking a cell from a click, and drawing in y order.
+
+If your game is seen from the side, with a hero that runs over slopes and jumps onto ledges, read [Make a side-on platformer](sideon.md) next. It covers the lane convention, the units of speed, how a level describes ground, and the space of a platformer.

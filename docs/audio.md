@@ -72,6 +72,8 @@ The Sound Maker is the usual way to make an effect or a score. A game, or a tool
 
 `audio.EncodeWAV(pcm)` wraps packed little-endian signed 16-bit mono samples at `audio.SampleRate` in a WAV file that `audio.DecodeWAV` accepts. It refuses empty input, a partial sample, and a clip longer than three seconds. `audio.EncodeScore(score)` writes a `Score` in the canonical JSON that the Sound Maker opens. A `Score` has a tempo, a loop length in sixteenth-note steps, and up to four channels, each with one waveform and its notes. `audio.RenderScore` turns it into a track directly, so a game does not need the file.
 
+The shapes are the constants of `audio.Waveform`: `audio.Sine`, `audio.Triangle`, and `audio.Square`, which `Oscillate` renders and a score channel may use, and `audio.Noise`, which is for effects only. Noise has no phase, so `Oscillate` plays it as a sine, and `Score.Validate` rejects a channel that uses it; generate noise samples yourself, with a seeded generator, when a game needs a crash or a hiss. There is no sawtooth. `Waveform.Valid` is true for all four.
+
 ```go
 // A 0.15 second blip that falls in pitch and fades out.
 n := audio.SampleRate * 15 / 100

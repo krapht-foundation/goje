@@ -27,6 +27,21 @@ func (s *Scene) Restore(data []byte) error { ... }
 
 A scene that implements `engine.Hasher` gets a checkpoint every 60 ticks and on the last tick, so playback detects where a session first went differently. A scene that implements `engine.Snapshotter` can be saved, and its replays can start from a loaded save. Without `StateHash`, a replay still plays, but nothing checks it.
 
+### Forward the hash from an outer scene
+
+The recorder and the player find `StateHash`, `Snapshot`, and `Restore` by interface on the scene that the factory returns. A scene that wraps a [flow stack](game-flow.md) or another scene, for example to draw a [frame rate overlay](runtime.md#show-a-frame-rate-while-developing) over every screen, hides the methods of what it wraps unless it forwards them:
+
+```go
+// A flow stack always has these methods, so the assertions hold for it.
+func (s *shell) StateHash() uint64          { return s.inner.(engine.Hasher).StateHash() }
+func (s *shell) Snapshot() ([]byte, error) { return s.inner.(engine.Snapshotter).Snapshot() }
+func (s *shell) Restore(data []byte) error { return s.inner.(engine.Snapshotter).Restore(data) }
+```
+
+Forward `Snapshot` and `Restore` only if the game saves. Without `StateHash` on the outer scene, a recording has no checkpoints, and `replay.Verify` plays every tick and returns nil unless a scene returns an error, so it checks nothing about the state. In a test, a recording of 130 ticks made through a wrapper that forwarded nothing had no checkpoints, and `Verify` passed a scene whose rules had been changed. With `StateHash` forwarded it had three, and the changed scene failed at tick 60 with a `*replay.DivergenceError`. Check `len(rec.Checkpoints) > 0` in the test that records a session, so that the missing method shows up there.
+
+`flow.Top(scene)` returns the screen on top of a stack only for the scene that `flow.New` made, and returns nil for a wrapper around it. A test that inspects the top screen builds the stack without the wrapper.
+
 ### What to put in a hash
 
 Hash plain data only: numbers, booleans, fixed-point values, and IDs, fed to the hash in a fixed order. Never hash:

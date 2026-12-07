@@ -2,9 +2,11 @@
 
 Goje is a Go game framework and toolchain in development. The project is focused on 2.5D action and real-time strategy games distributed for desktop and web. Start with the [playground guide](playground.md) to run the first playable slice, or with [Start your first game](first-game.md) to make a game of your own.
 
-The [runtime guide](runtime.md) explains how to step a scene headlessly, launch it on desktop or web, and collect a local diagnostics report. The [M1 performance baseline](runtime-baseline.md) documents how to measure the cost of diagnostics on both hosts. [Text and UI](text-and-ui.md) now covers wrapping, layout, and string tables. [Animation data](animation.md) shows clip events, hitboxes, and the clip state machine. [Effects](effects.md) explains particles, camera shake, and screen flash, and the rule that keeps them out of the simulation. [Large-map drawing](tilemap-performance.md) explains how to draw only the cells and items the camera can show, with its budget and measurements.
+The [runtime guide](runtime.md) explains how to step a scene headlessly, launch it on desktop or web, and collect a local diagnostics report. It also shows how to [draw a frame rate overlay on a function key](runtime.md#show-a-frame-rate-while-developing), which function keys the browser host leaves alone, how a repeating backdrop tiles, and what an error from a scene's `Enter` does. The [M1 performance baseline](runtime-baseline.md) documents how to measure the cost of diagnostics on both hosts. [Text and UI](text-and-ui.md) now covers wrapping, layout, and string tables. [Animation data](animation.md) shows clip events, hitboxes, and the clip state machine. [Effects](effects.md) explains particles, camera shake, and screen flash, and the rule that keeps them out of the simulation. [Large-map drawing](tilemap-performance.md) explains how to draw only the cells and items the camera can show, with its budget and measurements.
 
 The [top-down guide](topdown.md) shows how to make a square-cell game with a camera that scrolls over a large level, with the vertical ranges, ground tiles, picking, draw order, and facing it needs.
+
+The [side-on guide](sideon.md) shows how to make a platformer on the same packages, with the lane convention, the units of speed, a level of ground, and the space it needs.
 
 The [level authoring guide](levels.md) shows how to edit, export, and play a Goje level with collision zones and authored sight.
 

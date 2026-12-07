@@ -89,6 +89,52 @@ The courtyard still needs exactly one `scout` and one `lookout`, and `levelcheck
 
 After `make setup-web`, run `make build-level-editor` and then `PLAYWRIGHT_BROWSERS_PATH=.build/playwright node scripts/smoke-placement-editor.mjs` to add scouts and guards with the pointer, the keyboard, and typed cells in Chromium, change a kind, delete a placement, undo and redo, and export and reopen the level.
 
+## Write a level from code
+
+A game or an asset generator can write a level without the Level Builder. `level.EncodeDocument` takes a `level.Document`, which holds the rows, placements, zones, sight radius, surfaces, and layers, applies every rule that a reader applies, and returns the bytes of the lowest version that holds the document. It writes no file; save the bytes where the project's manifest points. This document is a small room with a ramp, a goal zone, and a player, with two layers:
+
+```go
+data, err := level.EncodeDocument(level.Document{
+	Rows: []string{"########", "#......#", "#......#", "########"},
+	Ground: []level.Surface{
+		{ID: 1, Kind: level.SurfaceRampPosX, X: 1, Y: 1, W: 4, H: 2, Low: 0, High: 24, Layer: "terrain"},
+	},
+	Zones: []level.Zone{
+		{ID: 1, Kind: "goal", Role: level.RoleTrigger, X: 6, Y: 1, W: 1, H: 2, Bottom: 0, Top: 32, Layer: "terrain"},
+	},
+	Placements: []level.Placement{{ID: 1, Kind: "player", X: 1, Y: 1, Layer: "actors"}},
+	Layers:     []string{"terrain", "actors"},
+})
+```
+
+It writes this version 4 level, which `level.Decode` reads back and which you can also write by hand:
+
+```json
+{
+  "version": 4,
+  "rows": [
+    "########",
+    "#......#",
+    "#......#",
+    "########"
+  ],
+  "placements": [
+    {"id": 1, "kind": "player", "x": 1, "y": 1, "layer": "actors"}
+  ],
+  "zones": [
+    {"id": 1, "kind": "goal", "role": "trigger", "x": 6, "y": 1, "w": 1, "h": 2, "bottom": 0, "top": 32, "layer": "terrain"}
+  ],
+  "ground": [
+    {"id": 1, "kind": "ramp_pos_x", "x": 1, "y": 1, "w": 4, "h": 2, "low": 0, "high": 24, "one_way": false, "layer": "terrain"}
+  ],
+  "layers": ["terrain", "actors"]
+}
+```
+
+With a `goje.json` that names this file and a 32 by 16 ground PNG, `projectcheck` printed `valid project (level version 4, 8 × 4 cells, 1 surfaces, 2 layers, ground 32 × 16 pixels, no autotile set)`. The `layers` array must name every layer that an object uses, and the [version 4 specification](../specs/level-v4.md) lists the other rules.
+
+Heights live in two places only. A surface and a zone each state their own, in whole projected pixels: `low` and `high` for a surface, and `bottom` and `top` for a zone. A placement has a cell and no height, so the game stands it on the ground at its cell, for example with `Ground.Support` as the [side-on guide](sideon.md#build-the-space) does. A game seen from the side writes a level of a single row, which that guide explains.
+
 ## Validate the courtyard level from the command line
 
 A Goje level is a JSON document with walkable cells, walls, named placements, from version 2, collision zones, from version 3, a sight radius, and, from version 4, ground surfaces and layers. Edit the [authored courtyard](../cmd/playground/levels/courtyard.json) in a text editor, then validate it from the repository root:
@@ -107,13 +153,13 @@ Tools that already hold terrain rows, placements, and zones can call `level.Enco
 
 ## Validate a project from the command line
 
-Put a Level Builder export and a Tile Maker PNG in the same project directory. Name them in a [`goje.json` manifest](../specs/project-v1.md), then run:
+Put a Level Builder export and a Tile Maker PNG in the same project directory. Name them in a [`goje.json` manifest](../specs/project-v1.md); the ground is 32 × 16 pixels unless the manifest declares a [`groundSize`](../specs/project-v1.md#ground-size). Then run:
 
 ```sh
 go run ./cmd/projectcheck path/to/project
 ```
 
-`projectcheck` validates the paths and both assets without rewriting them, and reports the level's version, its size, its surface and layer counts, and the ground tile's size. Unlike `levelcheck`, it does not enforce the courtyard's placement rules, so use it for the level and ground tile of a new game. For example, from the game that `goje new` creates, after `go mod tidy`, run `go run github.com/krapht-foundation/goje/cmd/projectcheck assets`, which prints `assets: valid project (level version 1, 10 × 7 cells, 0 surfaces, 0 layers, ground 32 × 16 pixels, no autotile set)`. It does not read sprite or sound files: check a sprite with `go run github.com/krapht-foundation/goje/cmd/spritecheck SHEET.png CLIPS.json`, and a sound by decoding it with `audio.DecodeWAV` in a test. A Go game can call `project.Load` with a filesystem rooted at its `goje.json` and then validate the placement kinds it supports.
+`projectcheck` validates the paths and both assets without rewriting them, and reports the level's version, its size, its surface and layer counts, and the ground tile's size, and says when a `groundSize` declares it. Unlike `levelcheck`, it does not enforce the courtyard's placement rules, so use it for the level and ground tile of a new game. For example, from the game that `goje new` creates, after `go mod tidy`, run `go run github.com/krapht-foundation/goje/cmd/projectcheck assets`, which prints `assets: valid project (level version 1, 10 × 7 cells, 0 surfaces, 0 layers, ground 32 × 16 pixels, no autotile set)`. It does not read sprite or sound files: check a sprite with `go run github.com/krapht-foundation/goje/cmd/spritecheck SHEET.png CLIPS.json`, and a sound by decoding it with `audio.DecodeWAV` in a test. A Go game can call `project.Load` with a filesystem rooted at its `goje.json` and then validate the placement kinds it supports.
 
 ## Route a unit on the ground grid
 

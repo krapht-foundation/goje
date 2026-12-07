@@ -158,7 +158,7 @@ type Body struct {
 	// Shape is the shape that collide sees, rebuilt from Position and Z after every
 	// move.
 	Shape collide.Shape
-	// Position is the center of the footprint, and Z the bottom, in pixels.
+	// Position is the center of the footprint in tiles, and Z the bottom in pixels.
 	Position fixed.FineVec2
 	Z        fixed.Fine
 	// Height is the vertical extent in whole pixels.

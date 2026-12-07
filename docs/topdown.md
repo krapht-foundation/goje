@@ -18,9 +18,20 @@ var (
 - A zero `Interval` is empty and overlaps nothing, so `collide.New` refuses a shape that leaves `Vertical` unset.
 - A level's zones need `0 <= bottom < top <= 1024`. Draw them at 0 to 32 in the [Level Builder](levels.md#draw-zones), and pass the same range to `collide.LevelShapes` for the walls.
 
-## Draw ground in 32 by 16 tiles
+## Draw ground in tiles that fit your cells
 
-The ground tile is 32 by 16 pixels by contract: `tile.Width` and `tile.Height`, `project.Load`, and `tilecheck` all require it, and the autotile set is made of the same tiles. A square 32 by 32 cell therefore draws the tile twice, one above the other. The scaffold stretches one tile over each cell instead, which also works for a plain tile. The autotile set picks variants by diamond neighbors, so a top-down game usually uses the plain tile.
+The ground tile is 32 by 16 pixels unless the project says otherwise, which suits an isometric game and is what the Tile Maker draws. A game with square cells declares the size of its own ground PNG in `goje.json`, with the optional `groundSize` field, whose sides are whole numbers from 1 to 256:
+
+```json
+{
+  "version": 1,
+  "level": "levels/room.json",
+  "ground": "art/floor.png",
+  "groundSize": { "width": 32, "height": 32 }
+}
+```
+
+`project.Load` then requires the ground PNG to be exactly that size and returns it as `Project.GroundSize`. Check a PNG alone with `go run github.com/krapht-foundation/goje/cmd/tilecheck -size 32x32 assets/floor.png`. Draw a 32 by 32 tile in any pixel art editor, because the Tile Maker only makes 32 by 16 tiles. A manifest without `groundSize` is unchanged, so an isometric game keeps the default. The autotile set is made of 32 by 16 tiles, so a manifest cannot have both an `autotile` and another size; a top-down game uses the plain tile.
 
 ## Scroll with a camera
 
@@ -40,7 +51,7 @@ func camera(x, y fixed.Num, columns, rows int) (left, top int) {
 Goje has no helper that lists the visible cells, so write the loop over the cell range yourself. Draw only what the view can show:
 
 ```go
-func drawGround(c engine.Canvas, left, top, columns, rows int, ground image.Rectangle) {
+func drawGround(c engine.Canvas, left, top, columns, rows int, ground image.Rectangle, size image.Point) {
 	cam := engine.Camera{
 		CenterX: float64(left + viewW/2), CenterY: float64(top + viewH/2),
 		Width: viewW, Height: viewH, Zoom: 1,
@@ -48,9 +59,8 @@ func drawGround(c engine.Canvas, left, top, columns, rows int, ground image.Rect
 	c.Push(cam.Affine())
 	for y := top / cell; y <= min((top+viewH)/cell, rows-1); y++ {
 		for x := left / cell; x <= min((left+viewW)/cell, columns-1); x++ {
-			// The ground tile is 32 by 16 pixels, so a 32 by 32 cell takes it twice.
-			c.Image(ground, float32(x*cell), float32(y*cell), cell, cell/2)
-			c.Image(ground, float32(x*cell), float32(y*cell+cell/2), cell, cell/2)
+			// size is Project.GroundSize: the tile covers a cell when it is declared as the cell size.
+			c.Image(ground, float32(x*cell), float32(y*cell), float32(size.X), float32(size.Y))
 		}
 	}
 	c.Pop()
@@ -120,3 +130,4 @@ func drawFrame(c engine.Canvas, f sprite.Frame, x, y float32, flip bool) {
 - The HUD and text: [Text and UI](text-and-ui.md).
 - A frame rate and other development overlays: [Show a frame rate while developing](runtime.md#show-a-frame-rate-while-developing).
 - Testing a scene without a window: [Test your scene](runtime.md#test-your-scene).
+- A game seen from the side: [Make a side-on platformer](sideon.md).

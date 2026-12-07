@@ -20,6 +20,22 @@ A path is 1–64 bytes of `a-z`, `0-9`, `_`, `.`, `[`, and `]`, and is unique in
 
 `desync.Capture(scene)` returns a `Dump` of the paths and values, and reports false for a scene that is not a `Describer`. It returns an error when a walker visits more than `desync.MaxFields` (8,192) fields, repeats a path, or passes a path that is not valid. `desync.Diff(a, b, limit)` lists the fields that differ between two dumps, including a field that only one has, and says whether it stopped at the limit.
 
+`desync.Capture` and `desync.CheckDescriber` take an `engine.Scene`, so a simulation that is not a scene needs a thin wrapper before they can look at it. A lockstep simulation usually is not one, because the scene around it owns the window, the menu, and the session. The wrapper has the four methods of `engine.Scene` and does nothing in them, and embedding the simulation passes `StateFields` and `StateHash` through:
+
+```go
+// sceneOf lets desync.Capture and desync.CheckDescriber look at a simulation.
+type sceneOf struct{ *Sim }
+
+func (sceneOf) Enter() error                                  { return nil }
+func (sceneOf) Update(engine.Tick) (engine.Transition, error) { return engine.Transition{}, nil }
+func (sceneOf) Draw(engine.Canvas)                            {}
+func (sceneOf) Exit()                                         {}
+
+dump, _, err := desync.Capture(sceneOf{&game.sim})
+```
+
+`Capture` takes an `engine.Scene` because Goje finds the optional `Hasher` and `Describer` interfaces by asserting them on the scene that the runtime runs, and `Capture` is that assertion. Without the wrapper, the compiler stops at the call with `*Sim does not implement engine.Scene`. A value that is an `engine.Scene` but has no `StateFields` is not an error: `Capture` reports false for it.
+
 ## Check the walker against the hash
 
 A walker that forgets a field that the hash covers hides the desync it is meant to find. Call `desync.CheckDescriber` from a test over a scripted run:
@@ -45,11 +61,38 @@ A game that ends a match in a desync can write a report: one JSON file of at mos
 
 A report holds the game name and content value, the player's slot, the platform as `GOOS/GOARCH`, the desync error, up to 32 recent checkpoints, whether the re-simulation was reproduced, and a window of at most 120 ticks. The window lists every field of its first tick, and for each later tick only the fields that changed or are new, with the value `"-"` for a field that stopped existing. Every 64-bit value is a lowercase hexadecimal string. The encoder writes the same bytes for the same report, one window entry to a line.
 
+The window must end at the desync tick or before it. `EncodeReport` refuses a report whose last window tick is later than `Reason.Tick`, with `window ends at tick 26, after the desync tick 20: drop the states after Reason.Tick (a lockstep.DesyncError's Tick) before NewWindow`. The refusal is easy to meet in a real match and hard to meet in a test. The peer that is ahead keeps stepping while the other player's hash is on its way, so it learns of the desync up to `Delay` ticks after the checkpoint at which it happened, and its record of recent states reaches past that tick. Cut the record at the tick that the error names before building the window:
+
+```go
+var d *lockstep.DesyncError
+if errors.As(err, &d) {
+	for len(states) > 0 && states[len(states)-1].Tick > int(d.Tick) {
+		states = states[:len(states)-1]
+	}
+	names, window, err := desync.NewWindow(states)
+	if err != nil {
+		return err
+	}
+	report.Reason = desync.Reason{Tick: int(d.Tick), Local: d.Local, Remote: d.Remote, Player: d.Player}
+	report.Names, report.Window = names, window
+}
+```
+
+A two-peer test over `lockstep.NewMemoryNet` with `Delay` 6, `HashInterval` 10, a latency of four polls, and one peer that stepped faster than the other reproduced the refusal at tick 26 for a desync at tick 20, and the same record cut at tick 20 encoded. A test whose peers advance in turn may never step past the desync tick, so give it a latency of several polls and a faster peer. Keep `Delay` more states than the window you want, because the ticks after the desync tick are cut, and record a state only for a tick that ended in `Done`.
+
 A report holds game state and inputs for a window of ticks. It holds no player name, address, or other identifier, and Goje never sends one. Your game should offer to save it and leave the decision of who receives it to the player.
 
 ### The re-simulation limit
 
 The window is built after the desync, by restoring the snapshot of the last agreed checkpoint and applying the recorded inputs of each later tick, so the match costs nothing until it ends in a desync. This reproduces a divergence only when it is a function of the snapshot and the inputs. When the re-simulated hash at the desync tick differs from the live one, for example because the cause is state outside the snapshot, set `Reproduced` to false and leave the names and the window empty. The report still holds the checkpoints and the reason, and the comparison says that it cannot locate a tick.
+
+## Replay the log of the desynced player
+
+A [match log](online.md#fill-in-the-match-log-header) holds the payloads of every tick and the hash that its recorder was given at each checkpoint, that is at every 60th tick and at the last tick. A player who diverged recorded the hash of the diverged state. An offline replay of that log through a clean simulation applies the same payloads and reaches the other player's state, so it fails at the first checkpoint after the divergence: the next multiple of 60 or the last tick of the log, whichever comes first. The log of the other player replays without error.
+
+The error says that the state this player computed live differs from the state that its own recorded payloads produce. It places the divergence between that checkpoint and the one before it. It does not name a field. In a two-peer test where one peer changed its own state at tick 70 and the match ended in a desync at tick 90, the replay of that peer's log failed with the game's own message `replay diverged at tick 90: log e88b84280cf5d8ff, replay c990bd1f02068ede`, and the replay hash was the hash that the other peer reported. When the divergence came after the last regular checkpoint and lockstep did not notice it, the same failure appeared at the last tick.
+
+A passing replay shows only that the live state was a function of the recorded payloads and the code that replays them. It does not show that the two players agreed: a player that applied different payloads, or a game build with other rules, replays its own log without error. For that, compare the two reports with `cmd/desync`.
 
 ## Compare two reports
 

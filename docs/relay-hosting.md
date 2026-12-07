@@ -121,9 +121,45 @@ Poll `/healthz` for liveness. Watch and alert on:
 - `goroutines` and the process memory growing while `rooms` does not, which is a leak and a reason to report a bug.
 - A fall of `matches_made` while callers wait, and a rise of `rooms_closed.join_window`, which says that players do not find each other.
 
+Every refusal is also logged, at most once for each reason in each 10 seconds, so the log shows that players are being turned away but the `refused` counters give their number. [The refusal table](#refusals-counted-and-logged) lists the lines.
+
 ## Logs and privacy
 
-The relay logs to standard error with `log/slog`: its start line with the effective limits, rooms opening and closing with their code and a classified close reason, never raw error text, rejected upgrades, an address blocked with its number of strikes, and a block that ended. It never logs a message or a token. It logs no client address unless you set `-log-addr`, which adds the address to the block and unblock lines only. A room code in a log is enough to join that room while it waits for a guest, so treat logs as sensitive, and if you set `-log-addr`, treat an address as personal data under the laws that apply to your players. Your proxy has its own access log, which holds addresses; set its retention on purpose.
+The relay logs to standard error with `log/slog`: its start line with the effective limits, rooms opening, pairing, and closing with their code, a close reason, and a cause, refusals with their reason, an address blocked with its number of strikes, and a block that ended. It never logs raw error text, a message, or a token. It logs no client address unless you set `-log-addr`, which adds the address to the block and unblock lines only. A room code in a log is enough to join that room while it waits for a guest, so treat logs as sensitive, and if you set `-log-addr`, treat an address as personal data under the laws that apply to your players. Your proxy has its own access log, which holds addresses; set its retention on purpose.
+
+### Close reasons in the log and in `/stats`
+
+A closed room is logged as `room closed room=CODE reason=WORD cause=WORD`. The `reason` is the key of `rooms_closed` that counts the room, so a log line and a counter name the same event with the same word. The `reason` of a room that never opened, because its upgrade failed, is `none`, and `rooms_closed` does not count it. The `cause` says in more detail what ended the room and is left out when there is nothing to add, for an expired or a shut down room. The lines `player lost`, `resume rejected`, and `spectator left` of a v2 room carry a `cause` as well. The words `left`/`closed`, `lost`/`eof`, `join_window`, `idle`, `shutdown`, and `none`/`upgrade failed` below were observed by running the relay with short `-idle` and `-join-window` values and by killing and closing clients; the other rows were read from the code and not triggered.
+
+| Log `reason` | `rooms_closed` | `cause` | What happened |
+| --- | --- | --- | --- |
+| `left` | `left` | `closed`, or `ended` for a v2 room that a player ended | A player sent a WebSocket close frame, as `netlink`'s `Close` does. The other player is told first. |
+| `lost` | `lost` | `eof`, `reset`, `timeout`, or `other` | A player's connection ended without a close frame, or a message could not be forwarded to a player. A killed process gave `eof`. The other player is told that the player left. |
+| `lost` | `lost` | `welcome failed`, `host unreachable` | The relay could not write to a connection while pairing. |
+| `violation` | `violation` | `violation`, `empty message`, `rate limit`, or `protocol violation` (v2) | A message was larger than `-max-message` or broke the WebSocket subset, was empty, or the connection went over `-rate`. The address earns a strike. |
+| `join_window` | `join_window` | none | The room had no guest within `-join-window`. |
+| `idle` | `idle` | none | A paired room forwarded no message for `-idle`. |
+| `rejoin` | `rejoin` | none | A v2 room's lost player did not resume within `-rejoin`. |
+| `shutdown` | `shutdown` | none | The relay stopped and closed the room. |
+| `none` | none | `upgrade failed`, `welcome failed` | The connection never became a room, and the reserved room code is released. `rooms_opened` did not count it. |
+
+### Refusals: counted and logged
+
+A refused request moves one field of `refused` in `/stats` and is logged as `request refused reason=KEY`, where `KEY` is that field's name. A request that is refused for a reason that was logged less than 10 seconds before moves the counter only, and the next line that is logged for the reason carries `suppressed=N`, the number of refusals that were not logged. One client can therefore make at most one line for each reason in each 10 seconds. In a run with a relay at `-max-rooms 1`, three requests for a second room moved `refused.max_rooms` from 0 to 3 and wrote one line, `request refused reason=max_rooms`; an unknown room wrote `request refused reason=not_found`; a second guest for a full room wrote `reason=taken`; and with `-open-rate 3`, the refusals after the first wrote `reason=open_rate suppressed=2` once the 10 seconds had passed. This table lists them all:
+
+| Refusal | Status | `refused` field and log `reason` | Extra log fields |
+| --- | --- | --- | --- |
+| The relay holds `-max-rooms` rooms | 503, no `Retry-After` | `max_rooms` | none |
+| A room code that no open room has | 404 | `not_found` | none. It earns a strike. |
+| A room that already has its guest | 409 | `taken` | none. It earns a strike. |
+| The relay holds `-max-conns` connections, or the address table is full of protected addresses | 503, with `Retry-After` | `max_conns` | none |
+| An address over `-max-conns-per-ip` | 429 | `conns_per_ip` | none |
+| An address over `-open-rate` | 429 | `open_rate` | none |
+| A blocked address | 403 | `blocked` | none. The block itself is logged once as `address blocked strikes=N`. |
+| A browser origin that is not in `-origin` | 403 | `bad_request` | `cause=origin` |
+| A request that is not a valid WebSocket upgrade | 400 | `bad_request` | `route=new` or `route=join`, and `cause=violation` for a plain HTTP request. For `/new`, also `room closed reason=none cause="upgrade failed"`. |
+
+Of these, the `max_rooms`, `not_found`, `open_rate`, `bad_request` with `cause=origin`, and `bad_request` with `cause=violation` lines, and the `taken` line, were observed. A request to `/new` is checked against `-max-rooms` before its upgrade is, so a plain HTTP request to a relay that is full is counted as `max_rooms`, and the same request to a relay that is not full is counted as `bad_request`. The `Retry-After` column is from the code.
 
 ## Measured capacity
 

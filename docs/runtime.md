@@ -8,6 +8,8 @@ Import `github.com/krapht-foundation/goje/engine`. Implement `engine.Scene` and 
 
 Return `engine.Restart()` from an update to reload the current encounter or `engine.Replace(factory)` to load another scene. Return the zero `Transition` to keep the current scene. The current scene exits before the new factory runs, but the replacement does not update until the next step. Scene `Enter` must clean up any partial setup if it returns an error. Call `Runtime.Stop` before releasing resources the scenes share; it is safe to call again after a failed step or a normal stop.
 
+An error from a scene's `Enter` ends the game. When it fails on a replacement, `Runtime.Step` returns the error, the runtime is left with no scene, and the next step returns `engine.ErrRuntimeStopped`; when it fails on the first scene, `engine.Start` returns it. Both hosts return a step's error from `platform.Run` and stop the loop, so the player sees the window close or the page stop updating. A scene in a [`flow`](game-flow.md) stack that fails in `Enter` ends the game the same way. A factory cannot return an error, so load, decode, and check anything that can fail before the transition, and hand the result to the factory, instead of doing it in `Enter` or in the factory.
+
 See the [lifecycle tests](../engine/runtime_test.go) for a runnable example of restart and replacement without clocks or graphics.
 
 ## Test your scene
@@ -93,7 +95,12 @@ No clock is available to `Update`, and `platform.Diagnostics.Result` is filled o
 - Never read it from the game rules in `Update`. It may be switched on and off from `Update`, because that does not change the simulation.
 - Take the number from a wall clock that `Draw` reads and that decides only what the overlay prints, or from a counter of frames drawn per 60 ticks that `Update` turns into a rate once a second. The counter needs no clock, but it assumes the host runs 60 updates a second.
 
-`engine.Keys` has no function keys, so toggle the overlay with a letter such as `engine.KeyF`:
+Toggle the overlay with a function key such as `engine.KeyF3`. `engine.Keys` has `KeyF1` to `KeyF6`, and the browser host treats them like this while the canvas has focus:
+
+- **F1, F2, F3, F4, and F6** have their default action cancelled, so that F1 does not open help, F3 does not find text, and F6 does not move the focus off the canvas. The game still reads them, and the cancel covers both the press and the release.
+- **F5** is left alone: the browser still reloads the page, so a developer can reload while the game runs. The game also reads the press.
+- **With Shift, Control, Alt, or Meta held**, a function key does not reach the game and its default action is not cancelled, so a browser shortcut such as Ctrl+F5 runs as usual.
+- **F7 to F12** are not engine keys and the host ignores them, which leaves F11 and F12 to the browser.
 
 ```go
 type overlay struct {
@@ -105,7 +112,7 @@ type overlay struct {
 
 // toggle is called from Update.
 func (o *overlay) toggle(in engine.Input) {
-	if in.Pressed.Has(engine.KeyF) {
+	if in.Pressed.Has(engine.KeyF3) {
 		o.on = !o.on
 	}
 }
@@ -123,6 +130,10 @@ func (o *overlay) draw(c engine.Canvas, face font.Face) {
 ```
 
 This is the one sanctioned exception to the rule that `Draw` changes nothing the simulation reads: `Draw` changes the overlay's counter, and only the overlay reads it. Leave the overlay off by default, or build it only into a development binary, so that players do not see it.
+
+## Draw a repeating backdrop
+
+`engine.RepeatImage(c, view, source, originX, originY, width, height)` draws copies of a region of the launch image, each `width` by `height` logical pixels, until the camera's viewport is covered. It repeats in both axes. The first copy that it draws is the one at or before the top-left corner of the view, and it continues right and down from there, so a copy at an origin below the top of the view brings another copy above it. A backdrop that must not repeat vertically, such as a row of hills behind a side-on game, needs a tile at least as tall as the view, and an origin with `originY <= 0` and `originY + height >= view.Height`, so that one row of copies covers the view. A tile 240 pixels tall in a view 360 pixels tall is drawn twice from top to bottom, so its top, which holds the sky, shows again under the hills. `Camera.Parallax(factor)` returns the camera of a layer that follows the world by that factor, and the layer's anchor in logical pixels is the origin.
 
 ## Choose a view for the game
 

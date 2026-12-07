@@ -63,3 +63,36 @@ A recording holds the raw input of a session, so it replays only under the bindi
 ## Gamepads
 
 Every screen in Hero is reachable with a gamepad: the D-pad or left stick and the south button move through a menu, the east button goes back, Start pauses, and the options screen rebinds a button to the next one pressed. [`ui.Menu`](text-and-ui.md) provides the menu navigation. These paths are tested with synthetic gamepad state. A session from a real gamepad is [M52's](../ROADMAP.md) to check.
+
+## Restart from a pause screen
+
+A pause screen is pushed over the game, and `flow.Replace` swaps only the top screen, which is the pause itself. A "Restart" that should replace the game under it therefore cannot be a `Replace`. The way that works is to restart the whole stack and let the root start the game when it was asked to, by the same state that the [title screen](#a-stack-of-screens) uses to survive a restart: a session that the root closes over.
+
+```go
+// session outlives a restart of the stack, because the root closes over it.
+type session struct{ skipTitle bool }
+
+func (s *session) root() flow.Scene {
+	if s.skipTitle {
+		s.skipTitle = false // Consumed in the update that asks for the restart.
+		return newPlay(s)
+	}
+	return newTitle(s)
+}
+
+// newGame is called once per run, per recording, and per Verify.
+func newGame() engine.SceneFactory {
+	s := &session{}
+	return func() engine.Scene { return flow.New(s.root)() }
+}
+```
+
+The pause screen sets the flag and asks the runtime for a restart:
+
+```go
+case t.Input.Pressed.Has(engine.KeyR):
+	p.s.skipTitle = true
+	return flow.Engine(engine.Restart()), nil
+```
+
+The runtime builds the stack again from `s.root`, which returns a fresh game with no title and no pause. The flag is read in the same step that sets it, so a recording never ends with it set. Create the session inside the function that makes the scene factory, as `newGame` does, and not in a package variable, because a replay and `replay.Verify` each call it again and must start with the flag clear, as the [replay guide](replays.md#make-a-scene-replayable) explains for every factory. In a test, a recording of a session that started, paused, restarted from the pause, and paused again verified with `replay.Verify`, and the root returned the game and not the title after the restart. If the layout of a run comes from a [seed](replays.md#seed-a-run), keep the seed in the session too and let the pause set it, because the restart builds the root with nothing but the session.

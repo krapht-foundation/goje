@@ -50,7 +50,7 @@ For a different solo match, switch **Guards: Classic** to **Guards: Tactical** a
 
 ## Play the outpost online
 
-Start a relay with `go run ./cmd/relay -addr 127.0.0.1:8089`. Start the host with `GOJE_RELAY=ws://127.0.0.1:8089 GOJE_PLAYGROUND=outpost make run-desktop`, choose **Host co-op** or **Host versus**, and share the six-character room code. For a browser guest, run `make serve-web` and open `http://127.0.0.1:8080/?fixture=outpost&relay=ws://127.0.0.1:8089&room=CODE`. A desktop guest instead sets `GOJE_ROOM=CODE` in addition to the host's launch variables. Choose **Join room CODE**.
+Start a relay with `go run ./cmd/relay -addr 127.0.0.1:8089`. Start the host with `GOJE_RELAY=ws://127.0.0.1:8089 GOJE_PLAYGROUND=outpost make run-desktop`, choose **Host co-op** or **Host versus**, and share the six-character room code. For a browser guest, run `make serve-web` and open `http://127.0.0.1:8080/?fixture=outpost&relay=ws://127.0.0.1:8089&room=CODE`. A desktop guest instead sets `GOJE_ROOM=CODE` in addition to the host's launch variables. Choose **Join room CODE**. These variables and the query parameters belong to the Outpost; the [online play guide](online.md#get-a-room-code-into-a-game) shows how a game of your own reads a room code from the page's address or the environment.
 
 - In co-op, each player commands three scouts. The partner's scouts are teal. The host can switch the guards to **Tactical** before opening the room.
 - In versus, the host commands the scouts and the guest commands the guards. The board has mirrored spawns and hedges that block sight but not movement. Each side sees its own fog and wins by eliminating the other team.
