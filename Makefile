@@ -51,7 +51,7 @@ lint: $(GOLANGCI) ## Run the Go lint policy in .golangci.yml
 test: ## Run headless Go tests
 	$(GO) test ./...
 
-WASM_PACKAGES := ./assets ./internal/atlas ./tile ./project ./internal/tilemaker ./engine/fixed ./engine/ode ./engine/rigid ./engine/curve ./engine/autotile ./engine/view ./sprite/anim ./engine/rng ./engine/statefields ./engine/critter ./engine/flutter ./engine/gmath ./locale ./engine/effects ./engine/collide ./internal/collidebench ./engine/dynamics ./internal/dynamicsbench ./examples/skirmish ./examples/hero/arena ./examples/hero ./examples/hero/control ./internal/skirmishbench ./font ./ui ./ui/slots ./ui/toast ./ui/touchpad ./engine/daycycle ./engine/inventory ./engine/gfx ./engine/enginetest ./engine/flow ./engine/action ./engine/replay ./engine/desync ./engine/save ./engine ./engine/vision ./engine/lockstep ./engine/rollback ./engine/matchlog ./netlink/... ./audio ./internal/sound ./internal/soundmaker ./level ./internal/leveleditor ./internal/fonteditor ./internal/pixelproject ./cmd/playground
+WASM_PACKAGES := ./assets ./platform ./internal/atlas ./tile ./project ./internal/tilemaker ./engine/fixed ./engine/ode ./engine/rigid ./engine/curve ./engine/autotile ./engine/view ./sprite/anim ./engine/rng ./engine/statefields ./engine/critter ./engine/flutter ./engine/gmath ./locale ./engine/effects ./engine/collide ./internal/collidebench ./engine/dynamics ./internal/dynamicsbench ./examples/skirmish ./examples/hero/arena ./examples/hero ./examples/hero/control ./internal/skirmishbench ./font ./ui ./ui/slots ./ui/toast ./ui/touchpad ./engine/daycycle ./engine/inventory ./engine/gfx ./engine/enginetest ./engine/flow ./engine/action ./engine/replay ./engine/desync ./engine/save ./engine ./engine/vision ./engine/lockstep ./engine/rollback ./engine/matchlog ./netlink/... ./audio ./internal/sound ./internal/soundmaker ./level ./internal/leveleditor ./internal/fonteditor ./internal/pixelproject ./cmd/playground
 WASM_TEST = GOOS=js GOARCH=wasm $(GO) test -exec="$$($(GO) env GOROOT)/lib/wasm/go_js_wasm_exec"
 
 LINUX_AMD64_PACKAGES := ./engine/... ./examples/... ./level/... ./internal/collidebench ./internal/navbench ./internal/dynamicsbench
@@ -82,6 +82,7 @@ vuln: $(GOVULNCHECK) ## Scan Go dependencies on the current target
 
 docs-check: ## Check local Markdown links, heading anchors, and tutorial snippets
 	$(PYTHON) scripts/check-docs.py
+	$(PYTHON) scripts/check-versions.py
 	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m unittest discover -s scripts
 	$(PYTHON) scripts/check-tutorial.py
 

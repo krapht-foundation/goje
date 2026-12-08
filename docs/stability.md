@@ -47,7 +47,7 @@ The table lists every package. A row with `/...` stands for every package below 
 | `engine/desync` | Preview | State naming, traces, and report comparison. |
 | `engine/dynamics` | Preview | Velocity, mass, friction, and sleep. |
 | `engine/effects` | Stable | Particles, shake, and flash. |
-| `engine/enginetest` | Preview | Test support: a canvas that counts and hashes draw calls. |
+| `engine/enginetest` | Preview | Test support: a canvas that counts and hashes draw calls, and a software canvas that draws a frame into an image. |
 | `engine/fixed` | Stable | Fixed-point numbers. |
 | `engine/flow` | Stable | Screen stack and settings. |
 | `engine/flutter` | Preview | Cosmetic swarms of butterflies and fireflies. |
