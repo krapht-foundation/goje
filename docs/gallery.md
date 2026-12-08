@@ -125,3 +125,5 @@ It shows the font that the games draw their text with, one glyph at a time, from
 It uses `font` most, and its own code is in the private `internal/fonteditor`.
 Run it in the browser with `make serve-font-editor` and `http://127.0.0.1:8086/`. It has no desktop build.
 See [Edit a font in the browser](text-and-ui.md#edit-a-font-in-the-browser) and the [Font Editor specification](../specs/font-editor-m17.md). Tier: Preview.
+
+This sentence exists only to run the Markdown-only path of the checks on a pull request.
