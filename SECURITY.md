@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-The first release is `v0.1.0`, a preview release. The latest minor release of the preview line (`v0.x`) is the supported version, which is `v0.3`, and a fix is published as a new patch release of it. The [stability guide](docs/stability.md) describes what a version number promises. The security reporting channel is open for concerns about this repository and its tooling. Do not rely on development builds for production use.
+The first release is `v0.1.0`, a preview release. The latest minor release of the preview line (`v0.x`) is the supported version, which is `v0.4`, and a fix is published as a new patch release of it. The [stability guide](docs/stability.md) describes what a version number promises. The security reporting channel is open for concerns about this repository and its tooling. Do not rely on development builds for production use.
 
 ## Report a vulnerability privately
 
