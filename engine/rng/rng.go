@@ -157,3 +157,5 @@ func Pick[T any](r *Rand, items []T) T {
 	}
 	return items[r.IntN(len(items))]
 }
+
+// Scoped-check probe: this comment exists only to run the scoped Go targets on a pull request.
