@@ -29,17 +29,41 @@ type checked struct {
 // with a colliding hash would be reported, and is not expected.
 func CheckDescriber(t TB, ticks int, scene func(tick int) engine.Scene) {
 	t.Helper()
+	checkRun(t, ticks, func(tick int) any { return scene(tick) })
+}
+
+// Described is a state that has both a walker and a hash and is not necessarily a
+// scene: a simulation that a scene owns.
+type Described interface {
+	engine.Describer
+	engine.Hasher
+}
+
+// CheckState is CheckDescriber for a state that is not a scene. It makes the same
+// comparisons, so a simulation needs no engine.Scene wrapper to be checked.
+func CheckState(t TB, ticks int, state func(tick int) Described) {
+	t.Helper()
+	checkRun(t, ticks, func(tick int) any { return state(tick) })
+}
+
+func checkRun(t TB, ticks int, state func(tick int) any) {
+	t.Helper()
 	byHash := make(map[uint64]checked)
 	byDump := make(map[string]checked)
 	for tick := 1; tick <= ticks; tick++ {
-		s := scene(tick)
+		s := state(tick)
 		hasher, ok := s.(engine.Hasher)
 		if !ok {
 			t.Fatalf("tick %d: scene %T is not an engine.Hasher", tick, s)
 			return
 		}
-		dump, ok, err := Capture(s)
-		if !ok || err != nil {
+		describer, ok := s.(engine.Describer)
+		if !ok {
+			t.Fatalf("tick %d: scene %T is not a usable engine.Describer (error %v)", tick, s, nil)
+			return
+		}
+		dump, err := CaptureDescriber(describer)
+		if err != nil {
 			t.Fatalf("tick %d: scene %T is not a usable engine.Describer (error %v)", tick, s, err)
 			return
 		}

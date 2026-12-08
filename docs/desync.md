@@ -20,21 +20,18 @@ A game that also hashes and saves its state can write the walker, the hash, and 
 
 `desync.Capture(scene)` returns a `Dump` of the paths and values, and reports false for a scene that is not a `Describer`. It returns an error when a walker visits more than `desync.MaxFields` (8,192) fields, repeats a path, or passes a path that is not valid. `desync.Diff(a, b, limit)` lists the fields that differ between two dumps, including a field that only one has, and says whether it stopped at the limit.
 
-`desync.Capture` and `desync.CheckDescriber` take an `engine.Scene`, so a simulation that is not a scene needs a thin wrapper before they can look at it. A lockstep simulation usually is not one, because the scene around it owns the window, the menu, and the session. The wrapper has the four methods of `engine.Scene` and does nothing in them, and embedding the simulation passes `StateFields` and `StateHash` through:
+`desync.Capture` and `desync.CheckDescriber` take an `engine.Scene`, because Goje finds the optional `Hasher` and `Describer` interfaces by asserting them on the scene that the runtime runs, and they are that assertion. A lockstep simulation usually is not a scene, because the scene around it owns the window, the menu, and the session, so it has narrower entry points that take only what they use:
 
 ```go
-// sceneOf lets desync.Capture and desync.CheckDescriber look at a simulation.
-type sceneOf struct{ *Sim }
+dump, err := desync.CaptureDescriber(&game.sim) // Any value with StateFields.
 
-func (sceneOf) Enter() error                                  { return nil }
-func (sceneOf) Update(engine.Tick) (engine.Transition, error) { return engine.Transition{}, nil }
-func (sceneOf) Draw(engine.Canvas)                            {}
-func (sceneOf) Exit()                                         {}
-
-dump, _, err := desync.Capture(sceneOf{&game.sim})
+desync.CheckState(t, 600, func(tick int) desync.Described { // StateFields and StateHash.
+	sim.Step(inputs[tick])
+	return sim
+})
 ```
 
-`Capture` takes an `engine.Scene` because Goje finds the optional `Hasher` and `Describer` interfaces by asserting them on the scene that the runtime runs, and `Capture` is that assertion. Without the wrapper, the compiler stops at the call with `*Sim does not implement engine.Scene`. A value that is an `engine.Scene` but has no `StateFields` is not an error: `Capture` reports false for it.
+`CaptureDescriber` returns the same errors as `Capture` and has no "not a describer" result, because the compiler checks it. Without them, the compiler stops a call to `Capture` with `*Sim does not implement engine.Scene`. A value that is an `engine.Scene` but has no `StateFields` is not an error: `Capture` reports false for it.
 
 ## Check the walker against the hash
 
@@ -47,7 +44,7 @@ desync.CheckDescriber(t, 600, func(tick int) engine.Scene {
 })
 ```
 
-At every tick it compares the dump and the hash with those of every earlier tick, and fails the test when two states have equal hashes and different dumps, or different hashes and equal dumps. It finds only what your script changes, so make the script exercise every kind of state.
+At every tick it compares the dump and the hash with those of every earlier tick, and fails the test when two states have equal hashes and different dumps, or different hashes and equal dumps. `desync.CheckState` is the same check for a simulation that is not a scene. It finds only what your script changes, so make the script exercise every kind of state.
 
 ## Trace a recording or a window
 

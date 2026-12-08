@@ -49,8 +49,9 @@ const (
 var ErrSize = errors.New("autotile: grid size does not match its width")
 
 // canon lists the reduced masks in ascending order, and index maps each of the 256 masks to
-// the position of its reduced mask in canon. Ascending order is the order of the widely used
-// 47-tile blob sheet, so a sheet drawn for it needs no table.
+// the position of its reduced mask in canon. The bit weights are those of the cr31 blob
+// tileset, so the masks are its tile indexes, and ascending order is the 8-column order that
+// the specification compares with other published sheets; a sheet in another order needs a table.
 var canon, index = build()
 
 func build() (canon [Count]uint8, index [256]uint8) {

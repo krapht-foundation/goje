@@ -27,6 +27,14 @@ const (
 // crc is CRC-64/ECMA, which detects every error burst of up to 64 bits.
 var crc = crc64.MakeTable(crc64.ECMA)
 
+// Progress returns the identity of a save that holds only a player's progress, such as a best
+// score or the levels unlocked, and so depends on no level or art: the game name and a content
+// check value of 0. Pass it to [Encode], and to Meta.Check on load. A save of another game, or
+// one that has a content check value, does not match it. A game that later ties its progress to
+// its content accepts the old saves by comparing the decoded Meta with Progress before it
+// compares it with the new Meta.
+func Progress(game string) replay.Meta { return replay.Meta{Game: game} }
+
 // Encode returns the version 1 save of payload for the game and content in
 // meta. Compare the decoded Meta with the running game's using Meta.Check.
 func Encode(meta replay.Meta, payload []byte) ([]byte, error) {

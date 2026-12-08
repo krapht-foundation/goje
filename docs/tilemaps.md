@@ -14,7 +14,7 @@ Every snippet below was compiled and run in a scratch module outside the reposit
 
 A cell has eight neighbors. Give each a bit, clockwise from north, and set the bit when that neighbor is the same terrain. Of the 256 masks only 47 look different, because a corner neighbor changes the tile only when both edges beside it are set: a lake cell with water to the north and east and none at the north-east corner needs an inner corner, but one with no water to the north does not care about the corner at all. `autotile.Reduce` drops the corners that cannot show, and `autotile.Variant` numbers what is left from 0 to 46.
 
-The numbers follow the ascending value of the reduced mask, which is the order of the widely used 47-tile blob sheet. Draw the sheet with eight tiles in a row, left to right and top to bottom, so that variant `i` is in column `i % 8` and row `i / 8`. The last cell of the sixth row stays empty:
+The numbers follow the ascending value of the reduced mask. The bit weights and the 47 reduced masks are those of the [cr31 blob tileset](http://www.boristhebrave.com/permanent/24/06/cr31/stagecast/wang/blob.html) (north 1, north-east 2, east 4, and so on clockwise to north-west 128), so a sheet of 47 tiles that is ordered by that tile index, eight to a row, needs no table. Sheets that are packed another way do, and so do tools that number the neighbors from another side: [the specification](../specs/autotile-v1.md#other-published-sheets) says which sheets match and gives the table for the cr31 packed sheet. Draw the sheet with eight tiles in a row, left to right and top to bottom, so that variant `i` is in column `i % 8` and row `i / 8`. The last cell of the sixth row stays empty:
 
 ```text
   0  1  2  3  4  5  6  7
@@ -51,12 +51,34 @@ A variant is meaningful for a cell that is the terrain. Draw the terrain's base 
 
 ### Square maps and the isometric tile set
 
-`tile.Mask` and the manifest's `autotile` field serve isometric diamonds: the set is 16 tiles of 32 by 16 pixels chosen by the four edge neighbors, and `projectcheck` refuses an `autotile` next to a `groundSize` other than 32 by 16. A square game does not use them. It draws its sheet of 47 tiles and adds it to the asset bundle as an `image`, as [the asset guide](assets.md) describes, and then asks the bundle where it landed in the launch image:
+`tile.Mask` and the manifest's `autotile` field alone serve isometric diamonds: the set is 16 tiles of 32 by 16 pixels chosen by the four edge neighbors, and `projectcheck` refuses an `autotile` next to a `groundSize` other than 32 by 16. A square game declares the other layout. In a version 2 manifest, `"autotileLayout": "square47"` says that the `autotile` PNG is the 47-variant sheet of this package, made of tiles of the declared `groundSize` in 8 columns and 6 rows, so 256 by 192 pixels for 32 by 32 tiles:
+
+```json
+{
+  "version": 2,
+  "level": "levels/field.json",
+  "ground": "art/grass.png",
+  "groundSize": { "width": 32, "height": 32 },
+  "autotile": "art/shore.png",
+  "autotileLayout": "square47"
+}
+```
+
+`project.Load` checks the sheet's size and its 64 KiB limit as it does for any tile PNG and returns it as `Project.AutotileSquare`, a `tile.SquareSet`, and `projectcheck` reports it. `Variant(v)` of the set gives the rectangle of variant `v` in `Image()`, with the numbering of `autotile.Variant`:
+
+```go
+set := loaded.AutotileSquare
+rect := set.Variant(int(shore[i])) // The tile to draw for cell i, in set.Image().
+```
+
+A project has one sheet, so a game with several terrains, or one that does not use the manifest, adds the sheets to the asset bundle as images, as [the asset guide](assets.md) describes, and asks the bundle where each landed in the launch image:
 
 ```go
 at, _ := bundle.At("shore")                      // Where the sheet starts in the launch image.
 rect := autotile.Rect(int(shore[i]), 16).Add(at) // The tile to draw for cell i.
 ```
+
+The Tile Maker does not draw the 47-variant sheet: it makes 32 by 16 tiles and the 16-tile isometric set, and its generator of edges draws diamonds. Draw the square sheet in a pixel art editor, or generate it with `autotile.Canonical`, which gives the mask that each variant shows.
 
 For a fence or a wall that needs only edges and no inner corners, `tile.Mask` works on any grid, and a 16-tile sheet is cheaper to draw. Use `autotile` where an inner corner matters: shores, paths, and the edge of a hedge.
 

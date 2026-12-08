@@ -134,3 +134,44 @@ func encodeSquare() ([]byte, error) {
 	err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, 32, 32)))
 	return buf.Bytes(), err
 }
+
+func TestCheckReportsSquareSet(t *testing.T) {
+	root := t.TempDir()
+	ground, err := encodeSquare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var set bytes.Buffer
+	if err := png.Encode(&set, image.NewNRGBA(image.Rect(0, 0, 8*32, 6*32))); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string][]byte{
+		"level.json": []byte(`{"version":1,"rows":["."],"placements":[]}`),
+		"ground.png": ground,
+		"set.png":    set.Bytes(),
+		"goje.json": []byte(`{"version":2,"level":"level.json","ground":"ground.png","autotile":"set.png",` +
+			`"autotileLayout":"square47","groundSize":{"width":32,"height":32}}`),
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out bytes.Buffer
+	if err := check(
+		root,
+		&out,
+	); err != nil ||
+		!strings.Contains(out.String(), ", square autotile set of 47 variants)") {
+		t.Fatalf("check = %v, output %q", err, out.String())
+	}
+}
+
+func TestCheckWithoutManifestSaysSo(t *testing.T) {
+	var out bytes.Buffer
+	if err := check(t.TempDir(), &out); err != nil {
+		t.Fatalf("check of a directory with no goje.json = %v, want success as goje build has", err)
+	}
+	if !strings.Contains(out.String(), "no goje.json") {
+		t.Errorf("output = %q, want it to say that there is no goje.json", out.String())
+	}
+}

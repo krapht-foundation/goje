@@ -63,23 +63,31 @@ func newGame(args []string, log io.Writer) error {
 		return fmt.Errorf("%w: -module %q must be lowercase path elements separated by slashes",
 			errUsage, *module)
 	}
-	gomod, dir, err := goMod(*module, *replace)
+	gomod, gowork, dir, err := goMod(*module, *replace, name)
 	if err != nil {
 		return err
 	}
-	if writeErr := writeScaffold(name, gomod); writeErr != nil {
+	if writeErr := writeScaffold(name, gomod, gowork); writeErr != nil {
 		return writeErr
 	}
-	if _, printErr := fmt.Fprintf(log, "Created %s. Next:\n\tcd %s\n\tgo mod tidy\n\tgo run .\n"+
+	// A game made with -replace has a go.work that supplies Goje's dependencies, so it builds
+	// without `go mod tidy`; a game on a release needs it to write go.sum.
+	tidy := "\tgo mod tidy\n"
+	if dir != "" {
+		tidy = ""
+	}
+	if _, printErr := fmt.Fprintf(log, "Created %s. Next:\n\tcd %s\n%s\tgo run .\n"+
 		"Build it for the web and your desktop with:\n\tgo run %s/cmd/goje build\n",
-		name, name, gojeModule); printErr != nil {
+		name, name, tidy, gojeModule); printErr != nil {
 		return fmt.Errorf("print the next steps: %w", printErr)
 	}
 	if dir == "" {
 		return nil
 	}
 	if _, printErr := fmt.Fprintf(log, "This game builds against %s through the replace line of its "+
-		"go.mod, which requires the placeholder version v0.0.0.\nTo depend on a release instead, "+
+		"go.mod, which requires the placeholder version v0.0.0, and through its go.work, which uses "+
+		"the checkout so that no network is needed. Delete go.work to build against the replace line "+
+		"alone, which needs `go mod tidy`.\nTo depend on a release instead, "+
 		"install the tool with `go install %s/cmd/goje@VERSION` and run `goje new` without -replace.\n",
 		dir, gojeModule); printErr != nil {
 		return fmt.Errorf("print the replace note: %w", printErr)
@@ -97,39 +105,69 @@ func goje() string {
 	return "v0.0.0"
 }
 
-// goMod returns the new module's go.mod and, with a replace, the checkout that it names. A replace
-// is the point of -replace, so it requires v0.0.0: the version of the checkout the tool was built
-// from does not exist upstream, and v0.0.0 cannot be mistaken for a release.
-func goMod(module, replace string) (gomod []byte, dir string, err error) {
+// goMod returns the new module's go.mod and, with a replace, the go.work that uses the checkout
+// and the checkout's absolute path. A replace is the point of -replace, so it requires v0.0.0:
+// the version of the checkout the tool was built from does not exist upstream, and v0.0.0
+// cannot be mistaken for a release.
+//
+// Without go.work, a game that requires v0.0.0 cannot build until `go mod tidy` writes go.sum,
+// and go build's own advice to run `go get` does not work for a replaced module. A workspace
+// takes the checksums of Goje's dependencies from the checkout, so the game builds at once.
+func goMod(module, replace, game string) (gomod, gowork []byte, dir string, err error) {
 	version := "v0.0.0"
 	if replace == "" {
 		version = gojeVersion()
 	}
 	if replace == "" && version == "v0.0.0" {
-		return nil, "", fmt.Errorf(
+		return nil, nil, "", fmt.Errorf(
 			"%w: this goje has no release version, so a game needs -replace DIR, "+
 				"where DIR is a Goje checkout", errUsage)
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "module %s\n\ngo %s\n\nrequire %s %s\n", module, minGo, gojeModule, version)
-	if replace != "" {
-		dir, err = filepath.Abs(replace)
-		if err != nil {
-			return nil, "", fmt.Errorf("-replace %q: %w", replace, err)
-		}
-		if _, err = os.Stat(filepath.Join(dir, "go.mod")); err != nil {
-			return nil, "", fmt.Errorf("-replace %q is not a Goje checkout: %w", replace, err)
-		}
-		fmt.Fprintf(&b, "\nreplace %s => %s\n", gojeModule, filepath.ToSlash(dir))
+	if replace == "" {
+		return []byte(b.String()), nil, "", nil
 	}
-	return []byte(b.String()), dir, nil
+	dir, err = filepath.Abs(replace)
+	if err != nil {
+		return nil, nil, "", fmt.Errorf("-replace %q: %w", replace, err)
+	}
+	if _, err = os.Stat(filepath.Join(dir, "go.mod")); err != nil {
+		return nil, nil, "", fmt.Errorf("-replace %q is not a Goje checkout: %w", replace, err)
+	}
+	target := relativeTo(game, dir)
+	fmt.Fprintf(&b, "\nreplace %s => %s\n", gojeModule, target)
+	work := fmt.Sprintf("go %s\n\nuse (\n\t.\n\t%s\n)\n", minGo, target)
+	return []byte(b.String()), []byte(work), dir, nil
+}
+
+// relativeTo returns dir as a slash path that is relative to the game's directory when dir is
+// inside the game or beside it, which keeps the game and its checkout movable together, and
+// otherwise as the absolute path. A relative path that Go reads as a path needs ./ or ../ first.
+func relativeTo(game, dir string) string {
+	gameDir, err := filepath.Abs(game)
+	if err != nil {
+		return filepath.ToSlash(dir)
+	}
+	rel, err := filepath.Rel(gameDir, dir)
+	if err != nil {
+		return filepath.ToSlash(dir)
+	}
+	rel = filepath.ToSlash(rel)
+	switch {
+	case rel == "." || rel == ".." || strings.HasPrefix(rel, "../.."):
+		return filepath.ToSlash(dir)
+	case strings.HasPrefix(rel, "../"):
+		return rel
+	}
+	return "./" + rel
 }
 
 // writeScaffold creates the game's directory. It refuses a directory that has anything in
 // it, and removes what it wrote if it fails partway.
 //
 //nolint:gosec // A new project's files and directories are meant to be shared, so they are not private.
-func writeScaffold(name string, gomod []byte) (err error) {
+func writeScaffold(name string, gomod, gowork []byte) (err error) {
 	entries, readErr := os.ReadDir(name)
 	if readErr == nil && len(entries) > 0 {
 		return fmt.Errorf("%s already exists and is not empty", name)
@@ -147,6 +185,11 @@ func writeScaffold(name string, gomod []byte) (err error) {
 	}()
 	if writeErr := os.WriteFile(filepath.Join(name, "go.mod"), gomod, 0o644); writeErr != nil {
 		return fmt.Errorf("write go.mod: %w", writeErr)
+	}
+	if gowork != nil {
+		if writeErr := os.WriteFile(filepath.Join(name, "go.work"), gowork, 0o644); writeErr != nil {
+			return fmt.Errorf("write go.work: %w", writeErr)
+		}
 	}
 	err = fs.WalkDir(scaffold, "template", func(file string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil || file == "template" {

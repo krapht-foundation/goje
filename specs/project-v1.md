@@ -18,7 +18,7 @@ A project is a directory containing `goje.json`, one [v1](level-v1.md) or [v2](l
 | `level` | Relative path to the level JSON document. |
 | `ground` | Relative path to the ground PNG. |
 
-A version 1 or version 2 manifest may also have the optional field `groundSize`, described [below](#ground-size). Missing, duplicate, unknown, and null fields are invalid. Trailing whitespace is allowed; trailing values and other data are not.
+A version 1 or version 2 manifest may also have the optional field `groundSize`, described [below](#ground-size), and a version 2 manifest may have `autotileLayout`, described in the [tile set specification](tile-set-v1.md#square-layout). Missing, duplicate, unknown, and null fields are invalid. Trailing whitespace is allowed; trailing values and other data are not.
 
 Paths are case-sensitive, at most 128 bytes, and relative to the manifest directory. Use `/` between components. Each component starts with a lowercase ASCII letter or digit; the rest may also include `_` and `-`. The final component ends in `.json` for `level` or `.png` for `ground`. Component names, excluding the final extension, cannot be `con`, `prn`, `aux`, `nul`, `com1` through `com9`, or `lpt1` through `lpt9`. Absolute paths, empty and dot segments, backslashes, drive prefixes, and URL syntax are invalid. Readers reject invalid paths rather than normalizing them. Use the exact spelling on disk, including when authoring on a case-insensitive filesystem.
 
@@ -44,7 +44,7 @@ The supplied filesystem must enforce its own root boundary. An embedded filesyst
 - Each side is a JSON integer from 1 to 256. Decimal and exponent forms, strings, null, zero, and negative numbers are invalid, as are missing, duplicate, and unknown fields in the object.
 - Without `groundSize` the size is 32 × 16, the size of the isometric diamond that the Tile Maker draws, so a manifest without the field reads as before. A game with square cells declares its own size, such as 32 × 32.
 - `project.Load` decodes the ground with `tile.DecodeSized` and the declared size, so a PNG of another size is rejected with an error that names both sizes. It returns the size as `Project.GroundSize`, which is 32 × 16 when the field is absent.
-- A manifest that declares a size other than 32 × 16 and has an `autotile` is invalid, because the [tile set](tile-set-v1.md) is made of 32 × 16 tiles. Declaring 32 × 16 explicitly is the same as omitting the field.
+- A manifest that declares a size other than 32 × 16 and has an `autotile` is invalid, because the [tile set](tile-set-v1.md) is made of 32 × 16 tiles, unless it also has the [`autotileLayout`](tile-set-v1.md#square-layout) field, which makes the tiles of the set the ground size. Declaring 32 × 16 explicitly is the same as omitting the field.
 - The Tile Maker and `tile.Decode` stay 32 × 16. `tilecheck -size WIDTHxHEIGHT` checks a PNG against another size, and `projectcheck` names a declared size that is not the default.
 
 ## Version 2

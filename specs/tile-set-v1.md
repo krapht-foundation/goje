@@ -24,10 +24,21 @@ A tile set is one PNG of 16 ground tiles, one for each combination of the four n
 - A version 2 manifest is the [version 1](project-v1.md) object with one more optional field, `autotile`, the relative path of a tile set PNG. The path follows the rules of `ground`: its final component ends in `.png`.
 - A reader reads versions 1 and 2. A version 1 manifest that has an `autotile` field is invalid, wherever the `version` field sits in the object. Missing, duplicate, unknown, and null fields are invalid as before, and the file is still at most 4 KiB.
 - `ground` is still required. It is the tile that a tool that does not read sets shows, and a game that does not use sets can ignore `autotile`.
-- A manifest with an `autotile` has the default 32 × 16 ground: it is invalid if it also declares a different [`groundSize`](project-v1.md#ground-size).
+- A manifest with an `autotile` and no `autotileLayout` has the default 32 × 16 ground: it is invalid if it also declares a different [`groundSize`](project-v1.md#ground-size). With `autotileLayout`, see [the square layout](#square-layout).
 - A writer writes the lowest version that holds the data: version 1 without `autotile`, version 2 with it.
 - `project.Load` reads the set with `tile.DecodeSet` when the field is present, and returns it as `Project.Autotile`, which is nil when the field is absent. It returns no partial project on failure.
 - `projectcheck` reports whether the project has a set.
+
+## Square layout
+
+The 16-tile set is for isometric diamonds. A game on a square grid needs corner-aware tiles, which [`engine/autotile`](autotile-v1.md) numbers, so a version 2 manifest may declare the 47-variant sheet instead.
+
+- `autotileLayout` is an optional field of a version 2 manifest. Its only value is the string `"square47"`. Any other value, a value that is not a string, a repeated field, and the field without an `autotile` field are invalid, wherever each sits in the object. A version 1 manifest that has `autotile` is invalid as before.
+- With `"autotileLayout": "square47"` the `autotile` PNG is a sheet of `autotile.Columns` (8) columns and `tile.SquareRows` (6) rows of tiles of the manifest's [`groundSize`](project-v1.md#ground-size), so it is exactly `8 × width` by `6 × height` pixels, and the 32 × 16 default applies when the field is absent. The rule that an `autotile` needs the 32 × 16 ground does not apply to it.
+- Variant `v`, from 0 to 46, is the rectangle at `(width × (v mod 8), height × (v div 8))`, as [`autotile.Rect`](autotile-v1.md#the-sheet) gives it. The last place of the sixth row is not read.
+- The PNG is at most 64 KiB encoded, including ancillary chunks, has no data after its last chunk, and keeps its color model and alpha, as for the 16-tile set. The header is checked before pixels are allocated, so a file that declares another size is refused without decoding it. The largest sheet, of 256 × 256 tiles, is 2048 × 1536 pixels and decodes to at most 12 MiB.
+- `tile.DecodeSquareSet(r, width, height)` reads it, and `SquareSet.Image()` and `SquareSet.Variant(v)` are the counterparts of `Set.Image()` and `Set.Variant(mask)`. `project.Load` returns it as `Project.AutotileSquare` and leaves `Project.Autotile` nil, and it returns no partial project on failure. `projectcheck` reports a square set.
+- The Tile Maker does not author this sheet. Its set mode makes the 16-tile diamond set and its single tile mode makes 32 × 16 tiles. A square sheet is drawn in another editor, and `tilecheck -size WIDTHxHEIGHT` does not check a sheet.
 
 ## The Tile Maker's set mode
 

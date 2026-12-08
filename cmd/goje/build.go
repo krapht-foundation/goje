@@ -271,8 +271,10 @@ func (g *game) buildDesktop(ctx context.Context) error {
 	bundle := filepath.Join(dir, g.name+".app")
 	// #nosec G204 G702 -- Fixed arguments and a path inside the chosen output directory.
 	cmd := exec.CommandContext(ctx, "codesign", "--force", "--sign", "-", bundle)
-	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-	if err := cmd.Run(); err != nil {
+	// On success codesign reports "signed app bundle with Mach-O thin" on stderr, which reads as
+	// a warning, so its output is shown only when it fails.
+	if out, err := cmd.CombinedOutput(); err != nil {
+		os.Stderr.Write(out) //nolint:errcheck,gosec // The error that follows says that signing failed.
 		return fmt.Errorf("sign %s: %w", bundle, err)
 	}
 	return nil

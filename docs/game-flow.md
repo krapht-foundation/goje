@@ -27,6 +27,12 @@ A stack holds at most 8 screens. A recording of a session that pauses replays, b
 
 A screen that shows only in the first run, such as a title, should be pushed by the root from state that outlives a restart, because `flow.Engine(engine.Restart())` builds a new stack from the same root. Hero keeps that state in the closure that makes its stack.
 
+## Port an engine scene to flow
+
+A `flow.Scene` is an `engine.Scene` whose `Update` returns a `flow.Result` where the engine scene returns an `engine.Transition`. To port a scene, change that return type and its values: a scene that returns `engine.Transition{}` returns `flow.Result{}`, `engine.Replace(next)` becomes `flow.Replace(next)` with `next` a `flow.Factory`, and `engine.Restart()` becomes `flow.Engine(engine.Restart())`. `Enter`, `Draw`, `Exit`, `StateHash`, and `Snapshot` stay as they are. Then start the game with `flow.New(root)`, where `root` is a `flow.Factory`, in the place where it started with the engine factory.
+
+To put a scene in a stack before porting it, `flow.Wrap(factory)` turns an `engine.SceneFactory` into a `flow.Factory`, so `flow.New(flow.Wrap(newGame))` runs the game as the bottom screen and a pause screen can be pushed over it. The wrapper forwards the scene's hash and snapshot. It passes a returned transition to the runtime as `flow.Engine` does, so the wrapped scene's `engine.Restart()` and `engine.Replace` act on the whole game and not only on its screen. Port a scene when its transitions should change only its own screen.
+
 ## Actions and rebinding
 
 A game defines its actions with their default bindings, and reads actions and not keys.

@@ -26,6 +26,12 @@ const (
 	MaxZones  = maxZones
 	maxZones  = 1024
 	maxHeight = 1024
+	// FlatBottom is the bottom of the vertical extent for a zone in a game that has no height.
+	FlatBottom = 0
+	// FlatTop is the top of that extent. The extent [0, 1024) is the largest that a zone can have,
+	// so the zone overlaps every body whose own extent lies in that range, and the game chooses
+	// one small range for its bodies.
+	FlatTop = maxHeight
 )
 
 // Placement describes a game-defined object at a zero-based ground cell.

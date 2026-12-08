@@ -70,6 +70,44 @@ func TestArithmeticSaturatesAtBothEnds(t *testing.T) {
 	}
 }
 
+func TestNumFromRatioRoundsAndRejectsUnrepresentableValues(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		num, den int64
+		want     fixed.Num
+	}{
+		{0, 5, 0},
+		{3, 2, 384},
+		{-3, 2, -384},
+		{3, -2, -384},
+		{98, 10, 2509}, // 9.8 × 256 = 2508.8.
+		{1, 512, 1},    // A tie rounds away from zero.
+		{-1, 512, -1},
+		{1, 1024, 0},
+		{math.MaxInt32, 256 * 256, 8388608},
+	} {
+		got, ok := fixed.NumFromRatio(test.num, test.den)
+		if !ok || got != test.want {
+			t.Errorf(
+				"NumFromRatio(%d, %d) = %d, %v; want %d, true",
+				test.num,
+				test.den,
+				got,
+				ok,
+				test.want,
+			)
+		}
+	}
+	for _, test := range []struct{ num, den int64 }{
+		{1, 0}, {0, 0}, {1 << 40, 1}, {-1 << 40, 1}, {math.MaxInt64, 1}, {math.MinInt64, 1},
+	} {
+		if got, ok := fixed.NumFromRatio(test.num, test.den); ok {
+			t.Errorf("NumFromRatio(%d, %d) = %d, true; want rejection", test.num, test.den, got)
+		}
+	}
+}
+
 func TestFromFloatRoundsAndRejectsUnrepresentableValues(t *testing.T) {
 	t.Parallel()
 

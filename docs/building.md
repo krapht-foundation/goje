@@ -29,7 +29,7 @@ The package is the current directory unless you name another one, such as `./cmd
 - `-target web` or `-target desktop` builds only one of the two.
 - `-tags` passes Go build tags, for example to build a smoke-test variant.
 
-A game does not need a `goje.json`: the command builds one without it. If the package directory has a `goje.json`, the command checks it as `projectcheck` does before it builds. If it has an `assets.json`, the command also runs `goje assets -check` on the directory and stops the build on an invalid asset or a lock that is missing or stale, as the [asset guide](assets.md#check-and-lock-the-assets) describes.
+A game does not need a `goje.json`: the command builds one without it. If the package directory has a `goje.json`, the command checks it as `projectcheck` does before it builds. It looks only in the package directory, so a manifest in `assets/`, as a `goje new` game has, is checked by running `projectcheck assets`, which says that there is no `goje.json` and succeeds in a directory without one, as the build does. If it has an `assets.json`, the command also runs `goje assets -check` on the directory and stops the build on an invalid asset or a lock that is missing or stale, as the [asset guide](assets.md#check-and-lock-the-assets) describes.
 
 ## Run while you develop
 

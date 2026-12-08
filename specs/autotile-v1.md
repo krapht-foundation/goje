@@ -77,7 +77,28 @@ The four-neighbor, 16-variant mask for isometric diamonds is `tile.Mask` and [th
 
 - A sheet holds the 47 tiles in variant order, `Columns` (8) to a row, from the left and from the top. Variant `i` is in column `i mod 8` and row `i div 8`. The last place of the sixth row is empty. A sheet of tiles of `size` pixels is `8×size` wide and `6×size` high.
 - `Rect(v, size)` is the rectangle of variant `v` in a sheet that starts at the origin: `(size×(v mod 8), size×(v div 8))` to one tile further on each axis. It is the zero rectangle for `v` outside 0 to 46 or a `size` below 1. A caller adds the sheet's offset in the launch image.
-- The order is the ascending order of the reduced masks, which is the order of the widely used 47-tile blob sheet. A sheet that uses another order needs a table from its variant to this one, which belongs to the game.
+- The order is the ascending order of the reduced masks. A sheet that uses another order needs a table from its variant to this one, which belongs to the game. `Canonical(i)` gives the mask that a tool needs to build such a table.
+
+## Other published sheets
+
+This section records a comparison with published 47-tile blob layouts. It was made by reading the sources named here, in December 2026; the game that wrote the package did not draw or load any of these sheets, so what follows is a statement about numbers, not about art.
+
+- **The masks are the cr31 indexes.** The [cr31 blob tileset](http://www.boristhebrave.com/permanent/24/06/cr31/stagecast/wang/blob.html) (Guy Walker's Stagecast, mirrored by Boris the Brave) weights north 1, north-east 2, east 4, south-east 8, south 16, south-west 32, west 64, and north-west 128, and reduces a corner away unless both edges beside it are set. These are this package's bits and `Reduce`, and the 47 indexes it lists, 0, 1, 4, 5, 7, 16, 17, and so on to 255, are the 47 masks of the table above.
+- **The ascending, eight-column order is the same as** the sheet that the [Blobsmith autotile wirer](https://github.com/leobaray/blobsmith-autotile-wirer) for Godot 4 expects: its README says that tile `i` of the ascending list of canonical masks is at column `i % 8` and row `i / 8`, and a Godot 4.7 test on its companion page puts the all-neighbors tile, variant 46, at column 6 and row 5. A write-up on layout detection ([TerrainForge](https://deforestpeg.itch.io/terrainforge/devlog/1607442/why-your-47-tile-blob-sheet-does-not-line-up-with-the-tutorial-and-how-to-tell-which-layout-you-have)) calls the sheet that is 8 cells wide and ordered by ascending cr31 index the standard one that many packs ship. Those are reports by third parties that the authors of this package did not reproduce.
+- **The cr31 packed 8 × 6 sheet differs.** cr31 also publishes a sheet that fits the 47 tiles and one copy of tile 255 into 6 rows of 8, found by a computer search, and a 7 × 7 sheet with three copies of tile 0. Both exist as pictures with the index printed on each tile. The first row of the 8 × 6 picture is the masks 20, 68, 92, 112, 28, 124, 116, 80, so it is not in ascending order. The table gives the variant of this package for each cell of that picture, read from the printed indexes and checked to hold the 47 reduced masks and no other:
+
+```text
+ 7 15 23 26 10 31 28 18
+ 8 20 22 40 33 46 42  6
+11 29 21 25 44 39 37  1
+ 9 38 19 12 45 32 27  5
+ 3 16 24 30 41 46 43 14
+ 0  2 17 34  4 36 35 13
+```
+
+  To draw this package's sheet from a sheet in that layout, copy the tile at row `r` and column `c` of the picture to the place of the variant that the table has there. The second 46 is the duplicate of tile 255. The 7 × 7 sheet was not transcribed.
+- **A tool that numbers from another side differs.** A widely read [article on autotile formats](https://thepowertobringlight.blogspot.com/2016/11/autotiles-formats-and-algorithms.html) starts its bits at west and runs clockwise (west 1, north-west 2, north 4, and so on), then orders the 47 filtered codes ascending. Its code is the code of this package rotated left by two bits, so its order is not this one. A mask `t` in that article's numbering is a mask `t>>2 | t<<6` of this package, so the conversion is to rotate it right by two bits before calling `Variant`; the tile it names is then looked up in that tool's own order, which is the ascending order of its own codes.
+- **Not compared.** Godot 4's terrain system has no fixed sheet: each tile of a `TileSet` carries its own peering bits, so any order works once it is wired, and the wirer above wires the ascending one. The Godot 3 "3x3 minimal" template is a 12 × 4 sheet; no source that gives its order as text was found, so it was not compared. RPG Maker XP and VX autotiles are made of quarter tiles that an importer assembles, so their order does not apply. Tiled has no fixed 47-tile sheet that was found. A game that uses one of these needs its own table.
 
 ## Whole maps
 

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/krapht-foundation/goje/engine/collide"
 	"github.com/krapht-foundation/goje/level"
 )
 
@@ -261,4 +262,26 @@ func FuzzDecodeZones(f *testing.F) {
 			t.Fatalf("round trip changed sight %d to %d", radius, r)
 		}
 	})
+}
+
+// TestFlatZoneExtentCoversEveryBody checks the extent that a flat game gives its zones: it is
+// valid, it is the largest the format holds, and it overlaps a body of any height below it.
+func TestFlatZoneExtentCoversEveryBody(t *testing.T) {
+	zone := level.Zone{
+		ID: 1, Kind: "door", Role: level.RoleTrigger, W: 1, H: 1,
+		Bottom: level.FlatBottom, Top: level.FlatTop,
+	}
+	if err := zone.Check(1, 1); err != nil {
+		t.Fatalf("Check = %v, want the flat extent to be valid", err)
+	}
+	taller := zone
+	taller.Top++
+	if err := taller.Check(1, 1); err == nil {
+		t.Fatal("an extent above FlatTop must be refused, or FlatTop is not the largest")
+	}
+	for _, body := range []collide.Interval{{Bottom: 0, Top: 1}, {Bottom: 0, Top: 16}, {Bottom: 1000, Top: 1023}} {
+		if !(collide.Interval{Bottom: level.FlatBottom, Top: level.FlatTop}).Overlaps(body) {
+			t.Errorf("flat extent does not overlap body %v", body)
+		}
+	}
 }

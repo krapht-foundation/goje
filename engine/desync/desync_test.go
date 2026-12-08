@@ -614,3 +614,39 @@ func TestWindowPastTheDesyncTickSaysHowToFixIt(t *testing.T) {
 		}
 	}
 }
+
+// sim is a state that is not an engine.Scene: it has no Enter, Update, Draw, or Exit.
+type sim struct{ hash, field uint64 }
+
+func (s sim) StateHash() uint64                      { return s.hash }
+func (s sim) StateFields(visit func(string, uint64)) { visit("a", s.field) }
+
+func TestCaptureDescriberAndCheckStateTakeAStateThatIsNotAScene(t *testing.T) {
+	dump, err := desync.CaptureDescriber(sim{field: 7})
+	if err != nil || dump.Len() != 1 || dump.Paths[0] != "a" || dump.Values[0] != 7 {
+		t.Fatalf("CaptureDescriber = %v, %v", dump, err)
+	}
+	if _, err = desync.CaptureDescriber(
+		walker(func(visit func(string, uint64)) { visit("Bad", 1) }),
+	); err == nil {
+		t.Fatal("CaptureDescriber accepted an invalid path")
+	}
+	n := uint64(0)
+	tb := &recorderTB{TB: t}
+	desync.CheckState(tb, 5, func(int) desync.Described {
+		n++
+		return sim{hash: n, field: n}
+	})
+	if tb.failed != "" {
+		t.Fatalf("consistent state failed: %s", tb.failed)
+	}
+	n = 0
+	tb = &recorderTB{TB: t}
+	desync.CheckState(tb, 5, func(int) desync.Described {
+		n++
+		return sim{hash: n, field: 1}
+	})
+	if !strings.Contains(tb.failed, "omits") {
+		t.Fatalf("walker that omits a hashed field: %q", tb.failed)
+	}
+}

@@ -89,6 +89,17 @@ The courtyard still needs exactly one `scout` and one `lookout`, and `levelcheck
 
 After `make setup-web`, run `make build-level-editor` and then `PLAYWRIGHT_BROWSERS_PATH=.build/playwright node scripts/smoke-placement-editor.mjs` to add scouts and guards with the pointer, the keyboard, and typed cells in Chromium, change a kind, delete a placement, undo and redo, and export and reopen the level.
 
+## Cell rules and what a level cannot say
+
+A level cell is `.`, a walkable floor cell, or `#`, a wall. Nothing else is a cell, so a level has no tile art, no terrain type, and no tile layer: a game that needs a lake, a path, or a hedge keeps that in its own data, or in [zones](#draw-zones) and [ground surfaces](#draw-ground), and computes its tiles from it, as [the tile map guide](tilemaps.md#join-terrains-with-an-autotile) does for edges and corners. A level format with a tile layer would be a new version of the format, and that is a decision that has not been made; it is not in the current versions 1 to 4.
+
+The decoder, `level.Encode`, `level.EncodeDocument`, and `Prefab.Check` apply the same rules, and each message names the rule and the cell:
+
+- **A row holds only `.` and `#`.** Any other byte is rejected as `cell (x, y): byte 0x78 is not a cell; a row holds '.' for a walkable cell and '#' for a wall`. The byte is in hexadecimal because the format is ASCII and an accented letter is two bytes.
+- **A placement stands on a walkable cell.** A placement on a wall is rejected as `placement ID 7: cell (1, 0) is blocked: it is a wall ('#') and a placement needs a walkable cell ('.')`. Open the cell or move the placement. A zone and a surface may cover wall cells; only a placement may not.
+- **A cell holds at most one placement.** A second placement in a cell is rejected as `placement ID 9: cell (1, 0) is occupied by placement ID 3 and a cell holds at most one placement`. Two things that share a cell, such as a unit and the item it stands on, are two kinds of data in a game: make one a placement and the other a zone, or a placement of a kind that the game reads as both.
+- **A placement is inside the board**, and its ID is unique in the level. A prefab follows the same rules with the one-based position of an object standing in for the ID.
+
 ## Write a level from code
 
 A game or an asset generator can write a level without the Level Builder. `level.EncodeDocument` takes a `level.Document`, which holds the rows, placements, zones, sight radius, surfaces, and layers, applies every rule that a reader applies, and returns the bytes of the lowest version that holds the document. It writes no file; save the bytes where the project's manifest points. This document is a small room with a ramp, a goal zone, and a player, with two layers:
@@ -148,6 +159,24 @@ go run ./cmd/levelcheck cmd/playground/levels/courtyard.json
 Replace a `#` with `.` in one of the courtyard rows to open that ground cell. `levelcheck` reports the version, the board size, the placement count, and the zone, surface, and layer counts, or points to a malformed field or invalid cell. It never rewrites the file.
 
 Other games can use `level.Decode` with a reader they supply. The decoder validates geometry and identifier syntax; the game must decide which placement kinds it can instantiate. See the [v1](../specs/level-v1.md), [v2](../specs/level-v2.md), [v3](../specs/level-v3.md), and [v4](../specs/level-v4.md) format specifications for coordinates, bounds, and compatibility.
+
+A game with several levels reads each with `level.Decode` and keeps the project for the shared ground tile. `project.Load` reads one level, the one that `goje.json` names, so embed the others beside it and decode them by name:
+
+```go
+//go:embed assets
+var files embed.FS
+
+func loadLevel(name string) (level.Board, error) {
+	f, err := files.Open("assets/levels/" + name + ".json")
+	if err != nil {
+		return level.Board{}, err
+	}
+	defer f.Close()
+	return level.Decode(f)
+}
+```
+
+Nothing checks the extra levels before the game runs, so decode them all in a test. A manifest that lists several levels is not part of the project format.
 
 Tools that already hold terrain rows, placements, and zones can call `level.Encode`. It validates the same constraints as `Decode`, preserves row, placement, and zone order, writes version 1 when there are no zones and version 2 otherwise, and returns deterministic JSON bytes. `level.EncodeSight` takes a sight radius as well and writes version 3 when it is not 0. `level.EncodeDocument` takes a `level.Document` that also holds surfaces and layers, and writes the lowest version that holds it, which is version 4 when it has any surface, layer, or layer on an object. None of them opens or overwrites a file. The [Level Builder RFC](../rfcs/0005-m4-level-builder.md) describes the browser editor workflow.
 

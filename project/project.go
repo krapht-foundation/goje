@@ -22,8 +22,12 @@ type Project struct {
 	// GroundSize is the size of Ground in pixels: the manifest's groundSize,
 	// or 32 × 16 when it has none.
 	GroundSize image.Point
-	// Autotile is nil when the manifest has no autotile field.
+	// Autotile is nil when the manifest has no autotile field, and when its autotileLayout is
+	// "square47", which is AutotileSquare instead.
 	Autotile *tile.Set
+	// AutotileSquare is the 47-variant sheet of the manifest's autotile field when the manifest
+	// declares "autotileLayout": "square47", and nil otherwise. Its tiles are GroundSize.
+	AutotileSquare *tile.SquareSet
 }
 
 // Load reads a v1 or v2 project from a filesystem rooted at the directory containing
@@ -45,7 +49,15 @@ func Load(root fs.FS) (Project, error) {
 		return Project{}, fmt.Errorf("ground: %w", err)
 	}
 	loaded := Project{Level: board, Ground: ground, GroundSize: manifest.groundSize}
-	if manifest.autotile != "" {
+	if manifest.autotile != "" && manifest.autotileLayout != "" {
+		set, err := readRegular(root, manifest.autotile, func(r io.Reader) (tile.SquareSet, error) {
+			return tile.DecodeSquareSet(r, manifest.groundSize.X, manifest.groundSize.Y)
+		})
+		if err != nil {
+			return Project{}, fmt.Errorf("autotile: %w", err)
+		}
+		loaded.AutotileSquare = &set
+	} else if manifest.autotile != "" {
 		set, err := readRegular(root, manifest.autotile, tile.DecodeSet)
 		if err != nil {
 			return Project{}, fmt.Errorf("autotile: %w", err)

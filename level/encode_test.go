@@ -59,3 +59,45 @@ func TestEncodeRejectsInvalidContent(t *testing.T) {
 		})
 	}
 }
+
+// TestPlacementRuleErrorsNameTheRuleAndTheCell checks that a writer is told the same rule and
+// the same cell as a reader.
+func TestPlacementRuleErrorsNameTheRuleAndTheCell(t *testing.T) {
+	for name, tc := range map[string]struct {
+		rows       []string
+		placements []level.Placement
+		want       string
+	}{
+		"wall": {
+			[]string{".#"},
+			[]level.Placement{{ID: 3, Kind: "scout", X: 1}},
+			"placement ID 3: cell (1, 0) is blocked: it is a wall ('#') and a placement needs a walkable cell ('.')",
+		},
+		"two in one cell": {
+			[]string{".."},
+			[]level.Placement{{ID: 3, Kind: "scout", X: 1}, {ID: 9, Kind: "guard", X: 1}},
+			"placement ID 9: cell (1, 0) is occupied by placement ID 3 and a cell holds at most one placement",
+		},
+		"unknown cell": {
+			[]string{".x"},
+			nil,
+			"cell (1, 0): byte 0x78 is not a cell; a row holds '.' for a walkable cell and '#' for a wall",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := level.Encode(tc.rows, tc.placements, nil)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Encode error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+	prefab := level.Prefab{
+		Name: "pair", Width: 2, Height: 1,
+		Placements: []level.Placement{{Kind: "a"}, {Kind: "b"}},
+	}
+	prefab.Placements[1].X = 0
+	want := "placement ID 2: cell (0, 0) is occupied by placement ID 1 and a cell holds at most one placement"
+	if err := prefab.Check(); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("Prefab.Check error = %v, want %q", err, want)
+	}
+}

@@ -294,3 +294,93 @@ func TestGroundSize(t *testing.T) {
 		}
 	})
 }
+
+func TestLoadSquareAutotile(t *testing.T) {
+	encode := func(w, h int) *fstest.MapFile {
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, w, h))); err != nil {
+			t.Fatal(err)
+		}
+		return &fstest.MapFile{Data: buf.Bytes()}
+	}
+	const head = `{"version":%d,"level":"levels/arena.json","ground":"art/stone.png"%s}`
+	const square = `,"groundSize":{"width":16,"height":16},"autotile":"art/set.png","autotileLayout":"square47"`
+	load := func(version int, extra string, ground, set *fstest.MapFile) (project.Project, error) {
+		return project.Load(fstest.MapFS{
+			"goje.json":         {Data: fmt.Appendf(nil, head, version, extra)},
+			"levels/arena.json": validBoard(),
+			"art/stone.png":     ground,
+			"art/set.png":       set,
+		})
+	}
+	t.Run("square set", func(t *testing.T) {
+		loaded, err := load(2, square, encode(16, 16), encode(128, 96))
+		if err != nil || loaded.AutotileSquare == nil || loaded.Autotile != nil {
+			t.Fatalf("Load = %v, square %v, isometric %v", err, loaded.AutotileSquare, loaded.Autotile)
+		}
+		if got, want := loaded.AutotileSquare.Variant(9), image.Rect(16, 16, 32, 32); got != want {
+			t.Fatalf("Variant(9) = %v, want %v", got, want)
+		}
+	})
+	t.Run("order of fields", func(t *testing.T) {
+		extra := `,"autotileLayout":"square47","autotile":"art/set.png","groundSize":{"width":32,"height":32}`
+		loaded, err := load(2, extra, encode(32, 32), encode(256, 192))
+		if err != nil || loaded.AutotileSquare == nil || loaded.GroundSize != image.Pt(32, 32) {
+			t.Fatalf("Load = %v, size %v", err, loaded.GroundSize)
+		}
+	})
+	t.Run("default ground size", func(t *testing.T) {
+		extra := `,"autotile":"art/set.png","autotileLayout":"square47"`
+		loaded, err := load(2, extra, encode(32, 16), encode(256, 96))
+		if err != nil || loaded.AutotileSquare == nil {
+			t.Fatalf("Load = %v", err)
+		}
+	})
+	for name, tc := range map[string]struct {
+		extra, diagnostic string
+		set               *fstest.MapFile
+	}{
+		"isometric set at 16 × 16": {square, "square tile set PNG must be 128 × 96", encode(128, 64)},
+		"one tile":                 {square, "128 × 96", encode(16, 16)},
+		"oversized set":            {square, "square tile set PNG exceeds", &fstest.MapFile{Data: make([]byte, 64<<10+1)}},
+		"directory":                {square, `"art/set.png" is not a regular file`, &fstest.MapFile{Mode: fs.ModeDir}},
+		"missing set":              {square, `stat "art/set.png"`, nil},
+		"layout alone": {
+			`,"autotileLayout":"square47"`, `field "autotileLayout" needs an "autotile" set`, encode(128, 96),
+		},
+		"unknown layout": {
+			`,"autotile":"art/set.png","autotileLayout":"blob"`, `autotileLayout must be "square47"`, nil,
+		},
+		"layout number": {`,"autotile":"art/set.png","autotileLayout":47`, `autotileLayout must be`, nil},
+		"layout null":   {`,"autotile":"art/set.png","autotileLayout":null`, `autotileLayout must be`, nil},
+		"layout empty":  {`,"autotile":"art/set.png","autotileLayout":""`, `autotileLayout must be`, nil},
+		"layout twice": {
+			`,"autotile":"art/set.png","autotileLayout":"square47","autotileLayout":"square47"`,
+			`duplicate field "autotileLayout"`, nil,
+		},
+	} {
+		t.Run("reject "+name, func(t *testing.T) {
+			loaded, err := load(2, tc.extra, encode(16, 16), tc.set)
+			if err == nil || !strings.Contains(err.Error(), tc.diagnostic) {
+				t.Fatalf("Load error = %v, want %q", err, tc.diagnostic)
+			}
+			if loaded.AutotileSquare != nil || loaded.Ground != nil {
+				t.Fatal("Load exposed a partial project")
+			}
+		})
+	}
+	t.Run("reject version 1", func(t *testing.T) {
+		_, err := load(1, square, encode(16, 16), encode(128, 96))
+		if err == nil || !strings.Contains(err.Error(), `"autotile" needs project version 2`) {
+			t.Fatalf("Load error = %v", err)
+		}
+	})
+	t.Run("custom size without layout is still refused", func(t *testing.T) {
+		extra := `,"groundSize":{"width":16,"height":16},"autotile":"art/set.png"`
+		_, err := load(2, extra, encode(16, 16), encode(128, 96))
+		if err == nil ||
+			!strings.Contains(err.Error(), `"groundSize" must be 32 × 16 with an "autotile" set`) {
+			t.Fatalf("Load error = %v", err)
+		}
+	})
+}

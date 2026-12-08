@@ -16,11 +16,11 @@ go mod tidy
 go run .
 ```
 
-To work on Goje itself, build the tool from a checkout and pass the checkout's path, so that the new game builds against your changes: `go build -o goje ./cmd/goje` in the checkout, then `goje new -replace PATH_TO_CHECKOUT my-game` from the directory above it. That game's `go.mod` requires the placeholder version `v0.0.0`, which only the `replace` line makes real, so it builds against your checkout and nothing else, and the command says so when it finishes. To depend on a release, install the tool with `go install github.com/krapht-foundation/goje/cmd/goje@VERSION` and run `goje new` without `-replace`.
+To work on Goje itself, build the tool from a checkout and pass the checkout's path, so that the new game builds against your changes: `go build -o goje ./cmd/goje` in the checkout, then `goje new -replace PATH_TO_CHECKOUT my-game` from the directory above it. That game's `go.mod` requires the placeholder version `v0.0.0`, which only the `replace` line makes real, so it builds against your checkout and nothing else, and the command says so when it finishes. The `replace` path is relative to the game when the checkout is inside the game's directory or beside it, and absolute otherwise. The command also writes a `go.work` that uses the game and the checkout, which takes Goje's dependencies and their checksums from the checkout, so `go run .` and `go vet ./...` work at once with no `go mod tidy` and no network; the next steps it prints leave `go mod tidy` out. Delete `go.work` to build against the `replace` line alone, and run `go mod tidy` first. To depend on a release, install the tool with `go install github.com/krapht-foundation/goje/cmd/goje@VERSION` and run `goje new` without `-replace`.
 
 `goje new` refuses to write into a directory that already has anything in it, and it never overwrites a file. The name must use lowercase letters, digits, and hyphens. Use `-module example.org/studio/my-game` to choose the Go module path, which is `example.com/my-game` by default.
 
-The command writes `go.mod`, `main.go`, an `assets` directory, a `README.md` that lists the commands for running, testing, building, and packaging the game, and a `.gitignore` for `dist` and the game's binary. `go mod tidy` records Goje's dependencies in `go.sum`, and it needs a network unless they are already in your module cache.
+The command writes `go.mod`, `main.go`, an `assets` directory, a `README.md` that lists the commands for running, testing, building, and packaging the game, and a `.gitignore` for `dist` and the game's binary. `go mod tidy` records Goje's dependencies in `go.sum`, and it needs a network unless they are already in your module cache. A game on a release needs it before it builds, and `go build` says `missing go.sum entry` and suggests `go get` until then: run `go mod tidy` instead, because `go get` of a Goje package does not write what the game needs.
 
 ## Read the code
 
@@ -60,7 +60,7 @@ The command writes `dist/web`, a static site you can upload anywhere, and `dist/
 
 ## Check that it still works
 
-In a Goje checkout, `make smoke-goje-new` does everything above in a scratch directory: it creates a game, builds it for the web, opens it in Chromium, and checks that the tomato is drawn, moves by key and by tap, and stops at a wall. A test in `cmd/goje` also builds a fresh game for the desktop and for WebAssembly, so the template cannot fall behind the packages it uses. The smoke does not play the desktop build or the sound.
+In a Goje checkout, `make smoke-goje-new` does everything above in a scratch directory: it creates a game, builds it for the web, opens it in Chromium, and checks that the tomato is drawn, moves by key and by tap, and stops at a wall. A test in `cmd/goje` also builds a fresh game for the desktop and for WebAssembly, so the template cannot fall behind the packages it uses. `make smoke-goje-new-desktop` builds a fresh game with `goje build`, runs the built program for five seconds to see that it opens and stays open, and runs the game's own scene on the native host for 60 updates with Space pressed once, which must present frames. It needs a display, so run it under `xvfb-run -a` on Linux. It does not play the sound: a game cannot select the Null audio device, so the host opens the real device, or logs `audio unavailable` on a machine with none, and the script prints that log. Whether the pop is audible, and the web build's Space key, are not checked.
 
 ## If your game has a title screen
 

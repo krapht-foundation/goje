@@ -18,12 +18,16 @@ const (
 	maxManifestBytes = 4 << 10
 	maxPathBytes     = 128
 	maxGroundSize    = 256
+	// layoutSquare47 is the only value of "autotileLayout": the 47-variant sheet of engine/autotile.
+	layoutSquare47 = "square47"
 )
 
 type manifest struct {
 	level    string
 	ground   string
 	autotile string
+	// autotileLayout is layoutSquare47, or empty for the 16-tile isometric set.
+	autotileLayout string
 	// groundSize is the declared ground size, or the zero Point when absent.
 	groundSize image.Point
 }
@@ -76,6 +80,18 @@ func decodeManifest(r io.Reader) (manifest, error) {
 			if err := readAssetPath(decoder, "autotile", ".png", &result.autotile); err != nil {
 				return manifest{}, err
 			}
+		case "autotileLayout":
+			if result.autotileLayout != "" {
+				return manifest{}, errors.New(`duplicate field "autotileLayout"`)
+			}
+			value, tokenErr := decoder.Token()
+			if tokenErr != nil {
+				return manifest{}, fmt.Errorf("autotileLayout: %w", tokenErr)
+			}
+			if value != layoutSquare47 {
+				return manifest{}, fmt.Errorf("autotileLayout must be %q", layoutSquare47)
+			}
+			result.autotileLayout = layoutSquare47
 		case "groundSize":
 			if result.groundSize != (image.Point{}) {
 				return manifest{}, errors.New(`duplicate field "groundSize"`)
@@ -104,12 +120,16 @@ func decodeManifest(r io.Reader) (manifest, error) {
 	if result.ground == "" {
 		return manifest{}, errors.New(`missing field "ground"`)
 	}
+	if result.autotileLayout != "" && result.autotile == "" {
+		return manifest{}, errors.New(`field "autotileLayout" needs an "autotile" set`)
+	}
 	if version == 1 && result.autotile != "" {
 		return manifest{}, errors.New(`field "autotile" needs project version 2`)
 	}
 	if result.groundSize == (image.Point{}) {
 		result.groundSize = image.Pt(tile.Width, tile.Height)
-	} else if result.autotile != "" && result.groundSize != image.Pt(tile.Width, tile.Height) {
+	} else if result.autotile != "" && result.autotileLayout == "" &&
+		result.groundSize != image.Pt(tile.Width, tile.Height) {
 		return manifest{}, fmt.Errorf(
 			"field \"groundSize\" must be %d × %d with an \"autotile\" set, which is made of %d × %d tiles",
 			tile.Width,

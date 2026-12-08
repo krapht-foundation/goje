@@ -8,7 +8,7 @@ Collision is three-dimensional in name only. A shape has a footprint on the grou
 
 ```go
 var (
-	wallHeight = collide.Interval{Bottom: 0, Top: 32} // walls, doors, and zones
+	wallHeight = collide.Interval{Bottom: 0, Top: 32} // walls, and solids that you add by hand
 	bodyHeight = collide.Interval{Bottom: 0, Top: 16} // the hero, enemies, and pickups
 )
 ```
@@ -16,7 +16,8 @@ var (
 - A body passes through every solid whose range does not overlap its own. A body at `Bottom: 40` walks through a wall that spans 0 to 32, so give every body the same low range and every wall the same taller one.
 - The range is half open. `Interval{Bottom: 0, Top: 32}` covers 0 up to, but not including, 32, so a body at 0 to 16 and a wall at 16 to 32 do not touch.
 - A zero `Interval` is empty and overlaps nothing, so `collide.New` refuses a shape that leaves `Vertical` unset.
-- A level's zones need `0 <= bottom < top <= 1024`. Draw them at 0 to 32 in the [Level Builder](levels.md#draw-zones), and pass the same range to `collide.LevelShapes` for the walls.
+- A level's zones need `0 <= bottom < top <= 1024` in every version of the format, because a zone always has an extent and the format cannot leave it out. A flat game gives every zone the full extent: `Bottom: level.FlatBottom, Top: level.FlatTop`, which is 0 and 1024, typed into **Bottom** and **Top** in the [Level Builder](levels.md#draw-zones). That extent overlaps every body whose range lies inside it, so the zone's meaning never depends on height, and the only range left to choose is the one of the bodies and the walls above. Keep that range below 1,024.
+- The walls have no extent in a level, because a `#` cell says nothing about height. `collide.LevelShapes(board, wallHeight)` gives them the one range that you pass.
 
 ## Draw ground in tiles that fit your cells
 
@@ -31,7 +32,7 @@ The ground tile is 32 by 16 pixels unless the project says otherwise, which suit
 }
 ```
 
-`project.Load` then requires the ground PNG to be exactly that size and returns it as `Project.GroundSize`. Check a PNG alone with `go run github.com/krapht-foundation/goje/cmd/tilecheck -size 32x32 assets/floor.png`. Draw a 32 by 32 tile in any pixel art editor, because the Tile Maker only makes 32 by 16 tiles. A manifest without `groundSize` is unchanged, so an isometric game keeps the default. The manifest's autotile set is made of 32 by 16 diamonds, so a manifest cannot have both an `autotile` and another size; a top-down game uses the plain tile here and [`engine/autotile`](tilemaps.md#join-terrains-with-an-autotile) for edges and corners.
+`project.Load` then requires the ground PNG to be exactly that size and returns it as `Project.GroundSize`. Check a PNG alone with `go run github.com/krapht-foundation/goje/cmd/tilecheck -size 32x32 assets/floor.png`. Draw a 32 by 32 tile in any pixel art editor, because the Tile Maker only makes 32 by 16 tiles. A manifest without `groundSize` is unchanged, so an isometric game keeps the default. The manifest's `autotile` set is made of 32 by 16 diamonds by default, so a manifest cannot have both an `autotile` and another size unless it adds `"autotileLayout": "square47"`. That declares the 47-variant sheet of [`engine/autotile`](tilemaps.md#join-terrains-with-an-autotile) for edges and corners, made of tiles of the declared size in 8 columns and 6 rows, and `project.Load` returns it as `Project.AutotileSquare`. The [tile map guide](tilemaps.md#square-maps-and-the-isometric-tile-set) shows the manifest.
 
 ## Scroll with a camera
 

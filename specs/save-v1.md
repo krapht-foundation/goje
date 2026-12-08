@@ -39,6 +39,8 @@ The checksum is CRC-64/ECMA (the `hash/crc64` ECMA table) over every byte before
 
 `save.Encode` rejects a game name of another shape and a payload over 1 MiB. The decoded payload aliases the input.
 
+The content check value is any 64-bit value, including 0, which `save.Progress(game)` uses for a save that holds only the player's progress and so depends on no content. Content 0 is an ordinary value to `Meta.Check`: a save made with it matches only an expected value of 0 for the same game. A game that later gives its saves a content check value accepts the old ones by comparing the decoded `replay.Meta` with `save.Progress(game)` first. No version change is needed, because the layout is the same.
+
 A save made by another game or with other content decodes successfully. The game compares the decoded `replay.Meta` with its own using `Meta.Check`, which returns an error wrapping `replay.ErrContentMismatch` when either the name or the content check value differs.
 
 ## Store
@@ -52,7 +54,7 @@ A save made by another game or with other content decodes successfully. The game
 
 ## Verification
 
-Unit tests cover round trips of an empty, a small, and a 1 MiB payload; every single-byte corruption of every field and every truncation; trailing data; field errors behind a valid checksum; oversized input; and content mismatch. A fuzz test decodes arbitrary input without a panic and checks that whatever decodes re-encodes to the same bytes. The desktop store has tests for a round trip, missing keys, malformed keys and game names, oversized values, file modes, a write that fails in a read-only directory without changing the previous value, and a removed directory. The browser store compiles under `GOOS=js GOARCH=wasm` and cannot run under Node, so its behavior is verified in Chromium rather than by unit tests.
+Unit tests cover round trips of an empty, a small, and a 1 MiB payload; a progress save with no content, its mismatch with another game and with a content check value, and the identity that its migration relies on; every single-byte corruption of every field and every truncation; trailing data; field errors behind a valid checksum; oversized input; and content mismatch. A fuzz test decodes arbitrary input without a panic and checks that whatever decodes re-encodes to the same bytes. The desktop store has tests for a round trip, missing keys, malformed keys and game names, oversized values, file modes, a write that fails in a read-only directory without changing the previous value, and a removed directory. The browser store compiles under `GOOS=js GOARCH=wasm` and cannot run under Node, so its behavior is verified in Chromium rather than by unit tests.
 
 ## References
 

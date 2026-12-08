@@ -49,6 +49,22 @@ func FromFloat(f float64) (Num, bool) {
 	return Num(scaled), true
 }
 
+// NumFromRatio returns num÷den rounded to the nearest unit, with ties away from zero. It names a
+// fraction that is not a whole number, such as 9.8 as NumFromRatio(98, 10), without a float, so
+// authored constants need no FromFloat. It returns false for a zero den and for a quotient outside
+// the Num range, as FromFloat does for an unrepresentable value; the arguments are plain integers,
+// so the whole range of int64 is available.
+func NumFromRatio(num, den int64) (Num, bool) {
+	if den == 0 {
+		return 0, false
+	}
+	q := mulDivRound(num, int64(One), den)
+	if q < int64(Min) || q > int64(Max) {
+		return 0, false
+	}
+	return Num(q), true
+}
+
 // Float64 returns the exact value of n for drawing.
 func (n Num) Float64() float64 {
 	return float64(n) / scale

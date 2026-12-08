@@ -45,7 +45,12 @@ func checkRow(row string, y, width int) error {
 	}
 	for x := range len(row) {
 		if row[x] != '.' && row[x] != '#' {
-			return fmt.Errorf("cell (%d, %d): expected '.' or '#'", x, y)
+			return fmt.Errorf(
+				"cell (%d, %d): byte 0x%02x is not a cell; a row holds '.' for a walkable cell and '#' for a wall",
+				x,
+				y,
+				row[x],
+			)
 		}
 	}
 	return nil
@@ -138,23 +143,34 @@ func (p Placement) Check(width, height int) error {
 func (b Board) checkPlacements() error {
 	width, height := b.Size()
 	ids := make(map[uint32]struct{}, len(b.placements))
-	occupied := make(map[int]struct{}, len(b.placements))
+	occupied := make(map[int]uint32, len(b.placements))
 	for _, p := range b.placements {
 		if err := p.Check(width, height); err != nil {
 			return err
 		}
 		if !b.Walkable(p.X, p.Y) {
-			return fmt.Errorf("placement ID %d: cell (%d, %d) is blocked", p.ID, p.X, p.Y)
+			return fmt.Errorf(
+				"placement ID %d: cell (%d, %d) is blocked: it is a wall ('#') and a placement needs a walkable cell ('.')",
+				p.ID,
+				p.X,
+				p.Y,
+			)
 		}
 		if _, ok := ids[p.ID]; ok {
 			return fmt.Errorf("duplicate placement ID %d", p.ID)
 		}
 		cell := p.Y*width + p.X
-		if _, ok := occupied[cell]; ok {
-			return fmt.Errorf("placement ID %d: cell (%d, %d) is occupied", p.ID, p.X, p.Y)
+		if first, ok := occupied[cell]; ok {
+			return fmt.Errorf(
+				"placement ID %d: cell (%d, %d) is occupied by placement ID %d and a cell holds at most one placement",
+				p.ID,
+				p.X,
+				p.Y,
+				first,
+			)
 		}
 		ids[p.ID] = struct{}{}
-		occupied[cell] = struct{}{}
+		occupied[cell] = p.ID
 	}
 	return nil
 }

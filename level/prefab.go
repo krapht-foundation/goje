@@ -65,17 +65,23 @@ func (p Prefab) checkObjects() error {
 		}
 		return nil
 	}
-	occupied := make(map[[2]int]struct{}, len(p.Placements))
+	occupied := make(map[[2]int]uint32, len(p.Placements))
 	for i, pl := range p.Placements {
 		pl.ID = uint32(i + 1) // #nosec G115 -- At most MaxPrefabObjects entries.
 		if err := errors.Join(pl.Check(p.Width, p.Height), layer(pl.Layer)); err != nil {
 			return err
 		}
 		cell := [2]int{pl.X, pl.Y}
-		if _, ok := occupied[cell]; ok {
-			return fmt.Errorf("placement ID %d: cell (%d, %d) is occupied", pl.ID, pl.X, pl.Y)
+		if first, ok := occupied[cell]; ok {
+			return fmt.Errorf(
+				"placement ID %d: cell (%d, %d) is occupied by placement ID %d and a cell holds at most one placement",
+				pl.ID,
+				pl.X,
+				pl.Y,
+				first,
+			)
 		}
-		occupied[cell] = struct{}{}
+		occupied[cell] = pl.ID
 	}
 	for i, z := range p.Zones {
 		z.ID = uint32(i + 1) // #nosec G115 -- At most MaxPrefabObjects entries.

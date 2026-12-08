@@ -29,15 +29,22 @@ func (d Dump) Len() int { return len(d.Paths) }
 //
 // It takes an engine.Scene because Goje finds the optional Describer and Hasher
 // interfaces by asserting them on the scene that the runtime runs, and Capture
-// is that assertion. A simulation that is not a scene and implements
-// StateFields needs a minimal engine.Scene that embeds or returns it to be
-// passed here. It returns an error for a walker that visits more than
-// MaxFields fields, repeats a path, or passes a path that is not valid.
+// is that assertion. A simulation that is not a scene calls CaptureDescriber
+// instead. It returns an error for a walker that visits more than MaxFields
+// fields, repeats a path, or passes a path that is not valid.
 func Capture(scene engine.Scene) (Dump, bool, error) {
 	describer, ok := scene.(engine.Describer)
 	if !ok {
 		return Dump{}, false, nil
 	}
+	dump, err := CaptureDescriber(describer)
+	return dump, true, err
+}
+
+// CaptureDescriber returns the fields of a state that is not a scene, such as a
+// lockstep simulation inside the scene that owns the window. It returns the same
+// errors as Capture and, with them, a zero Dump.
+func CaptureDescriber(describer engine.Describer) (Dump, error) {
 	var dump Dump
 	var err error
 	seen := make(map[string]struct{})
@@ -61,9 +68,9 @@ func Capture(scene engine.Scene) (Dump, bool, error) {
 		}
 	})
 	if err != nil {
-		return Dump{}, true, err
+		return Dump{}, err
 	}
-	return dump, true, nil
+	return dump, nil
 }
 
 func validPath(path string) bool {

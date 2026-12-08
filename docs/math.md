@@ -30,7 +30,7 @@ On top of them are the scalar operations that games need: `Sqrt`, `Clamp`, `Min`
 
 `Fine` has `Add`, `Sub`, `Mul`, `Div`, `Lerp`, `Clamp`, `Min`, `Max`, `Abs`, `Neg`, `Sign`, `Sqrt`, and `Wrap`, and the functions `FineFromRatio`, `FineHypot`, `FineSinCos`, and `FineAtan2`. They are described [below](#fine-in-radians-and-lengths). A [simulation of a mechanical system](simulation.md) uses them with the integrator in `engine/ode`, and a [path that an object follows](paths.md) uses them in `engine/curve`.
 
-A unit is whatever your game decides. The [collision guide](collision.md) measures in tiles, and the [tutorial](tutorial/README.md) measures positions in pixels, which both work because `Num` only counts 1/256 of the unit. `fixed.FromFloat` returns a value and a flag and cannot be used in a constant, so write a fraction as a ratio of `fixed.One`, as in `const gravity = fixed.One / 4` for a quarter of a unit. `fixed.FromInt` converts a whole number.
+A unit is whatever your game decides. The [collision guide](collision.md) measures in tiles, and the [tutorial](tutorial/README.md) measures positions in pixels, which both work because `Num` only counts 1/256 of the unit. `fixed.FromFloat` returns a value and a flag and cannot be used in a constant, so write a fraction as a ratio of `fixed.One`, as in `const gravity = fixed.One / 4` for a quarter of a unit. `fixed.FromInt` converts a whole number. `fixed.NumFromRatio(num, den)` returns a fraction such as `NumFromRatio(98, 10)` for 9.8, rounded to the nearest unit, without a float; like `FromFloat`, it returns false for a zero `den` and for a result outside the `Num` range, and the arguments are plain `int64`.
 
 ### Why two number types
 

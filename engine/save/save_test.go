@@ -141,3 +141,36 @@ func FuzzDecode(f *testing.F) {
 		}
 	})
 }
+
+// TestProgressSaveNeedsNoContent covers a game with no level or art to hash, and the later
+// change that gives its saves a content check value.
+func TestProgressSaveNeedsNoContent(t *testing.T) {
+	progress := save.Progress("farm")
+	if progress != (replay.Meta{Game: "farm"}) {
+		t.Fatalf("Progress = %+v, want the game name and no content", progress)
+	}
+	data, err := save.Encode(progress, []byte{7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, payload, err := save.Decode(data)
+	if err != nil || !bytes.Equal(payload, []byte{7}) {
+		t.Fatalf("Decode = %+v, %v, %v", saved, payload, err)
+	}
+	if err := saved.Check(progress); err != nil {
+		t.Fatalf("Check against the same progress identity = %v", err)
+	}
+	// Another game's progress save is refused.
+	if err := saved.Check(save.Progress("mine")); !errors.Is(err, replay.ErrContentMismatch) {
+		t.Fatalf("Check against another game = %v, want a content mismatch", err)
+	}
+	// A game that now hashes its content refuses the old save unless it compares with Progress
+	// first, which is the migration that the format documents.
+	now := replay.Meta{Game: "farm", Content: replay.ContentHash([]byte("level"))}
+	if err := saved.Check(now); !errors.Is(err, replay.ErrContentMismatch) {
+		t.Fatalf("Check against content = %v, want a content mismatch", err)
+	}
+	if saved != save.Progress(now.Game) {
+		t.Fatal("an old progress save must equal Progress of the game")
+	}
+}

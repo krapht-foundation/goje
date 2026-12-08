@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"io/fs"
 	"os"
 
 	"github.com/krapht-foundation/goje/project"
@@ -31,6 +32,18 @@ func check(directory string, out io.Writer) (err error) {
 		return fmt.Errorf("open project root: %w", err)
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
+	// goje build treats a package without goje.json as a game with no project and builds it, so a
+	// missing manifest is not a failure here either.
+	if _, statErr := root.Lstat("goje.json"); errors.Is(statErr, fs.ErrNotExist) {
+		if _, err = fmt.Fprintf(
+			out,
+			"%s: no goje.json, so there is no project to check\n",
+			directory,
+		); err != nil {
+			return fmt.Errorf("write validation result: %w", err)
+		}
+		return nil
+	}
 	loaded, err := project.Load(root.FS())
 	if err != nil {
 		return fmt.Errorf("%s: %w", directory, err)
@@ -40,6 +53,9 @@ func check(directory string, out io.Writer) (err error) {
 	autotile := "no autotile set"
 	if loaded.Autotile != nil {
 		autotile = "autotile set"
+	}
+	if loaded.AutotileSquare != nil {
+		autotile = "square autotile set of 47 variants"
 	}
 	ground := "ground %d × %d pixels"
 	if loaded.GroundSize != image.Pt(tile.Width, tile.Height) {

@@ -247,3 +247,67 @@ func TestNewGameBuildsOnEveryTarget(t *testing.T) {
 		}
 	}
 }
+
+// TestNewReplaceWritesRelativePathsAndAWorkspace covers a checkout beside the game, and one far
+// from it, whose absolute path is kept.
+func TestNewReplaceWritesRelativePathsAndAWorkspace(t *testing.T) {
+	parent := t.TempDir()
+	beside := filepath.Join(parent, "goje-copy")
+	if err := os.Mkdir(beside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(beside, "go.mod"), []byte("module x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	far := checkout(t)
+	for _, test := range []struct{ name, checkout, want string }{
+		{"beside", beside, "../goje-copy"},
+		{"far", far, filepath.ToSlash(far)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			if test.name == "beside" {
+				t.Chdir(parent)
+			}
+			var log bytes.Buffer
+			game := "game-" + test.name
+			if err := newGame([]string{"-replace", test.checkout, game}, &log); err != nil {
+				t.Fatal(err)
+			}
+			gomod, _ := os.ReadFile(filepath.Join(game, "go.mod"))
+			gowork, err := os.ReadFile(filepath.Join(game, "go.work"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := " => " + test.want + "\n"; !strings.Contains(string(gomod), want) {
+				t.Errorf("go.mod lacks %q:\n%s", want, gomod)
+			}
+			if want := "use (\n\t.\n\t" + test.want + "\n)\n"; !strings.Contains(string(gowork), want) {
+				t.Errorf("go.work lacks %q:\n%s", want, gowork)
+			}
+			if strings.Contains(log.String(), "go mod tidy\n") {
+				t.Errorf(
+					"next steps ask for go mod tidy, which the go.work makes needless:\n%s",
+					log.String(),
+				)
+			}
+		})
+	}
+}
+
+func TestRelativeToKeepsTheAbsolutePathUnlessTheCheckoutIsInsideOrBesideTheGame(t *testing.T) {
+	base := filepath.Join(string(filepath.Separator), "w")
+	dir := filepath.Join(base, "goje")
+	abs := filepath.ToSlash(dir)
+	for _, test := range []struct{ game, dir, want string }{
+		{filepath.Join(base, "game"), filepath.Join(base, "game", "goje"), "./goje"},
+		{filepath.Join(base, "game"), dir, "../goje"},
+		{filepath.Join(base, "a", "game"), dir, abs},
+		{filepath.Join(base, "goje", "game"), dir, abs},
+		{dir, dir, abs},
+	} {
+		if got := relativeTo(test.game, test.dir); got != test.want {
+			t.Errorf("relativeTo(%q, %q) = %q, want %q", test.game, test.dir, got, test.want)
+		}
+	}
+}
