@@ -77,13 +77,29 @@ func (f Fine) Num() Num {
 // Round returns f rounded to the nearest whole unit, with ties away from zero, so
 // FineFromInt(3).Add(FineOne/2).Round() is 4 and the same value negated gives −4. It never
 // saturates, since a Fine holds at most 2³¹ whole units. A shift by FineFrac, by contrast,
-// rounds toward negative infinity.
+// rounds toward negative infinity, which is Floor.
 func (f Fine) Round() int {
 	m := (f.magnitude() + 1<<(FineFrac-1)) >> FineFrac // Cannot overflow: the sum is below 2⁶⁴.
 	if f < 0 {
 		return -int(m) // #nosec G115 -- m is at most 2^31.
 	}
 	return int(m) // #nosec G115 -- m is at most 2^31.
+}
+
+// Floor returns the largest whole number of units that is not above f, so the result for a
+// negative f with a fraction is one below its truncation: (−FineOne/2).Floor() is −1. It
+// equals a shift by FineFrac and never saturates, since a Fine holds at most 2³¹ whole units.
+func (f Fine) Floor() int { return int(f >> FineFrac) }
+
+// Ceil returns the smallest whole number of units that is not below f:
+// (FineOne/2).Ceil() is 1 and (−FineOne/2).Ceil() is 0. It never saturates, and it does not
+// overflow at the largest Fine, whose Ceil is 2³¹.
+func (f Fine) Ceil() int {
+	n := f.Floor()
+	if f&(FineOne-1) != 0 {
+		n++
+	}
+	return n
 }
 
 // Sign returns −1, 0, or 1 for a negative, zero, or positive f.

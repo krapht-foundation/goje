@@ -181,3 +181,53 @@ func TestRepeaterRepeatsOnly(t *testing.T) {
 		t.Fatal("RepeatsOnly reported a press")
 	}
 }
+
+func TestTypingOnlyFiltersByClass(t *testing.T) {
+	press := func(shift bool, keys ...engine.Key) engine.Input {
+		var in engine.Input
+		for _, k := range keys {
+			in.PressKey(k)
+		}
+		if shift {
+			in.PressKey(engine.Key{Keys: engine.KeyShift})
+		}
+		return in
+	}
+	all := []engine.Key{
+		engine.KeyFor(
+			'a',
+		),
+		engine.KeyFor('1'),
+		engine.KeyFor('0'),
+		engine.KeyFor(' '),
+		engine.KeyFor('.'),
+	}
+	for _, tc := range []struct {
+		name  string
+		only  engine.RuneClass
+		shift bool
+		keys  []engine.Key
+		want  string
+	}{
+		{"zero is permissive", 0, false, all, "a 10."},
+		{"letters", engine.Letters, false, all, "a"},
+		{"capital letters", engine.Letters, true, all, "A"},
+		{"digits", engine.Digits, false, all, "10"},
+		{"shifted digits are symbols", engine.Digits, true, all, ""},
+		{"letters and space", engine.Letters | engine.Spaces, false, all, "a "},
+		{"symbols", engine.Symbols, true, all, "!)>"},
+	} {
+		var ty engine.Typing
+		ty.Only = tc.only
+		in := press(tc.shift, tc.keys...)
+		if got := string(ty.Step(&in, nil).Runes); got != tc.want {
+			t.Errorf("%s: typed %q, want %q", tc.name, got, tc.want)
+		}
+	}
+	// Backspace and Enter are not filtered.
+	ty := engine.Typing{Only: engine.Letters}
+	in := press(false, engine.Key{More: engine.KeyBackspace}, engine.Key{Keys: engine.KeyEnter})
+	if got := ty.Step(&in, nil); !got.Backspace || !got.Enter || len(got.Runes) != 0 {
+		t.Errorf("filtered step = %+v", got)
+	}
+}

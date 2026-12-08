@@ -48,6 +48,8 @@ Physics is written in radians and in lengths, and a `Fine` keeps both at 2⁻³�
 | `FineFromRatio(num, den)` | `num÷den` as a `Fine`, such as `FineFromRatio(981, 100)` for 9.81. The numbers are plain `int64`. A zero `den` saturates toward the sign of `num`. | Half a unit. |
 | `FineHypot(x, y)` | √(x²+y²), with the squares kept in 128 bits, so a tiny coordinate beside a large one still counts. | Half a unit. |
 | `f.Round()` | The nearest whole number of units as an `int`, ties away from zero, where a shift by `FineFrac` rounds toward negative infinity. | Exact. |
+| `f.Floor()` | The largest whole number of units not above `f` as an `int`, which is the shift by `FineFrac` and rounds toward negative infinity. | Exact. |
+| `f.Ceil()` | The smallest whole number of units not below `f` as an `int`. | Exact. |
 | `f.Wrap(low, high)` | `f` brought into [low, high) by whole spans, for example `Wrap(-FinePi, FinePi)`. | Exact. |
 | `FineSinCos(r)` | The sine and the cosine of r radians. The sine is exactly odd and the cosine exactly even. | Within 0.501 units for every `Fine` argument, up to ±2.1×10⁹ rad. |
 | `FineAtan2(y, x)` | The direction of the point as an `Angle`, for coordinates down to one raw unit. | Within 0.52 units of an `Angle`, 1.46×10⁻⁹ rad, in a test. |
@@ -61,8 +63,10 @@ Physics is written in radians and in lengths, and a `Fine` keeps both at 2⁻³�
 | `v.LengthSq()` | x²+y². It saturates beyond a length of about 46,340 units, so use it for a comparison of short lengths. | Half a unit. |
 | `v.Length()` | √(x²+y²), as `FineHypot` gives it. | Half a unit. |
 | `v.Normalize()` | The vector of length `FineOne` in the direction of `v`; a zero vector stays zero, and a vector of a single raw unit keeps its direction. | Within 0.51 units per component, in a test. |
-| `v.WithLength(n)` | The vector in the direction of `v` with length `n`, so moving at a speed is one call; a zero vector stays zero, and a negative `n` points the other way. | Each component is rounded once from a 128-bit quotient, within one unit for a length below 2⁶¹ units, which is more precise than `Normalize().Scale(n)`. |
+| `v.WithLength(n)` | The vector in the direction of `v` with length `n`, so moving at a speed is one call; a zero vector stays zero, and a negative `n` points the other way. | Each component is rounded once from a 128-bit quotient, within one unit for a length below 2⁶¹ units, which is more precise than `Normalize().Scale(n)`. It is not a drop-in for it: see below. |
 | `v.Rotate(a)` | `v` turned by an `Angle`, counterclockwise with y up. | The one unit of the sine and cosine, times the size of `v`. |
+
+`WithLength(n)` and `Normalize().Scale(n)` differ by a few units of the result because `Normalize` rounds the direction to 2⁻³² before `Scale` multiplies it by `n`, which scales that rounding error by `n`; `WithLength` rounds once. For a length `n` of at most 2²⁹ whole units, each component differs by at most 0.51·`n` + 2 units, where `n` is counted in whole units (a test checks the bound and that differences occur). In a port that pins a per-tick hash of positions, the two are therefore not interchangeable: switching changes some ticks, in one port 308 of 3,003. Keep `Normalize().Scale(n)` where an existing hash must hold, and use `WithLength` in new code, where its smaller error is the reason to prefer it. Neither function's results change between releases.
 
 Native costs on an Apple M-series laptop are 1.8 ns for `Dot`, 1.5 ns for `Cross`, 12 ns for `Length`, 27 ns for `Normalize`, and 8 ns for `Rotate`, and in WebAssembly 8, 7, 35, 78, and 41 ns.
 | `AngleFromRadians(r)` | The nearest `Angle` to r radians, wrapped into one turn for any `Fine`. | Within half an `Angle` unit. |

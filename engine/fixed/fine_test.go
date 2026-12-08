@@ -219,3 +219,31 @@ func TestInverseLerpRemapAndWrap(t *testing.T) {
 		}
 	}
 }
+
+func TestFineFloorAndCeil(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		f           Fine
+		floor, ceil int
+	}{
+		{0, 0, 0},
+		{1, 0, 1},
+		{FineOne - 1, 0, 1},
+		{FineOne, 1, 1},
+		{FineOne + 1, 1, 2},
+		{-1, -1, 0},
+		{-FineOne / 2, -1, 0},
+		{-FineOne, -1, -1},
+		{-FineOne - 1, -2, -1},
+		{Fine(math.MaxInt64), math.MaxInt32, math.MaxInt32 + 1},
+		{Fine(math.MinInt64), math.MinInt32, math.MinInt32},
+	}
+	for _, c := range cases {
+		if got := c.f.Floor(); got != c.floor {
+			t.Errorf("Fine(%d).Floor() = %d, want %d", int64(c.f), got, c.floor)
+		}
+		if got := c.f.Ceil(); got != c.ceil {
+			t.Errorf("Fine(%d).Ceil() = %d, want %d", int64(c.f), got, c.ceil)
+		}
+	}
+}

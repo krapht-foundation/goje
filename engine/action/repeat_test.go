@@ -208,3 +208,25 @@ func FuzzLoadStateWithRepeat(f *testing.F) {
 		}
 	})
 }
+
+func TestRepeatsOnlyLeavesThePressTickOut(t *testing.T) {
+	m, err := action.New([]action.Def{{
+		Name: "scroll", Repeat: true, RepeatsOnly: true, RepeatDelay: 3, RepeatRate: 2,
+		Sources: []action.Source{action.CharKey('k')},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := heldTicks(m, "scroll", 'k', 8, func(s action.State) bool { return s.Repeated })
+	if want := []int{3, 5, 7}; !equalInts(got, want) {
+		t.Fatalf("scroll repeated on %v, want %v", got, want)
+	}
+	// A tap is never a repeat.
+	var in engine.Input
+	in.PressKey(engine.KeyFor('k'))
+	m.Update(in)
+	m.Update(engine.Input{})
+	if m.Button("scroll").Repeated {
+		t.Fatal("a tap repeated")
+	}
+}

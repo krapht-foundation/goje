@@ -97,3 +97,40 @@ func TestFineRoundIsNearestWithTiesAwayFromZero(t *testing.T) {
 		t.Error("negative ties are not away from zero")
 	}
 }
+
+// WithLength rounds once and Normalize().Scale rounds the direction first, so the two differ
+// by the direction's error times the length; a game with a pinned hash must not swap them.
+func TestFineVec2WithLengthDiffersFromNormalizeScaleWithinABound(t *testing.T) {
+	t.Parallel()
+	ss := fineSamples()
+	differ := 0
+	for i, x := range ss {
+		for _, y := range ss[i%7 : min(len(ss), i%7+25)] {
+			for _, n := range []Fine{FineOne / 3, FineFromInt(5), FineFromInt(-300), FineFromInt(40000)} {
+				v := FineVec2{x, y}
+				a, b := v.WithLength(n), v.Normalize().Scale(n)
+				// Normalize is within 0.51 units, which Scale multiplies by |n|, and each side adds
+				// at most one unit of its own rounding.
+				bound := 0.51*math.Abs(float64(n)/fineScale) + 2
+				for k, d := range []Fine{a.X - b.X, a.Y - b.Y} {
+					if math.Abs(float64(d)) > bound {
+						t.Fatalf(
+							"%v.WithLength(%v) component %d differs from Normalize().Scale by %v, bound %v",
+							v,
+							n,
+							k,
+							d,
+							bound,
+						)
+					}
+					if d != 0 {
+						differ++
+					}
+				}
+			}
+		}
+	}
+	if differ == 0 {
+		t.Fatal("WithLength and Normalize().Scale never differ, so the documented caveat is stale")
+	}
+}

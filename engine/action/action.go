@@ -73,6 +73,12 @@ type Def struct {
 	// after it; zero selects engine.RepeatDelay and engine.RepeatRate.
 	Repeat                  bool
 	RepeatDelay, RepeatRate uint16
+	// RepeatsOnly leaves the press tick out of State.Repeated, so that only the
+	// repeats after RepeatDelay report it, as engine.Repeater.RepeatsOnly does.
+	// A scroll key that must not move on a tap reads Repeated and handles the
+	// press from Pressed. It is configuration, not state: the counters and the
+	// saved state are unchanged. It has no effect without Repeat.
+	RepeatsOnly bool
 }
 
 // State is what a button action reports for one tick.
@@ -85,7 +91,9 @@ type State struct {
 	Released bool
 	// Repeated is true on the tick a source went down, like Pressed, and on
 	// every repeat of a held action that has Def.Repeat once its delay has run
-	// out. For an action without Def.Repeat it equals Pressed. An action that
+	// out. For an action without Def.Repeat it equals Pressed. With
+	// Def.RepeatsOnly the press tick is left out and only the repeats report it.
+	// An action that
 	// acts on its press and also scrolls while held reads Pressed for the press
 	// and Repeated && !Pressed for the repeats.
 	Repeated bool
@@ -210,9 +218,9 @@ func (m *Map) Update(in engine.Input) {
 		}
 		a.state.Released = wasHeld && !a.state.Held
 		a.state.Repeated = a.state.Pressed
-		if a.def.Repeat &&
-			a.repeat.Step(a.state.Held, a.state.Pressed, a.def.RepeatDelay, a.def.RepeatRate) {
-			a.state.Repeated = true
+		if a.def.Repeat {
+			rep := a.repeat.Step(a.state.Held, a.state.Pressed, a.def.RepeatDelay, a.def.RepeatRate)
+			a.state.Repeated = rep || a.state.Pressed && !a.def.RepeatsOnly
 		}
 	}
 	for i := range m.actions {
