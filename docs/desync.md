@@ -33,6 +33,23 @@ desync.CheckState(t, 600, func(tick int) desync.Described { // StateFields and S
 
 `CaptureDescriber` returns the same errors as `Capture` and has no "not a describer" result, because the compiler checks it. Without them, the compiler stops a call to `Capture` with `*Sim does not implement engine.Scene`. A value that is an `engine.Scene` but has no `StateFields` is not an error: `Capture` reports false for it.
 
+## Large state
+
+A dump holds at most `desync.MaxFields` (8,192) fields, which bounds what a hostile report may make a reader allocate. State of thousands of cells fits by describing a slice as a packed run with `statefields.Bytes`, `Uint16s`, or `Int32s`, as the [state guide](state.md#grids-and-tables-packed-runs) shows: one field for each 8 bytes, so the limit is 64 KiB of cells and a floor of 2,016 cells is 252 fields. The words are named `cells.w1[12]`, `light.w2[3]`, and `deltas.w4[5]`, with the length as `cells.len`.
+
+A difference in a word says that something in its 8 bytes changed. `FieldDiff.Location` turns it into where:
+
+```go
+diffs, _ := desync.Diff(a, b, 10)
+for _, d := range diffs {
+	if loc, ok := d.Location(); ok {
+		fmt.Println(loc) // floor[3].cells: element 101 (byte offset 101, chunk 12)
+	}
+}
+```
+
+`Location` reports the run, the chunk, the byte offset in the run of the first byte that differs, and the element that holds it. It returns false for a field that is not a word of a packed run.
+
 ## Check the walker against the hash
 
 A walker that forgets a field that the hash covers hides the desync it is meant to find. Call `desync.CheckDescriber` from a test over a scripted run:

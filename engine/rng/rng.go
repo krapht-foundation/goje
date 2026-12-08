@@ -143,6 +143,25 @@ func (r *Rand) Shuffle(n int, swap func(i, j int)) {
 	}
 }
 
+// Perm returns a uniformly random permutation of 0 through n−1, and an empty slice when n is not
+// positive. It is PermInto on a new slice.
+func (r *Rand) Perm(n int) []int {
+	p := make([]int, max(n, 0))
+	r.PermInto(p)
+	return p
+}
+
+// PermInto sets p to a uniformly random permutation of 0 through len(p)−1 without allocating.
+// It fills p with the identity and calls Shuffle on it, so the stream and the result are those
+// of the Fisher-Yates algorithm of Shuffle (i from len(p)−1 down to 1, swapping p[i] with
+// p[IntN(i+1)]), and it draws len(p)−1 numbers. A test pins the result for a seed.
+func (r *Rand) PermInto(p []int) {
+	for i := range p {
+		p[i] = i
+	}
+	r.Shuffle(len(p), func(i, j int) { p[i], p[j] = p[j], p[i] })
+}
+
 // Split returns a generator seeded from the next draws of r, so that a system with its own
 // stream, such as loot or spawns, is not disturbed when another system draws more or fewer
 // numbers. Splitting itself spends two draws from r.

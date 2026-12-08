@@ -47,6 +47,7 @@ Physics is written in radians and in lengths, and a `Fine` keeps both at 2⁻³�
 | `f.Sqrt()` | The square root, 0 for a value at or below 0. | Exact: the integer root of f×2³², rounded to the nearest unit. |
 | `FineFromRatio(num, den)` | `num÷den` as a `Fine`, such as `FineFromRatio(981, 100)` for 9.81. The numbers are plain `int64`. A zero `den` saturates toward the sign of `num`. | Half a unit. |
 | `FineHypot(x, y)` | √(x²+y²), with the squares kept in 128 bits, so a tiny coordinate beside a large one still counts. | Half a unit. |
+| `f.Round()` | The nearest whole number of units as an `int`, ties away from zero, where a shift by `FineFrac` rounds toward negative infinity. | Exact. |
 | `f.Wrap(low, high)` | `f` brought into [low, high) by whole spans, for example `Wrap(-FinePi, FinePi)`. | Exact. |
 | `FineSinCos(r)` | The sine and the cosine of r radians. The sine is exactly odd and the cosine exactly even. | Within 0.501 units for every `Fine` argument, up to ±2.1×10⁹ rad. |
 | `FineAtan2(y, x)` | The direction of the point as an `Angle`, for coordinates down to one raw unit. | Within 0.52 units of an `Angle`, 1.46×10⁻⁹ rad, in a test. |
@@ -60,6 +61,7 @@ Physics is written in radians and in lengths, and a `Fine` keeps both at 2⁻³�
 | `v.LengthSq()` | x²+y². It saturates beyond a length of about 46,340 units, so use it for a comparison of short lengths. | Half a unit. |
 | `v.Length()` | √(x²+y²), as `FineHypot` gives it. | Half a unit. |
 | `v.Normalize()` | The vector of length `FineOne` in the direction of `v`; a zero vector stays zero, and a vector of a single raw unit keeps its direction. | Within 0.51 units per component, in a test. |
+| `v.WithLength(n)` | The vector in the direction of `v` with length `n`, so moving at a speed is one call; a zero vector stays zero, and a negative `n` points the other way. | Each component is rounded once from a 128-bit quotient, within one unit for a length below 2⁶¹ units, which is more precise than `Normalize().Scale(n)`. |
 | `v.Rotate(a)` | `v` turned by an `Angle`, counterclockwise with y up. | The one unit of the sine and cosine, times the size of `v`. |
 
 Native costs on an Apple M-series laptop are 1.8 ns for `Dot`, 1.5 ns for `Cross`, 12 ns for `Length`, 27 ns for `Normalize`, and 8 ns for `Rotate`, and in WebAssembly 8, 7, 35, 78, and 41 ns.
@@ -74,7 +76,7 @@ An `Angle` sine has a resolution that a radian argument does not: one `Angle` un
 
 ### Random numbers
 
-`engine/rng` is a small generator whose whole state is one number. The standard library's global random functions are seeded differently each run, and I found no promise in the documentation of its seeded generators that their streams stay the same from one Go release to the next. A replay or a save from last month has to replay today, so the simulation draws from `rng` instead. Seed a `Rand` with `rng.New`, draw with `IntN`, `Range`, `Num`, `Angle`, `Chance`, `Shuffle`, and `Pick`, and keep `State` in your saves and in the hash of your state, so that a replay that loses a draw is caught on the tick where it happens. Give each system its own stream with `Split`, so that adding a draw in one place does not change the numbers in another. It is about as fast as the standard library's PCG, and it is not suitable for secrets.
+`engine/rng` is a small generator whose whole state is one number. The standard library's global random functions are seeded differently each run, and I found no promise in the documentation of its seeded generators that their streams stay the same from one Go release to the next. A replay or a save from last month has to replay today, so the simulation draws from `rng` instead. Seed a `Rand` with `rng.New`, draw with `IntN`, `Range`, `Num`, `Angle`, `Chance`, `Shuffle`, `Perm`, and `Pick`, and keep `State` in your saves and in the hash of your state, so that a replay that loses a draw is caught on the tick where it happens. `Perm(n)` returns a random permutation of 0 through n−1 and `PermInto(p)` fills a slice you own; both are the Fisher-Yates algorithm of `Shuffle` applied to the identity, from the top down, so the result for a seed is the same on every target. Give each system its own stream with `Split`, so that adding a draw in one place does not change the numbers in another. It is about as fast as the standard library's PCG, and it is not suitable for secrets.
 
 ### Math for drawing
 

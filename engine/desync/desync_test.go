@@ -650,3 +650,38 @@ func TestCaptureDescriberAndCheckStateTakeAStateThatIsNotAScene(t *testing.T) {
 		t.Fatalf("walker that omits a hashed field: %q", tb.failed)
 	}
 }
+
+func TestDiffLocatesAByteOfAPackedRun(t *testing.T) {
+	a := desync.Dump{
+		Paths:  []string{"floor[3].cells.len", "floor[3].cells.w1[12]", "floor[3].tiles.w2[1]"},
+		Values: []uint64{100, 0x0000_aa00_0000_0000, 5},
+	}
+	b := desync.Dump{Paths: a.Paths, Values: []uint64{100, 0x0000_bb00_0000_0000, 5 | 1<<16}}
+	diffs, _ := desync.Diff(a, b, 10)
+	if len(diffs) != 2 {
+		t.Fatalf("diffs %+v", diffs)
+	}
+	got, ok := diffs[0].Location()
+	want := desync.Location{
+		Run:     "floor[3].cells",
+		Chunk:   12,
+		Offset:  12*8 + 5,
+		Width:   1,
+		Element: 101,
+	}
+	if !ok || got != want {
+		t.Fatalf("location %+v (%v), want %+v", got, ok, want)
+	}
+	if got.String() != "floor[3].cells: element 101 (byte offset 101, chunk 12)" {
+		t.Fatalf("string %q", got.String())
+	}
+	got, ok = diffs[1].Location()
+	if !ok || got.Run != "floor[3].tiles" || got.Offset != 8+2 || got.Element != 5 {
+		t.Fatalf("location %+v (%v)", got, ok)
+	}
+	for _, p := range []string{"gold", "cells.len", "a.w3[1]", "a.w1[x]", "a.w1[-1]", "w1[1]"} {
+		if _, ok := (desync.FieldDiff{Path: p}).Location(); ok {
+			t.Fatalf("%q was taken for a packed word", p)
+		}
+	}
+}

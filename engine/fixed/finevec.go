@@ -29,19 +29,61 @@ func (v FineVec2) Length() Fine { return FineHypot(v.X, v.Y) }
 // of the range, which keeps its direction and leaves the rounding of the length far below a
 // unit of the result.
 func (v FineVec2) Normalize() FineVec2 {
-	m := max(v.X.magnitude(), v.Y.magnitude())
-	if m == 0 {
+	x, y := v.scaledUp()
+	if x == 0 && y == 0 {
 		return FineVec2{}
-	}
-	x, y := v.X, v.Y
-	if s := bits.LeadingZeros64(m) - 2; s >= 0 {
-		x, y = x<<s, y<<s
-	} else {
-		// Only a magnitude of 2⁶² or more. Halving rounds toward zero, so the result stays odd.
-		x, y = x/2, y/2
 	}
 	l := FineHypot(x, y)
 	return FineVec2{x.Div(l), y.Div(l)}
+}
+
+// WithLength returns the vector with the direction of v and length n, so a mover can head for
+// a target at a speed. A zero vector stays zero, and a negative n points the other way. Each
+// component is x·n/√(x²+y²) computed in 128 bits and rounded once to the nearest unit, with
+// ties away from zero, and saturated at the ends of the range. The root is the one that
+// Normalize uses, so a component is within one unit of the exact value for a length n of up
+// to 2⁶¹ units (2²⁹ whole units) and within two for any n, instead of the double rounding of
+// Normalize followed by Scale.
+func (v FineVec2) WithLength(n Fine) FineVec2 {
+	x, y := v.scaledUp()
+	if (x == 0 && y == 0) || n == 0 {
+		return FineVec2{}
+	}
+	l, m := FineHypot(x, y).magnitude(), n.magnitude()
+	return FineVec2{
+		fineScaled(x, m, l, (x < 0) != (n < 0)),
+		fineScaled(y, m, l, (y < 0) != (n < 0)),
+	}
+}
+
+// fineScaled returns |c|·m/l rounded to the nearest unit, with ties away from zero, and the
+// given sign, saturating.
+func fineScaled(c Fine, m, l uint64, negative bool) Fine {
+	hi, lo := bits.Mul64(c.magnitude(), m)
+	if hi >= l {
+		return saturatedFine(negative)
+	}
+	q, r := bits.Div64(hi, lo, l)
+	if r >= l-r {
+		q++ // Cannot wrap: |c| ≤ l, so q ≤ m ≤ 2⁶³.
+	}
+	return fineFromMagnitude(q, negative)
+}
+
+// scaledUp returns v scaled by a power of two to near the top of the range, which keeps its
+// direction and leaves the rounding of the length far below a unit of the result. A zero
+// vector stays zero.
+func (v FineVec2) scaledUp() (x, y Fine) {
+	m := max(v.X.magnitude(), v.Y.magnitude())
+	if m == 0 {
+		return 0, 0
+	}
+	x, y = v.X, v.Y
+	if s := bits.LeadingZeros64(m) - 2; s >= 0 {
+		return x << s, y << s
+	}
+	// Only a magnitude of 2⁶² or more. Halving rounds toward zero, so the result stays odd.
+	return x / 2, y / 2
 }
 
 // Rotate returns v turned by a, with the direction of increasing angles, which is

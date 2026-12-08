@@ -311,6 +311,17 @@ func (r *Runtime) Draw(canvas Canvas) error {
 	return nil
 }
 
+// StateHash returns the state hash of the active scene, as replay checkpoints
+// and golden tests see it. It reports false, with the hash 0, when the runtime
+// has stopped or when the scene is not an engine.Hasher.
+func (r *Runtime) StateHash() (uint64, bool) {
+	h, ok := r.scene.(Hasher) // A stopped runtime has no scene, and nil is no Hasher.
+	if !ok {
+		return 0, false
+	}
+	return h.StateHash(), true
+}
+
 // Stop exits the active scene once. A host calls it before releasing shared
 // resources even after an error; it is safe to call more than once.
 func (r *Runtime) Stop() error {

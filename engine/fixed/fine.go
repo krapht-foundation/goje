@@ -74,6 +74,18 @@ func (f Fine) Num() Num {
 	return Num(m) // #nosec G115 -- m is at most 2^31 − 1.
 }
 
+// Round returns f rounded to the nearest whole unit, with ties away from zero, so
+// FineFromInt(3).Add(FineOne/2).Round() is 4 and the same value negated gives −4. It never
+// saturates, since a Fine holds at most 2³¹ whole units. A shift by FineFrac, by contrast,
+// rounds toward negative infinity.
+func (f Fine) Round() int {
+	m := (f.magnitude() + 1<<(FineFrac-1)) >> FineFrac // Cannot overflow: the sum is below 2⁶⁴.
+	if f < 0 {
+		return -int(m) // #nosec G115 -- m is at most 2^31.
+	}
+	return int(m) // #nosec G115 -- m is at most 2^31.
+}
+
 // Sign returns −1, 0, or 1 for a negative, zero, or positive f.
 func (f Fine) Sign() int {
 	switch {

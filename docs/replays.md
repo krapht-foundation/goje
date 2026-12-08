@@ -88,6 +88,20 @@ content := replay.Meta{
 
 The game name is 1–32 bytes of lowercase ASCII letters, digits, and underscores, starting with a letter. Playing a replay or loading a save made for another name or content fails with an error wrapping `replay.ErrContentMismatch`, instead of diverging later.
 
+### Add a seed or a binding table to the identity
+
+`Meta` is a name and one number, and has no place for a seed or a table of key bindings. When a recording or a save is only valid for them, fold them into the number with `replay.Identity`:
+
+```go
+seedBytes := binary.LittleEndian.AppendUint64(nil, seed)
+meta := replay.Meta{
+	Game:    "bastion",
+	Content: replay.Identity(replay.ContentHash(levelJSON, atlasPNG), seedBytes, bindingsBytes),
+}
+```
+
+`Identity(content, parts...)` is `replay.ContentHash` of the 8 bytes of `content`, least significant first, followed by the parts, so each part is length-prefixed and a different seed or table gives a different number, on every target. Build the bytes of a part in a fixed order, for example the bindings sorted by action name. Store the seed and the table next to the recording, since the number cannot give them back, and rebuild the `Meta` from them when loading: a recording made with another seed then fails with `replay.ErrContentMismatch` instead of diverging later.
+
 ## Record a session
 
 Wrap the factory you pass to the host. Restarts and scene replacements keep recording into the same recorder:
@@ -160,6 +174,8 @@ if errors.As(err, &divergence) {
 ```
 
 Keep a recorded session as a test fixture and verify it on every target to catch changes in behavior and differences between targets.
+
+To pin the hash that a run ends with, step the scene with `engine.Start` and `Runtime.Step`, and read `Runtime.StateHash()` after the last tick.
 
 To test a single rule without a recording, call the scene's `Update` directly, as [Test your scene](runtime.md#test-your-scene) shows.
 
@@ -237,7 +253,7 @@ if err != nil {
 }
 ```
 
-Keys are 1–32 bytes of lowercase letters, digits, underscores, and hyphens, starting with a letter, and values are at most 4 MiB. A failed `Put` keeps the previous value. On desktop, values are files in a per-game directory under your user configuration directory, such as `~/Library/Application Support/goje/outpost` on macOS or `~/.config/goje/outpost` on Linux, written by replacing a temporary file. In the browser, values are base64 text in local storage under `goje/<game>/`. Browsers allow about 5 million characters per site, so a value near 4 MiB may not fit; `Put` then returns an error.
+`platform.NewMemoryStore()` returns a store with the same rules that keeps its values in memory, for tests and headless tools, and it returns the `Store` interface, so no typed nil pointer can end up in one. Keys are 1–32 bytes of lowercase letters, digits, underscores, and hyphens, starting with a letter, and values are at most 4 MiB. A failed `Put` keeps the previous value. On desktop, values are files in a per-game directory under your user configuration directory, such as `~/Library/Application Support/goje/outpost` on macOS or `~/.config/goje/outpost` on Linux, written by replacing a temporary file. In the browser, values are base64 text in local storage under `goje/<game>/`. Browsers allow about 5 million characters per site, so a value near 4 MiB may not fit; `Put` then returns an error.
 
 ## Cost
 

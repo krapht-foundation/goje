@@ -91,6 +91,26 @@ The hash is FNV-1a over the 8 little-endian bytes of each value as a 64-bit two'
 
 A slice that grows and shrinks needs its length in the snapshot. `Len(v, name, n, limit)` visits the length and returns how many elements to visit. A reader refuses a length below 0 or above `limit` with `ErrLength` and returns 0, so a damaged save can never make the game allocate more than `limit` elements. Choose `limit` as the most the game can reach, and size the slice from the result, as the example does.
 
+## Grids and tables: packed runs
+
+A grid of cells or a table of small numbers has thousands of values, and a field for each one would exceed the 8,192 fields that [`desync.Capture`](desync.md#large-state) accepts. `Bytes`, `Uint16s`, and `Int32s` visit a whole slice as one length and packed words:
+
+```go
+type Floor struct {
+	Cells []byte   // 56 × 36 = 2,016 cells.
+	Light []uint16
+}
+
+func (f *Floor) Fields(v *statefields.Visitor) {
+	statefields.Bytes(v, "cells", &f.Cells, 56*36)
+	statefields.Uint16s(v, "light", &f.Light, 56*36)
+}
+```
+
+The slice is replaced by a new one when a snapshot is read, and a length above the limit is refused with `ErrLength` before anything is allocated. The hash and the field list see the length, named `cells.len`, and then the elements in words of 8 bytes, the first element being the least significant: 8 bytes, 4 `uint16` values, or 2 `int32` values to a word, named `cells.w1[0]`, `light.w2[0]`, or `deltas.w4[0]`, and the last word is padded with zeros. The hash is the same FNV-1a over those values as for the scalar fields, so a hand-written hash that packs the same words agrees. A snapshot holds the length as `Len` does and then the raw bytes of the elements, least significant first, so a grid is the size of its cells and not up to 10 bytes for every 8.
+
+The arithmetic: a field list of 8,192 entries holds 64 KiB of bytes, so a floor of 2,016 cells is 252 fields and eight floors are 2,016 fields in all, where one field for each cell would be 16,128 and would be refused. `PackedBytes` is the 8 of a word. When a difference is found in a packed run, [`FieldDiff.Location`](desync.md#large-state) turns the word into a chunk number and the byte offset of the first byte that differs.
+
 ## What a damaged snapshot does
 
 Every failure is an error that wraps a sentinel and names the field, such as `statefields: truncated snapshot at plot[1].wet`, and the reader stops at the first one. None panics, whatever the bytes are.

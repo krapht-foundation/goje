@@ -25,6 +25,7 @@ Goje owns the field interface, the dump and difference rules, the trace, the rep
 
 `desync.Trace(factory, rec, meta, from, to)` plays the recording with `replay.Play`, and returns for each tick in `[from, to]` the tick number, the scene's hash after that tick, and, when the scene is a `Describer`, its dump. It stops at the first playback error and returns what it has with the error, and it follows only the first scene that the factory makes. A game that rebuilds from a snapshot and payloads, such as the outpost, gives the same result through `desync.Window`, which takes a function `step(tick int) (hash uint64, dump Dump, err error)` for each tick of the window.
 
+- A walker may describe a large slice as a packed run, which `engine/statefields` writes as `run.len` and the words `run.w1[i]`, `run.w2[i]`, or `run.w4[i]`, each of 8 bytes, so that a state of thousands of cells needs one field for each 8 bytes and fits `MaxFields`. `FieldDiff.Location() (Location, bool)` reads that suffix, where the width digit is the element size in bytes, and returns the `Run` name, the `Chunk` number `i`, the byte `Offset` in the run (`8·i` plus the index of the lowest byte of `A XOR B` when both sides have the word), the element `Width`, and the `Element` number `Offset/Width`. It returns false for any other path. The dump and the report format are unchanged.
 `desync.FirstDifference(a, b []uint64) int` returns the index of the first hash that differs, or −1. With hashes for every tick, it is the tick on which two runs parted.
 
 ## The report

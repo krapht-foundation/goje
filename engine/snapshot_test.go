@@ -27,3 +27,38 @@ func TestTransitionReplacement(t *testing.T) {
 		t.Error("replacement is not the factory passed to Replace")
 	}
 }
+
+type hashedScene struct {
+	testScene
+	hash uint64
+}
+
+func (s *hashedScene) StateHash() uint64 { return s.hash }
+
+func TestRuntimeStateHashFollowsTheActiveScene(t *testing.T) {
+	scene := &hashedScene{hash: 7}
+	rt, err := engine.Start(func() engine.Scene { return scene })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h, ok := rt.StateHash(); !ok || h != 7 {
+		t.Fatalf("hash %d, %v; want 7, true", h, ok)
+	}
+	scene.hash = 9
+	if h, _ := rt.StateHash(); h != 9 {
+		t.Fatalf("hash %d after a change, want 9", h)
+	}
+	if stopErr := rt.Stop(); stopErr != nil {
+		t.Fatal(stopErr)
+	}
+	if h, ok := rt.StateHash(); ok || h != 0 {
+		t.Fatalf("hash %d, %v after Stop; want 0, false", h, ok)
+	}
+	plain, err := engine.Start(func() engine.Scene { return &testScene{} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h, ok := plain.StateHash(); ok || h != 0 {
+		t.Fatalf("hash %d, %v for a scene that is no Hasher; want 0, false", h, ok)
+	}
+}

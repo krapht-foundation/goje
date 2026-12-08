@@ -28,6 +28,19 @@ The hash is 64-bit FNV-1a. Its state starts at the offset basis 1469598103934665
 
 A snapshot is the format version as an unsigned LEB128 integer, followed by one value for each `Int`, `Bool`, and `Len` that the version has, in order. A value is a signed integer in zigzag form, `(x << 1) XOR (x >> 63)`, as an unsigned LEB128 integer of 1 to 10 bytes. There is no padding, no length prefix, and no checksum, which belong to the save envelope. A `Bool` is 0 or 1. The snapshot of a state is the same bytes on every target, and a writer's version must be at least 1.
 
+## Packed runs
+
+`Bytes`, `Uint16s`, and `Int32s` visit a slice of at most `limit` elements of 8, 16, or 32 bits. They exist because the description of a grid with one field for each cell exceeds the bound of the Describer (`desync.MaxFields`, 8,192). They add to version 1 without changing any existing snapshot, hash, or field list, because a game that does not call them does not see them. They are the same in every mode as follows.
+
+- The run is a group named `name`. Its first field is the length, as `Len(v, "len", n, limit)` visits it, so the path is `name.len`.
+- The elements are packed into words of 8 bytes: element `k` of a word of width `w` bytes (1, 2, or 4) occupies bytes `k·w` through `k·w+w−1`, least significant byte first, a signed element as its two's complement, and the last word is padded with zero bytes. There are ⌈n·w/8⌉ words.
+- The hash folds the length and then each word as the 8 little-endian bytes of an unsigned 64-bit value, exactly as it folds an `Int`. The description visits each word as the value, with the path `name.w1[i]`, `name.w2[i]`, or `name.w4[i]`, where `w` is the width in bytes and `i` the word number from 0. The suffix names a packed run to `desync.FieldDiff.Location`, so a game must not use it for another field.
+- A snapshot holds the length as the zigzag varint that `Len` writes, and then the `n·w` bytes of the elements raw, least significant first, with no padding. Every byte pattern is a valid element, so only the length can be refused: a length below 0 or above `limit` is `ErrLength`, and a snapshot with fewer than `n·w` bytes left is `ErrTruncated`, checked before the slice is allocated. A loaded snapshot saves to the same bytes.
+- A reader replaces the slice with a new one, or with its own empty slice for a length of 0, and leaves it as it was after an error.
+- The hash allocates nothing.
+
+An empty slice and a nil slice are the same state. The word and the byte count that a run needs make a state of 64 KiB of cells fit the 8,192 fields of a dump.
+
 ## Reading
 
 `Reader(data, current)` accepts a header whose version is from 1 through `current`, and returns an error that wraps `ErrVersion` for no header, version 0, a version above `current`, or a header that is not minimal. A reader then stores each value into the field. It stops at the first error, which `Err` and `Done` return, and after it changes nothing. The sentinels are:
@@ -50,4 +63,4 @@ A game raises its version when it adds a field. It adds the field after every ex
 
 ## Verification
 
-The package's tests pin, on every target, the round trip of a state and its bytes, the equality of the hash with a hand-written FNV-1a, the field paths and values, the loading of a version 1 snapshot by a version 2 reader, the refusal of every truncation of a snapshot, the safety of every single-byte change of it, the sentinel errors of hostile inputs, the bound on nesting, the absence of allocation in the hash, and a hash of a seeded sweep of 200 random states. A fuzz test checks that every snapshot that loads saves to the same bytes. The sweep is checked natively, on linux/amd64, and in WebAssembly.
+The tests of the packed runs pin the hash of a run against a hand-written fold of the length and the words, the paths and values of the description, the size and the round trip of the snapshot, the refusal of every truncation and of a length that claims more than the data holds, the absence of allocation in the hash, and a fuzz test that every snapshot that loads saves to the same bytes. The package's tests pin, on every target, the round trip of a state and its bytes, the equality of the hash with a hand-written FNV-1a, the field paths and values, the loading of a version 1 snapshot by a version 2 reader, the refusal of every truncation of a snapshot, the safety of every single-byte change of it, the sentinel errors of hostile inputs, the bound on nesting, the absence of allocation in the hash, and a hash of a seeded sweep of 200 random states. A fuzz test checks that every snapshot that loads saves to the same bytes. The sweep is checked natively, on linux/amd64, and in WebAssembly.
