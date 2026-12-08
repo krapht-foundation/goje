@@ -296,7 +296,9 @@ func TestNewReplaceWritesRelativePathsAndAWorkspace(t *testing.T) {
 }
 
 func TestRelativeToKeepsTheAbsolutePathUnlessTheCheckoutIsInsideOrBesideTheGame(t *testing.T) {
-	base := filepath.Join(string(filepath.Separator), "w")
+	// A temporary directory is absolute on every system. On Windows a path with no drive letter
+	// would be completed with the current drive by filepath.Abs, and then it would not match dir.
+	base := t.TempDir()
 	dir := filepath.Join(base, "goje")
 	abs := filepath.ToSlash(dir)
 	for _, test := range []struct{ game, dir, want string }{
