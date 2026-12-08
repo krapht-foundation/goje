@@ -6,7 +6,7 @@ This is the behavior the [Sound Maker](../docs/playground.md#make-a-sound-effect
 
 ## Noise
 
-- `audio.Noise` is a waveform with the name `noise`. `Waveform.Valid` reports it, so it is a valid effect waveform. A score rejects it: `audio.Score.Validate` accepts only `sine`, `triangle`, and `square`, and the score format does not change.
+- `audio.Noise` is a waveform with the name `noise`. `Waveform.Valid` reports it, so it is a valid effect waveform. A score channel accepts it from the release that follows [the score noise addition](music-m17.md#score-format-version-1): see there for how a note draws the sequence.
 - A noise effect has a sample, before the envelope and the filter, from a 32-bit xorshift generator: `x ^= x << 13; x ^= x >> 17; x ^= x << 5`, starting from the state `0x9E3779B9` at the first sample of every render, and the sample is the signed value of the new state divided by 2³¹, which is uniform in [−1, 1). The sequence does not depend on the pitch, the duration, or any other setting.
 - The pitch controls `StartHz` and `EndHz` are not used by a noise effect. They are still validated, so one set of rules applies to every effect, and the page disables them for noise.
 - The amplitude, 0.8, and the envelope are those of a tone.

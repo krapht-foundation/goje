@@ -37,7 +37,21 @@ const (
 	probeButtonsY              = 160
 )
 
-type inputProbe struct{ in engine.Input }
+var (
+	probeRepeat = color.NRGBA{R: 255, G: 128, B: 0, A: 255}
+	probeWheel  = color.NRGBA{R: 200, G: 100, B: 255, A: 255}
+	probeZoom   = color.NRGBA{R: 0, G: 200, B: 120, A: 255}
+)
+
+type inputProbe struct {
+	in engine.Input
+	// The accumulators below are cleared by the R key.
+	repeater engine.Repeater
+	repeats  int     // Repeat events of the E key, which count its press.
+	wheel    [2]int  // The sum of Input.Wheel in units.
+	zoom     float64 // The product of the pinch scales, or 0 before the first pinch.
+	touches  [engine.MaxTouches]engine.Touch
+}
 
 func newInputProbe() engine.Scene { return &inputProbe{} }
 
@@ -47,7 +61,49 @@ func (*inputProbe) Exit() {}
 
 func (p *inputProbe) Update(tick engine.Tick) (engine.Transition, error) {
 	p.in = tick.Input
+	_, more := p.repeater.Step(&p.in)
+	if more.Has(engine.KeyE) {
+		p.repeats++
+	}
+	p.wheel[0] += int(p.in.Wheel.X)
+	p.wheel[1] += int(p.in.Wheel.Y)
+	if scale, _, _, ok := engine.Pinch(&p.touches, &p.in.Touches); ok {
+		if p.zoom == 0 {
+			p.zoom = 1
+		}
+		p.zoom *= scale
+	}
+	p.touches = p.in.Touches
+	if p.in.Pressed.Has(engine.KeyR) {
+		p.repeats, p.wheel, p.zoom = 0, [2]int{}, 0
+	}
 	return engine.Transition{}, nil
+}
+
+// drawMore draws the input that is not a pad: the MoreKeys E, Backspace, Equal,
+// and Minus as 6 × 6 squares at y 186, the repeat count of E as 3 × 4 bars at
+// y 194 every 4 pixels, the wheel as a 6 × 6 marker around (307, 60) that moves
+// 10 pixels per notch up to 10 sideways and 40 up or down, and the pinch zoom as
+// a bar at y 178 that is 20 pixels long at scale 1.
+func (p *inputProbe) drawMore(canvas engine.Canvas) {
+	for i, key := range [...]engine.MoreKeys{engine.KeyE, engine.KeyBackspace, engine.KeyEqual, engine.KeyMinus} {
+		fill := probeButtonUp
+		if p.in.MoreHeld.Has(key) {
+			fill = probeButtonDn
+		}
+		canvas.Rect(float32(4+8*i), 186, 6, 6, fill)
+	}
+	for i := range min(p.repeats, 40) {
+		canvas.Rect(float32(60+4*i), 194, 3, 4, probeRepeat)
+	}
+	if p.wheel != [2]int{} {
+		x := float32(max(-10, min(10, p.wheel[0]*10/engine.WheelNotch)))
+		y := float32(max(-40, min(40, p.wheel[1]*10/engine.WheelNotch)))
+		canvas.Rect(307+x-3, 60-y-3, 6, 6, probeWheel)
+	}
+	if p.zoom != 0 {
+		canvas.Rect(4, 178, float32(min(20*p.zoom, 300)), 4, probeZoom)
+	}
 }
 
 func (p *inputProbe) Draw(canvas engine.Canvas) {
@@ -84,4 +140,5 @@ func (p *inputProbe) Draw(canvas engine.Canvas) {
 			canvas.Rect(x+float32(bit%8*8), float32(probeButtonsY+bit/8*8), 6, 6, fill)
 		}
 	}
+	p.drawMore(canvas)
 }

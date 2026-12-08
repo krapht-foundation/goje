@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"syscall/js"
 
 	"github.com/krapht-foundation/goje/engine"
 	"github.com/krapht-foundation/goje/examples/hero/arena"
@@ -11,8 +12,12 @@ import (
 )
 
 // run plays a whole game in the browser with the autopilot, and then leaves the banner on
-// the screen. The page's smoke checks that the banner is the victory one.
+// the screen. A page opened with ?audio plays the audio script instead; see runAudio. The page's
+// smoke checks that the banner is the victory one.
 func run(config platform.Config, w *world) error {
+	if js.Global().Get("location").Get("search").String() == "?audio" {
+		return runAudio(config)
+	}
 	if err := w.forSmoke(); err != nil {
 		return err
 	}

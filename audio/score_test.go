@@ -180,3 +180,74 @@ func FuzzDecodeScore(f *testing.F) {
 		}
 	})
 }
+
+func TestNoiseNotesRenderTheGeneratorAndIgnorePitch(t *testing.T) {
+	t.Parallel()
+	render := func(pitch, step, level int) []byte {
+		t.Helper()
+		clip, err := RenderScore(Score{Version: ScoreVersion, Tempo: 120, Steps: 8, Channels: []Channel{
+			{Waveform: Noise, Notes: []Note{{Step: step, Pitch: pitch, Length: 2, Level: level}}},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return clip.PCM()
+	}
+	at := func(pcm []byte, i int) int { return int(int16(binary.LittleEndian.Uint16(pcm[2*i:]))) }
+	first := render(69, 0, 100)
+	// The first samples of the xorshift sequence from NoiseSeed, worked out by hand and scaled by
+	// the 0.25 channel amplitude and the 240-frame attack.
+	for i, want := range []int{0, -8, 66, 1} {
+		if got := at(first, i); got != want {
+			t.Errorf("sample %d is %d, want %d", i, got, want)
+		}
+	}
+	// Pitch changes nothing, and a later note repeats the sequence, because each note restarts it.
+	step := 6000
+	if !bytes.Equal(first, render(24, 0, 100)) {
+		t.Error("the pitch changed a noise note")
+	}
+	later := render(108, 3, 100)
+	if !bytes.Equal(first[:2*2*step], later[2*3*step:2*5*step]) {
+		t.Error("a note later in the loop got other noise")
+	}
+	// A second note of the same score starts the sequence again, wherever it is.
+	two, err := RenderScore(Score{Version: ScoreVersion, Tempo: 120, Steps: 8, Channels: []Channel{
+		{
+			Waveform: Noise,
+			Notes: []Note{
+				{Step: 0, Pitch: 69, Length: 2, Level: 100},
+				{Step: 4, Pitch: 69, Length: 2, Level: 100},
+			},
+		},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(two.PCM()[:2*2*step], two.PCM()[2*4*step:2*6*step]) {
+		t.Error("a second noise note continued the sequence of the first")
+	}
+	// Level scales the amplitude, and the middle of a note is not silent, with both signs.
+	quiet := render(69, 0, 50)
+	var peak, quietPeak int
+	var neg bool
+	for i := noteAttack; i < step; i++ {
+		peak, quietPeak = max(peak, abs(at(first, i))), max(quietPeak, abs(at(quiet, i)))
+		neg = neg || at(first, i) < 0
+	}
+	if !neg || peak < 7000 || peak > 8192 || quietPeak < 3500 || quietPeak > 4096 {
+		t.Errorf("peaks %d and %d, negative values %v", peak, quietPeak, neg)
+	}
+	// Noise survives the canonical round trip.
+	data, err := EncodeScore(
+		Score{Version: ScoreVersion, Tempo: 120, Steps: 8, Channels: []Channel{{Waveform: Noise}}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, err := DecodeScore(data); err != nil || s.Channels[0].Waveform != Noise {
+		t.Fatalf("round trip: %v, %v", s, err)
+	}
+}
+
+func abs(v int) int { return max(v, -v) }

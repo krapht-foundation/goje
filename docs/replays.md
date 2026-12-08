@@ -14,6 +14,8 @@ A replay stores input, not results, so playback reproduces a session only if the
 
 Pointer coordinates are recorded exactly, so converting them to cells with floating-point arithmetic is fine.
 
+The recording holds every field of `engine.Input` that a host fills: both key sets (`Held`, `Pressed`, `MoreHeld`, `MorePressed`), the pointer and buttons, touches, pads, and the mouse `Wheel`. It holds no operating-system key repeat and no typed text, because the host reports neither: take a repeat from `engine.Repeater`, which counts ticks from the recorded keys, and read text from the keys as [the text guide](text-and-ui.md#read-a-name-or-a-code-from-the-keys) shows. A recording whose input uses `MoreKeys` or the wheel cannot be read by a release from before they existed, which refuses it; one that uses neither has the same bytes as before.
+
 Two optional interfaces let Goje check and save a scene:
 
 ```go
@@ -193,7 +195,28 @@ if err == nil {
 }
 ```
 
-A damaged, truncated, or foreign save is refused. A save is limited to 1 MiB of snapshot. To write `Snapshot`, `Restore`, `StateHash`, and `StateFields` once from one description of your state, with a version number for old saves, see [Describe your state once](state.md).
+A damaged, truncated, or foreign save is refused. A save is limited to 1 MiB of snapshot.
+
+A save of only the player's progress, such as a best score, a settings choice, or the levels unlocked, has no level or art to hash. Use `save.Progress(game)` for its identity, in place of `content` above. It is the game name with a content check value of 0, which `save.Encode` accepts and `Meta.Check` compares like any other:
+
+```go
+data, err := save.Encode(save.Progress("farm"), progress)
+// On load:
+meta, progress, err := save.Decode(data)
+if err == nil {
+	err = meta.Check(save.Progress("farm"))
+}
+```
+
+If a later version of the game ties its progress to its content, so that a save made for other levels is refused, the saves already written still have a check value of 0 and fail `Meta.Check` against the new identity. Accept them first, then write the new identity when the game next saves:
+
+```go
+if meta == save.Progress("farm") {
+	// An old save: its payload is valid for any content.
+} else {
+	err = meta.Check(content)
+}
+``` To write `Snapshot`, `Restore`, `StateHash`, and `StateFields` once from one description of your state, with a version number for old saves, see [Describe your state once](state.md).
 
 To record a session that begins from a loaded save, pass the snapshot to the recorder and restore the same snapshot into the first recorded scene before its first update. Playback restores it into the first playback scene. The start state applies only to the first scene, so a restart within the recording starts from your factory's fresh state.
 

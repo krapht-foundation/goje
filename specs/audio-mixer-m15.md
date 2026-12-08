@@ -42,6 +42,7 @@ Goje owns the request interface in [`engine`](../engine/runtime.go), the bounded
 - `PlayMusic(clip, gain, fadeMS)`: with no track playing, the clip starts at its first sample with gain 0 and ramps to `gain`. If the clip is the playing track, sharing its samples, and the track is not stopping, only the gain ramps to `gain`, and the position is kept. Otherwise the current track ramps to 0, and on the frame after the ramp ends the clip starts at its first sample with gain 0 and ramps to `gain`, both over `fadeMS`. A later play request during that fade replaces the pending clip and restarts the fade out from the current gain. A zero clip is ignored.
 - `StopMusic(fadeMS)` drops a pending clip, ramps the gain to 0, and then stops the track. It does nothing when no track plays.
 - `SetMusicGain(gain, fadeMS)` ramps the playing track to `gain`. During a replacement it sets the gain the pending clip will ramp to and keeps the fade out. It does nothing while no track plays or the track is stopping.
+- A second looping voice, the ambience voice, plays beside the music voice and crossfades to its next track instead of fading out and in. It is specified in [the ambience contract](audio-ambience-v1.md); with no ambience request it adds nothing to the output.
 - Gain is clamped as for `Start`, and fades as for the queue.
 
 ### Spatial helper

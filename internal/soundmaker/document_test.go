@@ -355,13 +355,13 @@ func TestResonanceClampsInsteadOfWrapping(t *testing.T) {
 	}
 }
 
-func TestScoresRejectNoise(t *testing.T) {
+func TestScoresAcceptNoise(t *testing.T) {
 	t.Parallel()
 	s := audio.Score{
 		Version: audio.ScoreVersion, Tempo: 120, Steps: 16,
 		Channels: []audio.Channel{{Waveform: audio.Noise}},
 	}
-	if s.Validate() == nil {
-		t.Fatal("a score accepted noise")
+	if err := s.Validate(); err != nil {
+		t.Fatalf("a score rejected noise: %v", err)
 	}
 }

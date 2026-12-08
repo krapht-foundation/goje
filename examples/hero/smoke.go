@@ -84,3 +84,27 @@ func (w *world) forSmoke() error {
 	w.updateMeta()
 	return nil
 }
+
+// audioRequest is one cue request of the audio script.
+type audioRequest struct {
+	cue       int
+	gain, pan float32
+}
+
+// audioSegments is the script of the browser's audio smoke: each of Hero's cues alone through the
+// request the game makes, which is full gain and no pan; three cues at one tick, as a swing that
+// hits and hurts does, which sum in the mixer and may clip; and one cue at half gain, panned hard
+// left, so that both channels and the pan law are compared. Segments are far enough apart in time
+// to be told apart by their silence.
+var audioSegments = [][]audioRequest{
+	{{cueSwing, 1, 0}},
+	{{cueDash, 1, 0}},
+	{{cueHit, 1, 0}},
+	{{cueDefeated, 1, 0}},
+	{{cueHurt, 1, 0}},
+	{{cueWave, 1, 0}},
+	{{cueWin, 1, 0}},
+	{{cueLose, 1, 0}},
+	{{cueSwing, 1, 0}, {cueHit, 1, 0}, {cueHurt, 1, 0}},
+	{{cueWin, 0.5, -1}},
+}

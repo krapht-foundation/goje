@@ -156,6 +156,35 @@ func runLoop(
 				default:
 					session.Loop.KeyUp(key)
 				}
+			} else if more := moreKey(e.Get("code").String()); more != 0 {
+				// The game claims only the keys it can read. Alt, Control, and Meta mean a
+				// browser shortcut, and so does Shift with F7 to F10, so a modified key is
+				// neither prevented nor given to the game. Its release still counts.
+				if kind == "keydown" && (e.Get("ctrlKey").Bool() || e.Get("altKey").Bool() ||
+					e.Get("metaKey").Bool() ||
+					(e.Get("shiftKey").Bool() && more >= engine.KeyF7 && more <= engine.KeyF10)) {
+					break
+				}
+				e.Call("preventDefault")
+				if kind == "keydown" {
+					session.Loop.MoreKeyDown(more, e.Get("repeat").Bool())
+				} else {
+					session.Loop.MoreKeyUp(more)
+				}
+			}
+		case "wheel":
+			// Control with the wheel is the browser's zoom, which also carries a pinch on a
+			// trackpad. A wheel over a canvas that is not the game's focus scrolls the page.
+			if e.Get("ctrlKey").Bool() || !document.Get("activeElement").Equal(canvas) {
+				break
+			}
+			e.Call("preventDefault")
+			if _, _, ok := graphics.logicalPointer(window, canvas, e); ok {
+				mode := e.Get("deltaMode").Int()
+				session.Loop.Scroll(
+					wheelNotches(mode, e.Get("deltaX").Float()),
+					-wheelNotches(mode, e.Get("deltaY").Float()),
+				)
 			}
 		case "pointerdown", "mousedown":
 			button := e.Get("button").Int()
@@ -235,6 +264,8 @@ func runLoop(
 		{canvas, "pointermove"},
 		{canvas, "pointerleave"},
 		{canvas, "contextmenu"},
+		// A wheel listener on an element is not passive, so it can cancel the page scroll.
+		{canvas, "wheel"},
 		{canvas, "focus"},
 		{canvas, "blur"},
 		{window, "focus"},

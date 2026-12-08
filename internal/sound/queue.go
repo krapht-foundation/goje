@@ -23,13 +23,17 @@ type Kind uint8
 
 // The request kinds. A sound request starts a voice; the others drive the
 // single music voice with the audio.Mixer method of the same name, and
-// KindDucking sets the ducking rule of the music voice.
+// KindDucking sets the ducking rule of the music voice. The ambience kinds drive the second
+// looping voice with the audio.Mixer method of the same name; Cue is the track in the music bank.
 const (
 	KindSound Kind = iota
 	KindPlayMusic
 	KindStopMusic
 	KindMusicGain
 	KindDucking
+	KindPlayAmbience
+	KindStopAmbience
+	KindAmbienceGain
 )
 
 // Request is one accepted request. Cue is the sound cue or, for
@@ -177,6 +181,30 @@ func (q *Queue) SetDucking(amount float32, attackMS, releaseMS int) {
 		Kind: KindDucking, Gain: clamp(amount, 0), FadeMS: fade(attackMS),
 		ReleaseMS: fade(releaseMS),
 	})
+}
+
+// PlayAmbience asks for track to loop at gain on the ambience voice, crossfading from the track
+// that plays there with fadeMS. Like music requests, it is kept while the device is not ready and
+// across clears. An invalid track and overflow are dropped.
+func (q *Queue) PlayAmbience(track int, gain float32, fadeMS int) {
+	if track < 0 || track >= len(q.music) {
+		return
+	}
+	q.push(Request{Kind: KindPlayAmbience, Cue: track, Gain: clamp(gain, 0), FadeMS: fade(fadeMS)})
+}
+
+// StopAmbience asks for the ambience to fade out over fadeMS and stop.
+func (q *Queue) StopAmbience(fadeMS int) {
+	if len(q.music) > 0 {
+		q.push(Request{Kind: KindStopAmbience, FadeMS: fade(fadeMS)})
+	}
+}
+
+// SetAmbienceGain asks for the ambience's gain to move to gain over fadeMS.
+func (q *Queue) SetAmbienceGain(gain float32, fadeMS int) {
+	if len(q.music) > 0 {
+		q.push(Request{Kind: KindAmbienceGain, Gain: clamp(gain, 0), FadeMS: fade(fadeMS)})
+	}
 }
 
 func (q *Queue) push(r Request) {

@@ -32,7 +32,7 @@ A score is one UTF-8 JSON object of at most 64 KiB (`audio.MaxScoreBytes`):
 | `tempo` | Beats per minute, 40 to 300. A step is a sixteenth note, so one step lasts `floor(48000 × 15 / tempo)` frames. |
 | `steps` | The loop length in steps, 1 to 1,024. The loop, `steps × step frames`, is at most 64 seconds. |
 | `channels` | 1 to 4 channels. |
-| `waveform` | `sine`, `triangle`, or `square`, the Sound Maker's oscillators. |
+| `waveform` | `sine`, `triangle`, `square`, or `noise`, the Sound Maker's waveforms. A noise note draws its samples from the 32-bit xorshift generator that [the effects](sound-effects-m46.md#noise) use, restarted at `audio.NoiseSeed` at the note's first frame, so every noise note repeats the same sequence, and ignores its pitch, which is still range-checked. The oscillator column of the rendering rules does not apply to it: its sample is the generator's value in [−1, 1), and the amplitude, the envelope, and the quantization are those of a tone. A release of Goje from before noise in scores rejects `noise`. The format version stays 1. |
 | `notes` | The channel's notes in step order. `null` and `[]` both mean no notes. A note starts at or after the end of the previous one, so a channel plays one note at a time. |
 | `step` | The zero-based first step. |
 | `pitch` | A MIDI note number from 24 (C1) to 108 (C8); 69 is A4 at 440 Hz. |

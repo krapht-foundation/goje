@@ -1,6 +1,6 @@
 # Build the clock, bag and controls of a life sim
 
-A farm, a village, or a shop game has the same few parts: a clock that turns a tick into a time of day, light that follows it, a bag of items with a hotbar, short messages for what just happened, and buttons on the screen for a phone. This guide builds each from a small package, puts them in one scene that is hashed and saved, and tests it with synthetic input. The packages are all Preview in the [stability guide](stability.md), and they were first written for Little Farm, a farm game made outside Goje. The contracts are the [day clock](../specs/daycycle-v1.md), [item bag](../specs/inventory-v1.md), [toast](../specs/toast-v1.md), [touch pad](../specs/touchpad-v1.md), and [lit canvas](../specs/gfx-v1.md) specifications.
+A farm, a village, or a shop game has the same few parts: a clock that turns a tick into a time of day, light that follows it, a bag of items with a hotbar, short messages for what just happened, and buttons on the screen for a phone. This guide builds each from a small package, puts them in one scene that is hashed and saved, and tests it with synthetic input. The packages are all Preview in the [stability guide](stability.md), and they were first written for Little Farm, a farm game made outside Goje. The contracts are the [day clock](../specs/daycycle-v1.md), [item bag](../specs/inventory-v1.md), [slot grid](../specs/slots-v1.md), [toast](../specs/toast-v1.md), [touch pad](../specs/touchpad-v1.md), and [lit canvas](../specs/gfx-v1.md) specifications.
 
 | You need | Use |
 | --- | --- |
@@ -8,6 +8,7 @@ A farm, a village, or a shop game has the same few parts: a clock that turns a t
 | A color that follows the day: tint, wash, sky | `engine/daycycle` `Curve` |
 | Every image of a frame darkened or warmed by the light | `engine/gfx` `Painter` |
 | Item slots, stacks, and a hotbar | `engine/inventory` `Bag` |
+| The hotbar and backpack on screen, with drag and drop | `ui/slots` `Grid` |
 | "Picked up a turnip" that fades | `ui/toast` `Queue` |
 | Buttons for several fingers | `ui/touchpad` `Pad` |
 | A test that two frames are the same picture | `engine/enginetest` `Counter` |
@@ -70,6 +71,34 @@ left := bag.Add(Turnip, 8, 20, bag.Hotbar) // Item, count, stack limit, first sl
 ```
 
 Goje carries no item table. Names, icons, stack limits, and what using an item does belong to your game, which passes the stack limit of an item to `Add`. `Add` returns what did not fit, so `left > 0` is "the backpack is full". It fills a partly full stack before it opens an empty slot, and it never touches a slot before `from`: pass `bag.Hotbar` for a pickup into the backpack and 0 to fill any slot. `Take(item, n)` is all or nothing and drains the last slots first, so the hotbar empties last. `Cycle(1)` and `Select(i)` move the selection, and `Current()` is what the player holds. Bad input does not panic: an item `None`, a negative count, a stack limit of 0 or over 65,535, and an index outside the bag are refused or clamped as the [specification](../specs/inventory-v1.md) says.
+
+## Show the bag
+
+```go
+grid := &slots.Grid{
+	Origin: image.Pt(10, 20), Cols: 9, Count: len(bag.Slots), Cell: image.Pt(20, 20), Spacing: 2,
+	HotbarRows: 1, Gap: 6, // One row of hotbar, then a gap, then the backpack.
+	NumberLabels: 9, Drag: true, Style: panelStyle, // A ui.Style, like ui.Button's.
+	Icon: func(c engine.Canvas, i int, r image.Rectangle) { drawIcon(c, bag.Slots[i].Item, r) }, // An atlas rectangle.
+	Stack: func(i int) int { return int(bag.Slots[i].Count) },
+}
+
+grid.Selected = bag.Selected
+res := grid.Update(in)             // Once per tick, while the bag screen is open.
+if res.Select >= 0 && res.Select < bag.Hotbar { bag.Select(res.Select) }
+if res.Moved {                     // A drag from one slot to another: the game decides what that means.
+	bag.Slots[res.From], bag.Slots[res.To] = bag.Slots[res.To], bag.Slots[res.From]
+}
+grid.Navigate(in)                  // Arrow keys, D-pad, and stick; leave it out where the arrows walk.
+grid.Draw(c, face)                 // Once per frame.
+```
+
+`ui/slots` is the grid that Little Farm drew by hand. It holds no items: it asks the game for an icon and a stack count per slot, reports a press as `Select` and a drop as `Move(From, To)`, and leaves the bag to the game, because whether a drop swaps, merges, splits, or is refused is a rule of the game. Like the toast queue and the pad it is presentation, so keep it out of the hash and the save. The compiled `Example` in the package does the above with a bag.
+
+- Icons are atlas rectangles, so the grid calls `Icon` with the slot's rectangle and the game draws the icon into it, with `Image` and `ImageTinted`. It draws the border, the fill, the number label at the upper left, and the count at the bottom right, one digit at a time, so drawing builds no string. A count above 99 shows `99+`, and the count of a slot with one item is not drawn.
+- A press, or a tap of the first finger, on a slot selects it. `At(x, y)` is the slot under a point, or -1, for a game that wants to tell a tap on the bag from a tap on the world, and `Rect(i)` is where slot `i` is.
+- A drag starts after the pointer has moved 4 pixels with the button held. The dragged icon follows the pointer, and a release over another slot reports the move. A release anywhere else cancels it. A game that does not want drag leaves `Drag` off, and the grid only selects.
+- `Step(dx, dy)` and `Navigate(in)` move the selection with the arrow keys, the D-pad, and the left stick, one slot for each press, stopping at the edges. Bad numbers do not panic: a grid with no slots, a count or a selection below 0 or past the end, a `Cols` of 0, and a point that is NaN or infinite select and hit nothing, as the [specification](../specs/slots-v1.md) lists.
 
 ## Tell the player
 
@@ -165,4 +194,4 @@ Measured on an Apple M4 Pro, natively and as WebAssembly under Node, with no all
 
 - A bag has at most 1,024 slots and a stack at most 65,535. A pad reads 32 buttons.
 - A clock counts whole minutes, so a game that wants the sun to move more smoothly than once a minute draws between keys with the tick: the minute and `Clock.Tick` over `PerMinute` are a fraction of a minute.
-- Goje has a `ui.Panel` for a filled, bordered box, but no slot widget. A game draws a bag from `Slots` with the panel and its own icons, as Little Farm does, because the icons, the counts, and the drag rules are the game's.
+- A slot grid draws at most `Count` slots, so a bag of 1,024 slots draws 1,024. It owns no items, no scrolling, no stack split, and no tooltip: those are the game's.

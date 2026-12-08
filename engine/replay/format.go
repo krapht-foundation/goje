@@ -23,7 +23,8 @@ const (
 	touchSize  = 4 + 16
 	padSize    = 1 + 2 + 6
 	maxRunSize = minRunSize + 4 + 4 + 5*16 +
-		1 + engine.MaxTouches*touchSize + 1 + engine.MaxGamepads*padSize
+		1 + engine.MaxTouches*touchSize + 1 + engine.MaxGamepads*padSize +
+		1 + 8 + 8 + 8 // The extension block with every field.
 	checkpointSize = 4 + 8
 )
 
@@ -47,6 +48,18 @@ const (
 	flagSecondaryHeld
 	flagTouches
 	flagGamepads
+)
+
+// A run whose tick count has extBit set, which no tick count of at most MaxTicks
+// has, ends with an extension block: one byte of these flags and then the fields
+// they mark, in this order. Every run flag is taken, so this is where input
+// added after M15 goes, and a run without such input keeps its earlier bytes.
+const extBit = 1 << 31
+
+const (
+	extMoreHeld byte = 1 << iota
+	extMorePressed
+	extWheel
 )
 
 // Encode returns the version 1 encoding of rec. It rejects a recording that
@@ -197,6 +210,7 @@ func runSize(in engine.Input) int {
 	if n := padCount(&in); n > 0 {
 		size += 1 + n*padSize
 	}
+	size += extSize(&in)
 	return size
 }
 
@@ -250,7 +264,11 @@ func appendRun(data []byte, run Run) []byte {
 	set(flagTouches, touches > 0)
 	set(flagGamepads, pads > 0)
 	data = binary.LittleEndian.AppendUint16(data, flags)
-	data = binary.LittleEndian.AppendUint32(data, u32(run.Ticks))
+	ticks := u32(run.Ticks)
+	if extFlags(&in) != 0 {
+		ticks |= extBit
+	}
+	data = binary.LittleEndian.AppendUint32(data, ticks)
 	if flags&flagHeld != 0 {
 		data = binary.LittleEndian.AppendUint32(data, uint32(in.Held))
 	}
@@ -294,7 +312,59 @@ func appendRun(data []byte, run Run) []byte {
 			data = append(data, p.LeftTrigger, p.RightTrigger)
 		}
 	}
+	if ext := extFlags(&in); ext != 0 {
+		data = append(data, ext)
+		if ext&extMoreHeld != 0 {
+			data = binary.LittleEndian.AppendUint64(data, uint64(in.MoreHeld))
+		}
+		if ext&extMorePressed != 0 {
+			data = binary.LittleEndian.AppendUint64(data, uint64(in.MorePressed))
+		}
+		if ext&extWheel != 0 {
+			data = binary.LittleEndian.AppendUint32(
+				data,
+				uint32(in.Wheel.X),
+			) // #nosec G115 -- two's complement.
+			data = binary.LittleEndian.AppendUint32(
+				data,
+				uint32(in.Wheel.Y),
+			) // #nosec G115 -- two's complement.
+		}
+	}
 	return data
+}
+
+// extFlags marks the fields of the extension block that in needs.
+func extFlags(in *engine.Input) byte {
+	var flags byte
+	if in.MoreHeld != 0 {
+		flags |= extMoreHeld
+	}
+	if in.MorePressed != 0 {
+		flags |= extMorePressed
+	}
+	if in.Wheel != (engine.Wheel{}) {
+		flags |= extWheel
+	}
+	return flags
+}
+
+func extSize(in *engine.Input) int {
+	flags := extFlags(in)
+	if flags == 0 {
+		return 0
+	}
+	size := 1
+	if flags&extMoreHeld != 0 {
+		size += 8
+	}
+	if flags&extMorePressed != 0 {
+		size += 8
+	}
+	if flags&extWheel != 0 {
+		size += 8
+	}
+	return size
 }
 
 // reader consumes little-endian fields. After the data runs out it returns
@@ -353,7 +423,7 @@ func (r *reader) run(run *Run) error {
 	if !r.ok() {
 		return errTruncated
 	}
-	run.Ticks = int(ticks)
+	run.Ticks = int(ticks &^ extBit)
 	in := &run.Input
 	if flags&flagHeld != 0 {
 		if in.Held = engine.Keys(r.u32()); r.ok() && in.Held == 0 {
@@ -393,6 +463,11 @@ func (r *reader) run(run *Run) error {
 			return err
 		}
 	}
+	if ticks&extBit != 0 {
+		if err := r.extension(in); err != nil {
+			return err
+		}
+	}
 	in.Pointer.Inside = flags&flagInside != 0
 	in.PrimaryPress.Valid = flags&flagPrimaryPressValid != 0
 	in.SecondaryPress.Valid = flags&flagSecondaryPressValid != 0
@@ -402,6 +477,39 @@ func (r *reader) run(run *Run) error {
 	in.SecondaryHeld = flags&flagSecondaryHeld != 0
 	if !r.ok() {
 		return errTruncated
+	}
+	return nil
+}
+
+// extension reads the extension block of a run. A block with no fields, an
+// unknown flag, or a field that is zero is refused, so that every input has one
+// encoding.
+func (r *reader) extension(in *engine.Input) error {
+	flags := r.u8()
+	if !r.ok() {
+		return errTruncated
+	}
+	if flags == 0 || flags&^(extMoreHeld|extMorePressed|extWheel) != 0 {
+		return fmt.Errorf("extension flags %#x are empty or unknown", flags)
+	}
+	if flags&extMoreHeld != 0 {
+		if in.MoreHeld = engine.MoreKeys(r.u64()); r.ok() && in.MoreHeld == 0 {
+			return errors.New("more held keys flagged but empty")
+		}
+	}
+	if flags&extMorePressed != 0 {
+		if in.MorePressed = engine.MoreKeys(r.u64()); r.ok() && in.MorePressed == 0 {
+			return errors.New("more pressed keys flagged but empty")
+		}
+	}
+	if flags&extWheel != 0 {
+		in.Wheel = engine.Wheel{
+			X: int32(r.u32()),
+			Y: int32(r.u32()),
+		} // #nosec G115 -- two's complement.
+		if r.ok() && in.Wheel == (engine.Wheel{}) {
+			return errors.New("wheel flagged but zero")
+		}
 	}
 	return nil
 }

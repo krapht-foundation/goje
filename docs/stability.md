@@ -78,6 +78,7 @@ The table lists every package. A row with `/...` stands for every package below 
 | `sprite/anim` | Preview | Clips by action and facing for a character: a set and an animator. |
 | `tile` | Stable | Tile sets. |
 | `ui` | Stable | Text and HUD. |
+| `ui/slots` | Preview | A grid of item slots for a hotbar and a backpack. |
 | `ui/toast` | Preview | Timed, fading messages. |
 | `ui/touchpad` | Preview | An on-screen pad that several fingers can press. |
 | `update` | Stable | Signed update checks and installs. |

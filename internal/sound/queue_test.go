@@ -190,3 +190,41 @@ func TestQueueDuckingRequests(t *testing.T) {
 		t.Fatalf("queue kept %+v", r)
 	}
 }
+
+func TestQueueAmbienceRequests(t *testing.T) {
+	t.Parallel()
+	q := twoCues(t)
+	nan := float32(math.NaN())
+	q.PlayAmbience(0, 2, -5) // Before the device is ready: kept, like music.
+	q.PlayAmbience(1, 1, 0)  // No such track.
+	q.PlayAmbience(-1, 1, 0)
+	q.SetAmbienceGain(nan, 1<<30)
+	q.Enable()
+	q.Clear()
+	q.StopAmbience(250)
+	q.Disable()
+	want := []Request{
+		{Kind: KindPlayAmbience, Cue: 0, Gain: 1},
+		{Kind: KindAmbienceGain, Gain: 0, FadeMS: audio.MaxFadeMS},
+		{Kind: KindStopAmbience, FadeMS: 250},
+	}
+	for i, w := range want {
+		if r, ok := q.Next(); !ok || r != w {
+			t.Fatalf("request %d is %+v, %v; want %+v", i, r, ok, w)
+		}
+	}
+	if r, ok := q.Next(); ok {
+		t.Fatalf("queue kept %+v", r)
+	}
+	// With no music bank there is nothing to play, so nothing is queued.
+	empty, err := New([]audio.Clip{twoCues(t).Clips()[0]}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty.PlayAmbience(0, 1, 0)
+	empty.StopAmbience(0)
+	empty.SetAmbienceGain(1, 0)
+	if r, ok := empty.Next(); ok {
+		t.Fatalf("a queue without music kept %+v", r)
+	}
+}

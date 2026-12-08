@@ -1,6 +1,6 @@
 # Play sounds
 
-Goje plays short prepared clips and one looping music track on desktop and in the browser. A game gives the host its clips and tracks at startup and requests them from `Update` by number, sounds with a gain and a stereo pan. Sound requests overlap: each one becomes a voice, and up to 16 voices play at once. The exact rules are in the [audio mixer specification](../specs/audio-mixer-m15.md) and the [music specification](../specs/music-m17.md).
+Goje plays short prepared clips, one looping music track, and one looping ambience track on desktop and in the browser. A game gives the host its clips and tracks at startup and requests them from `Update` by number, sounds with a gain and a stereo pan. Sound requests overlap: each one becomes a voice, and up to 16 voices play at once. The exact rules are in the [audio mixer specification](../specs/audio-mixer-m15.md) and the [music specification](../specs/music-m17.md).
 
 ## Prepare clips
 
@@ -72,7 +72,7 @@ The Sound Maker is the usual way to make an effect or a score. A game, or a tool
 
 `audio.EncodeWAV(pcm)` wraps packed little-endian signed 16-bit mono samples at `audio.SampleRate` in a WAV file that `audio.DecodeWAV` accepts. It refuses empty input, a partial sample, and a clip longer than three seconds. `audio.EncodeScore(score)` writes a `Score` in the canonical JSON that the Sound Maker opens. A `Score` has a tempo, a loop length in sixteenth-note steps, and up to four channels, each with one waveform and its notes. `audio.RenderScore` turns it into a track directly, so a game does not need the file.
 
-The shapes are the constants of `audio.Waveform`: `audio.Sine`, `audio.Triangle`, and `audio.Square`, which `Oscillate` renders and a score channel may use, and `audio.Noise`, which is for effects only. Noise has no phase, so `Oscillate` plays it as a sine, and `Score.Validate` rejects a channel that uses it; generate noise samples yourself, with a seeded generator, when a game needs a crash or a hiss. There is no sawtooth. `Waveform.Valid` is true for all four.
+The shapes are the constants of `audio.Waveform`: `audio.Sine`, `audio.Triangle`, and `audio.Square`, which `Oscillate` renders, and `audio.Noise`, which has no phase, so `Oscillate` plays it as a sine. A score channel may use any of the four: a noise channel gives a hi-hat, a snare, or a wash of wind under the tones. Each noise note draws the same sequence of random samples from `audio.NoiseSeed`, so a note sounds the same wherever it sits in the loop, its pitch is ignored, and its level and envelope work as for a tone. A score that uses noise is rejected by a release of Goje from before noise in scores, so a tool that must share scores with older games keeps to the three tones. There is no sawtooth. `Waveform.Valid` is true for all four.
 
 ```go
 // A 0.15 second blip that falls in pitch and fades out.
@@ -122,6 +122,55 @@ tick.PlaySoundDucking(cueAnnouncer, 1, 0)
 
 Ducking multiplies the music's gain and leaves its fades and `SetMusicGain` untouched. The rule is kept across scene changes and clears, as music requests are, and it does nothing on a host whose output lacks music. When a game plays more than 16 sounds at once, the Go mixer on desktop ends the dip of a ducking cue that the ring stops early, while the browser keeps the dip until that cue would have ended. The [ducking specification](../specs/audio-ducking-m46.md) gives the exact rules.
 
+## Crossfade an ambience loop
+
+Music fades the playing track out before it fades the next one in, so two music tracks never play together and a change dips to silence in between. For a day and a night loop that should flow into each other, use the ambience voice, a second looping voice that plays beside the music and crossfades. It plays a track of the same `Config.Music` bank, so a game with a music theme, a day loop, and a night loop lists three tracks.
+
+```go
+config.Music = []audio.Clip{theme, birdsong, crickets} // tracks 0, 1, and 2
+
+tick.PlayMusic(0, 0.5*s.volume, 500)
+tick.PlayAmbience(1, 0.4*s.volume, 1000) // Dawn: the birdsong fades in.
+tick.PlayAmbience(2, 0.4*s.volume, 4000) // Dusk: the birdsong fades out as the crickets fade in, over 4 s.
+tick.SetAmbienceGain(0.1*s.volume, 200)  // Under a pause menu.
+tick.StopAmbience(1000)
+```
+
+Asking for a different track than the playing one starts it at once and fades it in while the playing track fades out over the same time, and asking for the playing track only changes its gain. A request during a crossfade cuts the track that was still fading out and crossfades from the new one. The ambience is not ducked, and like the music it keeps playing across scene changes and focus loss. Its requests share the 64-request queue, and a game that has no music bank has no ambience. A game that does not call it hears no change. The [ambience specification](../specs/audio-ambience-v1.md) gives the exact rules.
+
+## Change the pitch of a cue
+
+A cue has no playback rate, because the browser's resamplers and the Go mixer's would not agree sample for sample, and a rate that follows a speed would need a handle on the playing voice. A speed-following whoosh is done in steps instead: make a few copies of the cue at startup, each resampled by a ratio, and play the one nearest to the speed. The copies are ordinary clips, so both hosts play them alike. This is the compiled example of the `audio` package, `Example_pitchVariants`; the clip is at most three seconds, so a ratio below 1 must leave room.
+
+```go
+// resample plays clip at ratio times its speed: 2 is an octave up and half as long.
+func resample(clip audio.Clip, ratio float64) (audio.Clip, error) {
+	pcm := clip.PCM()
+	in := len(pcm) / 2
+	at := func(i int) float64 { return float64(int16(binary.LittleEndian.Uint16(pcm[2*i:]))) }
+	out := make([]byte, 0, 2*int(float64(in)/ratio)+2)
+	for k := 0; float64(k)*ratio < float64(in-1); k++ {
+		pos := float64(k) * ratio
+		i := int(pos)
+		v := at(i) + (at(i+1)-at(i))*(pos-float64(i))
+		out = binary.LittleEndian.AppendUint16(out, uint16(int16(v)))
+	}
+	wav, err := audio.EncodeWAV(out)
+	if err != nil {
+		return audio.Clip{}, err
+	}
+	return audio.DecodeWAV(bytes.NewReader(wav))
+}
+
+for _, ratio := range []float64{0.8, 1, 1.25, 1.6} { // Cue i + whooshBase is the i-th copy.
+	variant, err := resample(whoosh, ratio)
+	// Append variant to the cues.
+}
+tick.PlaySoundAt(whooshBase+int(speed*3), gain, pan) // Pick the copy by speed, and rate-limit as above.
+```
+
+Each copy uses one of the 16 cue numbers and its own memory, and the steps are audible, so a pitch that glides while a sound plays is not possible. The copies are made once, outside the simulation, so the platform's rounding of the interpolation does not matter.
+
 ## Lifecycle
 
 - Browsers start audio only after a trusted click, tap, or key press. Sound requests made before that are dropped and are not played later; music requests wait.
@@ -142,6 +191,7 @@ The nested runtime shares the queue. When its scene exits, for example when the 
 ## Check your change
 
 - `go test ./audio ./internal/sound ./engine` runs the mixer, music, score, queue, and runtime tests. Add `GOOS=js GOARCH=wasm` and `-exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec"` to run them as WebAssembly under Node. `go test -fuzz FuzzDecodeScore ./audio` fuzzes the score decoder.
-- `node scripts/smoke-mixer.mjs` compares the Go mixer with the browser's Web Audio graphs for a fixed script of overlapping voices, one of music requests, and one of a music track ducked by marked cues in Chromium. Run it with `PLAYWRIGHT_BROWSERS_PATH` set to the repository's Playwright cache.
+- `node scripts/smoke-mixer.mjs` compares the Go mixer with the browser's Web Audio graphs for a fixed script of overlapping voices, one of music requests, one of a music track ducked by marked cues, and one of an ambience crossfade beside music in Chromium. Run it with `PLAYWRIGHT_BROWSERS_PATH` set to the repository's Playwright cache.
 - `make smoke-beacon-audio` checks the mixed output of the desktop device callback and the browser's playback in Beacon.
+- `make smoke-hero-audio` plays every one of Hero's cues, a chord of three, and a half-gain cue panned left through Hero's own cue bank, and compares what reaches the device with the mixer: natively every buffer of the null device must equal a reference mixer exactly, and in Chromium the samples of the page's audio graph must be within 2^-16 of full scale of the mixer's output, at the best alignment within four frames because Chromium starts a source on a neighboring sample at times, on a context forced to the cues' 48 kHz. It does not cover browser resampling, which the Beacon smoke does, nor Firefox and WebKit, which skip it with a printed note.
 - `go test -run '^$' -bench MixerRender ./audio` reports the time to mix 16 voices into one 512-frame buffer, which lasts 10.7 ms.

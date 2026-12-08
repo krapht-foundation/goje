@@ -19,6 +19,7 @@ import (
 
 	"github.com/krapht-foundation/goje/engine"
 	"github.com/krapht-foundation/goje/internal/platform/driver"
+	"github.com/krapht-foundation/goje/internal/platform/loop"
 )
 
 // When SwapBuffers does not block (for example under Xvfb), cap presentation
@@ -143,6 +144,13 @@ func runWindow(
 	) {
 		mapped := engineKey(key)
 		if mapped == 0 {
+			if more := engineMoreKey(key); more != 0 {
+				if action == glfw.Release {
+					session.Loop.MoreKeyUp(more)
+				} else {
+					session.Loop.MoreKeyDown(more, action == glfw.Repeat)
+				}
+			}
 			return
 		}
 		if down, isModifier := modifierDown(w, mapped); isModifier {
@@ -173,6 +181,13 @@ func runWindow(
 		cursorX, cursorY = x, y
 		px, py, ok := logicalCursor(w)
 		session.Loop.MovePointer(px, py, ok)
+	})
+	// GLFW reports the wheel without a position, so the last cursor position decides
+	// whether it is over the viewport. Its offsets are in notches, positive up and right.
+	window.SetScrollCallback(func(w *glfw.Window, x, y float64) {
+		if _, _, ok := logicalCursor(w); ok {
+			session.Loop.Scroll(x, y)
+		}
 	})
 	window.SetCursorEnterCallback(func(_ *glfw.Window, entered bool) {
 		if !entered {
@@ -309,6 +324,68 @@ func engineKey(key glfw.Key) engine.Keys {
 		glfw.Key6, glfw.Key7, glfw.Key8, glfw.Key9:
 		return engine.Key1 << (key - glfw.Key1)
 	default:
+		return 0
+	}
+}
+
+// engineMoreKey maps a GLFW key to a key of engine.MoreKeys, or 0 for a key
+// that is in engine.Keys or that the game cannot read.
+func engineMoreKey(key glfw.Key) engine.MoreKeys {
+	switch key {
+	case glfw.Key0:
+		return engine.Key0
+	case glfw.KeyMinus:
+		return engine.KeyMinus
+	case glfw.KeyEqual:
+		return engine.KeyEqual
+	case glfw.KeyComma:
+		return engine.KeyComma
+	case glfw.KeyPeriod:
+		return engine.KeyPeriod
+	case glfw.KeySlash:
+		return engine.KeySlash
+	case glfw.KeyBackslash:
+		return engine.KeyBackslash
+	case glfw.KeyLeftBracket:
+		return engine.KeyBracketLeft
+	case glfw.KeyRightBracket:
+		return engine.KeyBracketRight
+	case glfw.KeySemicolon:
+		return engine.KeySemicolon
+	case glfw.KeyApostrophe:
+		return engine.KeyQuote
+	case glfw.KeyGraveAccent:
+		return engine.KeyBackquote
+	case glfw.KeyBackspace:
+		return engine.KeyBackspace
+	case glfw.KeyDelete:
+		return engine.KeyDelete
+	case glfw.KeyInsert:
+		return engine.KeyInsert
+	case glfw.KeyHome:
+		return engine.KeyHome
+	case glfw.KeyEnd:
+		return engine.KeyEnd
+	case glfw.KeyPageUp:
+		return engine.KeyPageUp
+	case glfw.KeyPageDown:
+		return engine.KeyPageDown
+	case glfw.KeyF7:
+		return engine.KeyF7
+	case glfw.KeyF8:
+		return engine.KeyF8
+	case glfw.KeyF9:
+		return engine.KeyF9
+	case glfw.KeyF10:
+		return engine.KeyF10
+	case glfw.KeyKPAdd:
+		return engine.KeyNumpadAdd
+	case glfw.KeyKPSubtract:
+		return engine.KeyNumpadSubtract
+	default:
+		if key >= glfw.KeyA && key <= glfw.KeyZ {
+			return loop.MoreLetter(byte(key)) // #nosec G115 -- GLFW letters are the ASCII codes 65 to 90.
+		}
 		return 0
 	}
 }

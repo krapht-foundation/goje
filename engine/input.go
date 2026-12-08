@@ -103,6 +103,13 @@ type Pointer struct {
 // unless focus is lost first. Losing focus clears all edges and held state and
 // emits no release, so a drag that ends without a release is cancelled.
 //
+// MoreHeld and MorePressed are Held and Pressed for the keys that Keys has no
+// bit for, see MoreKeys. Wheel is the scrolling since the previous tick. Held
+// and Pressed give a key's press and hold, and Repeater gives its repeats;
+// the operating system's key repeat is never reported, and neither is text, so
+// a game reads typed characters from keys. Replays record MoreHeld, MorePressed,
+// and Wheel.
+//
 // Touches lists the fingers on the screen in the order they landed, up to
 // MaxTouches; a finger beyond the fifth is ignored. Active entries come first,
 // and the entries after them are all zero. The first finger to land while no
@@ -134,6 +141,9 @@ type Input struct {
 	SecondaryHeld    bool
 	Touches          [MaxTouches]Touch
 	Gamepads         [MaxGamepads]Gamepad
+	MoreHeld         MoreKeys
+	MorePressed      MoreKeys
+	Wheel            Wheel
 }
 
 const (

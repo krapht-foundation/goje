@@ -81,7 +81,9 @@ wave := table.Format("id", "hud.wave", "3", "5")     // "GELOMBANG 3/5", from "G
 missing := table.Missing("id")                        // Keys that English has and Indonesian lacks. Check it at load or in a test.
 ```
 
-The built-in font covers ASCII only. A language that needs other glyphs needs a font sheet that has them, and a game can choose its face by language. A longer translation is the usual reason text wraps, so lay out for the longest language, not the English one. Hero's pause menu (Escape) is an example: its words are in `examples/hero/assets/strings.json`, and its menu wraps and grows with the language.
+The built-in font covers ASCII only. A language that needs other glyphs needs a font sheet that has them, and a game can choose its face by language.
+
+A font sheet holds one run of consecutive code points, so one sheet that begins at U+0020 and holds 352 glyphs covers ASCII, the Latin-1 letters, and Latin Extended-A up to U+017F. That is French, Spanish, Portuguese, Turkish, and most other Latin-script languages, and it fits a sheet of 16 glyphs to a row in 96 by 264 pixels at 6 by 12. The description is `{"version":1,"cellWidth":6,"cellHeight":12,"baseline":10,"first":32,"count":352}`, with an `advances` list for proportional text. A test in `font/accents_test.go` builds such a sheet in memory and checks, with French, Spanish, Indonesian, and Turkish text, that every letter draws the cell of its own code point and never `?`, that the advances add up to `Measure`, that `Wrap` never splits a UTF-8 letter or loses one, and that `fontcheck` accepts the pair; the test passes natively and under WebAssembly. Two things are yours. First, the font does not change case: `strings.ToUpper("iğne")` gives `IĞNE`, and Turkish needs `strings.ToUpperSpecial(unicode.TurkishCase, "iğne")`, which gives `İĞNE`, with `İ` (U+0130) and `ı` (U+0131) in the sheet. Second, a script that is not in the run needs its own sheet, and the game chooses the face by language. A sheet cannot skip code points, so reaching Cyrillic from ASCII with one sheet needs every code point between them, and a 512 by 512 sheet holds about 4,700 cells of 6 by 9. The [Font Editor](#edit-a-font-in-the-browser) opens only monospaced fonts, so a proportional sheet is written by hand. Combining marks, ligatures such as `œ` unless the sheet has the glyph, and right-to-left text are not handled by `Draw` or `Wrap`. A longer translation is the usual reason text wraps, so lay out for the longest language, not the English one. Hero's pause menu (Escape) is an example: its words are in `examples/hero/assets/strings.json`, and its menu wraps and grows with the language.
 
 ## Make your own font
 
@@ -112,6 +114,55 @@ make serve-font-editor
 - **Download PNG** and **Download JSON** save the pair. It passes `fontcheck` and loads with `font.Decode` exactly as the editor showed it.
 
 The editor refuses a font with an `advances` list that differs from the cell width rather than drop those widths; edit such a font by hand. It saves the sheet with 16 glyphs a row, or more when a font has too many glyphs for 512 pixels of rows, so an opened font's PNG can change layout while its glyphs stay the same. The [Font Editor specification](../specs/font-editor-m17.md) lists every rule.
+
+## Read a name or a code from the keys
+
+A host reports no typed text. Which character a key types depends on the keyboard layout and on an input method, so it is not a function of the keys, and a replay could only record it as text of any length, which the [replay format](../specs/replay-v1.md) has no field for. A game that needs a short name, a room code, or a search word reads it from the keys, which the engine reports by position as on a US keyboard and a replay records: the letters are in `engine.Keys` and `engine.MoreKeys`, the digits in `Key1` to `Key9` and `Key0`, and `KeyBackspace`, `KeyEnter`, and `KeyEscape` edit and finish. `engine.Repeater` gives the repeat that holding a key needs, counted in ticks.
+
+```go
+// typed returns the capital letters and digits that the keys acting this tick type.
+func typed(keys engine.Keys, more engine.MoreKeys) []byte {
+	var out []byte
+	for _, l := range [...]struct {
+		key  engine.Keys
+		char byte
+	}{
+		{engine.KeyA, 'A'}, {engine.KeyD, 'D'}, {engine.KeyF, 'F'}, {engine.KeyH, 'H'},
+		{engine.KeyR, 'R'}, {engine.KeyS, 'S'}, {engine.KeyW, 'W'},
+	} {
+		if keys.Has(l.key) {
+			out = append(out, l.char)
+		}
+	}
+	for i := range len(engine.MoreKeyLetters) {
+		if more.Has(engine.KeyB << i) { // The letters of MoreKeys are in the order of MoreKeyLetters.
+			out = append(out, engine.MoreKeyLetters[i])
+		}
+	}
+	for i := range 9 {
+		if keys.Has(engine.Key1 << i) {
+			out = append(out, byte('1'+i))
+		}
+	}
+	if more.Has(engine.Key0) {
+		out = append(out, '0')
+	}
+	return out
+}
+
+func (s *entry) Update(tick engine.Tick) (engine.Transition, error) {
+	keys, more := s.repeat.Step(&tick.Input) // A held key repeats after 30 ticks, then every 4.
+	if len(s.text) < s.limit {
+		s.text = append(s.text, typed(keys, more)...)
+	}
+	if more.Has(engine.KeyBackspace) && len(s.text) > 0 {
+		s.text = s.text[:len(s.text)-1]
+	}
+	return engine.Transition{}, nil
+}
+```
+
+Because the text is a function of the recorded keys, a game that does this replays and rolls back like any other. It does not give lowercase letters, accents, other layouts' letters, or an input method; keep the player's name to the characters you list, as above, and let a guest take a code that is longer or more complex from the page's URL or an environment variable, as the online trial did. A typed-text field in `Input` is a later decision, to be made with a game that needs it.
 
 ## Build a HUD and menus
 
@@ -152,7 +203,7 @@ if p := tick.Input.PrimaryPress; p.Valid && !s.hud.Contains(p.X, p.Y) && !s.menu
 - Set `Style.Wrap` to wrap a widget's text inside its padding and center it vertically, and `Style.TextSize` for a scale that is not a whole number. `Menu.Fit(face)` sets the menu's height to hold its tallest item, so rebuild it after the language changes.
 - `ui.Column` and `ui.Row` divide a rectangle into parts with `ui.Fixed(n)` and `ui.Flex(weight)` and a gap, for panels and menus whose children share the space.
 - Widget updates and drawing allocate nothing. There is no scrolling, text entry, theme, or keyboard focus beyond the menu.
-- Two Preview packages add to this set. `ui/toast` is a queue of timed messages that fade, and `ui/touchpad` is a set of on-screen buttons that several fingers can press. [Build the clock, bag and controls of a life sim](lifesim.md) shows both. A slot widget for a bag of items is not part of `ui`: draw the slots with `Panel` and your own icons.
+- Three Preview packages add to this set. `ui/slots` is a grid of item slots for a hotbar and a backpack, with a selection, icons, counts, drag and drop, and arrow-key and gamepad stepping, `ui/toast` is a queue of timed messages that fade, and `ui/touchpad` is a set of on-screen buttons that several fingers can press. [Build the clock, bag and controls of a life sim](lifesim.md) shows all three.
 
 ## Cost
 

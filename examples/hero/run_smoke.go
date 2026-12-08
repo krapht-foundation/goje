@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/color"
 	"log/slog"
+	"os"
 	"time"
 
 	"github.com/krapht-foundation/goje/engine"
@@ -63,6 +64,9 @@ var firstHeart = image.Pt(15, 15)
 // come from the framebuffer, and every sound request the scene makes is recorded on its
 // way to the null audio device.
 func run(config platform.Config, w *world) error {
+	if len(os.Args) == 2 && os.Args[1] == "--audio" {
+		return runAudio(config)
+	}
 	if err := w.forSmoke(); err != nil {
 		return err
 	}

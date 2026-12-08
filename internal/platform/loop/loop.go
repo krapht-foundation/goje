@@ -4,6 +4,8 @@
 package loop
 
 import (
+	"math"
+	"strings"
 	"time"
 
 	"github.com/krapht-foundation/goje/engine"
@@ -37,8 +39,10 @@ type Loop struct {
 	// lastTouch is the ID given to the latest finger; it restarts when every
 	// finger has lifted.
 	pointerTouch, lastTouch uint32
-	started                 bool
-	suspended               bool
+	// scrollX and scrollY sum the wheel movement in notches since the last tick.
+	scrollX, scrollY float64
+	started          bool
+	suspended        bool
 }
 
 // Frame computes the update budget from a nonnegative monotonic timestamp
@@ -99,6 +103,54 @@ func (l *Loop) KeyDown(key engine.Keys, repeat bool) {
 
 // KeyUp releases a key without clearing any buffered press edge.
 func (l *Loop) KeyUp(key engine.Keys) { l.input.Held &^= key }
+
+// MoreKeyDown is KeyDown for the keys of engine.MoreKeys.
+func (l *Loop) MoreKeyDown(key engine.MoreKeys, repeat bool) {
+	if l.suspended || repeat {
+		return
+	}
+	l.input.MorePressed |= key &^ l.input.MoreHeld
+	l.input.MoreHeld |= key
+}
+
+// MoreKeyUp is KeyUp for the keys of engine.MoreKeys.
+func (l *Loop) MoreKeyUp(key engine.MoreKeys) { l.input.MoreHeld &^= key }
+
+// MoreLetter returns the key of a letter from 'A' to 'Z' when it is an
+// engine.MoreKeys letter, and 0 for the letters that engine.Keys holds.
+func MoreLetter(letter byte) engine.MoreKeys {
+	if i := strings.IndexByte(engine.MoreKeyLetters, letter); i >= 0 {
+		return engine.KeyB << i
+	}
+	return 0
+}
+
+// Scroll adds a mouse wheel or trackpad movement for the next tick, in notches
+// of a wheel: x is positive to the right and y positive away from the user. The host
+// calls it only for a pointer inside the viewport. Movement is summed until
+// NextInput hands it to one tick.
+func (l *Loop) Scroll(x, y float64) {
+	if !l.suspended {
+		l.scrollX += x
+		l.scrollY += y
+	}
+}
+
+// wheelUnits converts notches to engine.Wheel units, rounded and limited so that
+// a runaway event cannot overflow or record NaN.
+func wheelUnits(notches float64) int32 {
+	const limit = 1 << 24
+	units := math.Round(notches * engine.WheelNotch)
+	switch {
+	case units != units:
+		return 0
+	case units > limit:
+		return limit
+	case units < -limit:
+		return -limit
+	}
+	return int32(units)
+}
 
 // MovePointer records the pointer position for the next tick. Inside is false
 // when the pointer is outside the viewport, and x and y are then ignored.
@@ -268,6 +320,9 @@ func (l *Loop) SetGamepad(slot int, pad engine.Gamepad) {
 // current snapshot. The host calls it once per update, not once per presentation.
 func (l *Loop) NextInput() engine.Input {
 	input := l.input
+	input.Wheel = engine.Wheel{X: wheelUnits(l.scrollX), Y: wheelUnits(l.scrollY)}
+	l.scrollX, l.scrollY = 0, 0
+	l.input.MorePressed = 0
 	l.input.Pressed = 0
 	l.input.PrimaryPress = engine.MousePress{}
 	l.input.SecondaryPress = engine.MousePress{}

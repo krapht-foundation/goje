@@ -366,6 +366,9 @@ func FuzzDecode(f *testing.F) {
 		f.Fatal(err)
 	}
 	f.Add(lists)
+	f.Add(
+		oneRun(0, 1<<31|1, 7, 4, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0),
+	)
 	f.Fuzz(func(t *testing.T, data []byte) {
 		rec, err := replay.Decode(data)
 		if err != nil {

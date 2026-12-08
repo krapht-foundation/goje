@@ -51,7 +51,7 @@ lint: $(GOLANGCI) ## Run the Go lint policy in .golangci.yml
 test: ## Run headless Go tests
 	$(GO) test ./...
 
-WASM_PACKAGES := ./assets ./internal/atlas ./tile ./project ./internal/tilemaker ./engine/fixed ./engine/ode ./engine/rigid ./engine/curve ./engine/autotile ./engine/view ./sprite/anim ./engine/rng ./engine/statefields ./engine/critter ./engine/flutter ./engine/gmath ./locale ./engine/effects ./engine/collide ./internal/collidebench ./engine/dynamics ./internal/dynamicsbench ./examples/skirmish ./examples/hero/arena ./examples/hero ./examples/hero/control ./internal/skirmishbench ./font ./ui ./ui/toast ./ui/touchpad ./engine/daycycle ./engine/inventory ./engine/gfx ./engine/enginetest ./engine/flow ./engine/action ./engine/replay ./engine/desync ./engine/save ./engine ./engine/vision ./engine/lockstep ./engine/rollback ./engine/matchlog ./netlink/... ./audio ./internal/sound ./internal/soundmaker ./level ./internal/leveleditor ./internal/fonteditor ./internal/pixelproject ./cmd/playground
+WASM_PACKAGES := ./assets ./internal/atlas ./tile ./project ./internal/tilemaker ./engine/fixed ./engine/ode ./engine/rigid ./engine/curve ./engine/autotile ./engine/view ./sprite/anim ./engine/rng ./engine/statefields ./engine/critter ./engine/flutter ./engine/gmath ./locale ./engine/effects ./engine/collide ./internal/collidebench ./engine/dynamics ./internal/dynamicsbench ./examples/skirmish ./examples/hero/arena ./examples/hero ./examples/hero/control ./internal/skirmishbench ./font ./ui ./ui/slots ./ui/toast ./ui/touchpad ./engine/daycycle ./engine/inventory ./engine/gfx ./engine/enginetest ./engine/flow ./engine/action ./engine/replay ./engine/desync ./engine/save ./engine ./engine/vision ./engine/lockstep ./engine/rollback ./engine/matchlog ./netlink/... ./audio ./internal/sound ./internal/soundmaker ./level ./internal/leveleditor ./internal/fonteditor ./internal/pixelproject ./cmd/playground
 WASM_TEST = GOOS=js GOARCH=wasm $(GO) test -exec="$$($(GO) env GOROOT)/lib/wasm/go_js_wasm_exec"
 
 LINUX_AMD64_PACKAGES := ./engine/... ./examples/... ./level/... ./internal/collidebench ./internal/navbench ./internal/dynamicsbench
@@ -155,11 +155,18 @@ smoke-web: build-web ## Drive the Wasm playground in Chromium and check canvas p
 smoke-font-atlas: ## Check in Chromium that transparent cells of a packed image stay clear at fractional canvas scales
 	GO="$(GO)" PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-font-atlas.mjs
 
+.PHONY: smoke-pixels
+smoke-pixels: ## Compare rotated, scaled, and mirrored images, backdrops, effects, and blended clips with a software reference in the browser and natively
+	@set -eu; mkdir -p "$(BUILD_DIR)"; tmp=$$(mktemp -d "$(BUILD_DIR)/pixels.XXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
+		$(GO) build -tags goje_smoke -o "$$tmp/pixelsmoke" ./internal/platform/pixelsmoke; \
+		$(PYTHON) -c 'import subprocess, sys; subprocess.run(sys.argv[1:], check=True, timeout=60)' "$$tmp/pixelsmoke"; \
+		GO="$(GO)" PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-pixels.mjs
+
 .PHONY: setup-browsers smoke-browsers
 setup-browsers: ## Install Firefox and WebKit into the Playwright cache, after make setup-web
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NPM) exec -- playwright install $(PLAYWRIGHT_INSTALL_FLAGS) firefox webkit
 
-# BROWSER selects the browser of smoke-web, smoke-font-atlas, smoke-input, smoke-hero, and smoke-pwa; a check that a browser cannot do is skipped with its name printed.
+# BROWSER selects the browser of smoke-web, smoke-font-atlas, smoke-pixels, smoke-input, smoke-hero, and smoke-pwa; a check that a browser cannot do is skipped with its name printed.
 smoke-browsers: build-web ## Run the web, input, Hero, and offline web app smokes in Firefox and WebKit (needs make setup-browsers)
 	@tmp=$$(mktemp -d "$(BUILD_DIR)/browsers.XXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
 		$(GO) build -o "$$tmp/goje" ./cmd/goje; \
@@ -169,6 +176,7 @@ smoke-browsers: build-web ## Run the web, input, Hero, and offline web app smoke
 			export BROWSER=$$browser PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" GO="$(GO)" NODE="$(NODE)" PYTHON="$(PYTHON)"; \
 			$(NODE) scripts/smoke-web.mjs || exit 1; \
 			$(NODE) scripts/smoke-font-atlas.mjs || exit 1; \
+			$(NODE) scripts/smoke-pixels.mjs || exit 1; \
 			$(NODE) scripts/smoke-input.mjs || exit 1; \
 			$(NODE) scripts/smoke-pwa.mjs "$$tmp/app/web" "$$tmp/next/web" || exit 1; \
 			scripts/smoke-hero.sh || exit 1; \
@@ -452,6 +460,15 @@ smoke-goje-build: build-level-editor build-tile-maker ## Build and package Beaco
 smoke-hero: ## Build and package Hero with cmd/goje, play the desktop and web outputs, and check the release files
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" GO="$(GO)" NODE="$(NODE)" PYTHON="$(PYTHON)" scripts/smoke-hero.sh
 
+.PHONY: smoke-hero-audio
+smoke-hero-audio: ## Compare Hero's audio with the Go mixer's output on desktop and in Chromium
+	@set -eu; mkdir -p "$(BUILD_DIR)"; tmp=$$(mktemp -d "$(BUILD_DIR)/hero-audio.XXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
+		$(GO) build -o "$$tmp/goje" ./cmd/goje; \
+		$(GO) build -tags goje_hero_smoke,goje_smoke -o "$$tmp/hero" ./examples/hero; \
+		$(PYTHON) -c 'import subprocess, sys; subprocess.run([sys.argv[1], "--audio"], check=True, timeout=40)' "$$tmp/hero"; \
+		"$$tmp/goje" build -o "$$tmp/auto" -name hero -tags goje_hero_smoke -target web ./examples/hero; \
+		PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-hero-audio.mjs "$$tmp/auto/web"
+
 .PHONY: gallery
 gallery: build-web build-level-editor build-tile-maker build-pixel-art build-sprite-editor build-sound-maker build-font-editor ## Write the screenshots of docs/gallery.md to docs/images with Chromium
 	GO="$(GO)" PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/gallery.mjs
@@ -474,6 +491,10 @@ smoke-hero-clip-roundtrip: build-sprite-editor ## Re-author Hero's swing hitbox 
 .PHONY: smoke-goje-new
 smoke-goje-new: ## Create a game with goje new, build it for the web, and play it in Chromium
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" GO="$(GO)" NODE="$(NODE)" scripts/smoke-goje-new.sh
+
+.PHONY: smoke-goje-new-desktop
+smoke-goje-new-desktop: ## Create a game with goje new, build it for the desktop, and present frames in a native window
+	GO="$(GO)" PYTHON="$(PYTHON)" scripts/smoke-goje-new-desktop.sh
 
 .PHONY: smoke-tutorial
 smoke-tutorial: ## Play the tutorial's last step in Chromium, then package it and check the signed manifest

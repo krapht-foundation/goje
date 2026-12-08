@@ -119,6 +119,12 @@ func (m *mix) fill(out []byte) []float32 {
 			m.mixer.SetMusicGain(r.Gain, r.FadeMS)
 		case sound.KindDucking:
 			m.mixer.SetDucking(r.Gain, r.FadeMS, r.ReleaseMS)
+		case sound.KindPlayAmbience:
+			m.mixer.PlayAmbience(m.music[r.Cue], r.Gain, r.FadeMS)
+		case sound.KindStopAmbience:
+			m.mixer.StopAmbience(r.FadeMS)
+		case sound.KindAmbienceGain:
+			m.mixer.SetAmbienceGain(r.Gain, r.FadeMS)
 		default:
 			if r.Duck {
 				m.mixer.StartDucking(m.clips[r.Cue], r.Gain, r.Pan)

@@ -97,6 +97,7 @@ type Map struct {
 // snapshot is the device state that edges depend on.
 type snapshot struct {
 	keys  engine.Keys
+	more  engine.MoreKeys
 	pad   engine.GamepadButtons
 	stick uint8 // Bit stick*4+direction.
 }
@@ -177,7 +178,7 @@ func (m *Map) Update(in engine.Input) {
 			break
 		}
 	}
-	now := snapshot{keys: in.Held, pad: m.pad.Buttons, stick: stickBits(m.pad)}
+	now := snapshot{keys: in.Held, more: in.MoreHeld, pad: m.pad.Buttons, stick: stickBits(m.pad)}
 	for i := range m.actions {
 		a := &m.actions[i]
 		if a.def.Kind != Button {
@@ -208,6 +209,8 @@ func (m *Map) down(s Source, at snapshot) bool {
 		return false
 	case KeySource:
 		return at.keys&(1<<s.value) != 0
+	case MoreKeySource:
+		return at.more&(1<<s.value) != 0
 	case PadButtonSource:
 		return at.pad&(1<<s.value) != 0
 	case StickSource:
@@ -221,6 +224,9 @@ func (m *Map) sourceState(s Source, in *engine.Input, now snapshot) (down, press
 	down = m.down(s, now)
 	if s.kind == KeySource {
 		return down, in.Pressed&(1<<s.value) != 0
+	}
+	if s.kind == MoreKeySource {
+		return down, in.MorePressed&(1<<s.value) != 0
 	}
 	return down, down && !m.down(s, m.prev)
 }
@@ -250,7 +256,7 @@ func (m *Map) axisOf(a *action, now snapshot) fixed.Vec2 {
 		var down [4]bool
 		for i, d := range dirs {
 			for _, s := range d.current {
-				if (s.kind == KeySource) == keys && m.down(s, now) {
+				if s.isKey() == keys && m.down(s, now) {
 					down[i] = true
 				}
 			}
@@ -420,24 +426,36 @@ func (m *Map) Conflicts(s Source) []string {
 }
 
 // AppendState appends the device state that the next Update's edges depend on.
+// The 7 bytes of the keys, pad buttons, and sticks are followed by 8 bytes for
+// engine.MoreKeys only while one is down, so a state without them has the bytes
+// it had before they existed.
 func (m *Map) AppendState(dst []byte) []byte {
 	dst = binary.LittleEndian.AppendUint32(dst, uint32(m.prev.keys))
 	dst = binary.LittleEndian.AppendUint16(dst, uint16(m.prev.pad))
-	return append(dst, m.prev.stick)
+	dst = append(dst, m.prev.stick)
+	if m.prev.more != 0 {
+		dst = binary.LittleEndian.AppendUint64(dst, uint64(m.prev.more))
+	}
+	return dst
 }
 
-// LoadState reads what AppendState wrote. It refuses data of another length.
+// LoadState reads what AppendState wrote. It refuses data of another length,
+// and a state that has the 8 bytes of more keys but no key in them.
 func (m *Map) LoadState(data []byte) error {
-	if len(data) != 7 {
-		return fmt.Errorf("action: state of %d bytes; want 7", len(data))
+	if len(data) != 7 && len(data) != 15 {
+		return fmt.Errorf("action: state of %d bytes; want 7 or 15", len(data))
 	}
-	m.prev = snapshot{
-		keys: engine.Keys(
-			uint32(data[0]) | uint32(data[1])<<8 | uint32(data[2])<<16 | uint32(data[3])<<24,
-		),
-		pad:   engine.GamepadButtons(uint16(data[4]) | uint16(data[5])<<8),
+	prev := snapshot{
+		keys:  engine.Keys(binary.LittleEndian.Uint32(data)),
+		pad:   engine.GamepadButtons(binary.LittleEndian.Uint16(data[4:])),
 		stick: data[6],
 	}
+	if len(data) == 15 {
+		if prev.more = engine.MoreKeys(binary.LittleEndian.Uint64(data[7:])); prev.more == 0 {
+			return errors.New("action: state has an empty more keys field")
+		}
+	}
+	m.prev = prev
 	return nil
 }
 

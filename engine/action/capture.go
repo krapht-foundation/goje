@@ -46,16 +46,22 @@ func (c *Capture) Update(in engine.Input) (Source, CaptureState) {
 	prev := c.prevPad
 	c.prevPad = pad
 	if !c.settled {
-		c.settled = in.Held == 0 && pad == 0
+		c.settled = in.Held == 0 && in.MoreHeld == 0 && pad == 0
 		return Source{}, Waiting
 	}
 	if in.Pressed.Has(engine.KeyEscape) || pad&^prev&engine.GamepadEast != 0 {
 		c.done = true
 		return Source{}, Cancelled
 	}
-	// The lowest key first, so that two presses in one tick give one answer.
+	// The lowest key first, Keys before MoreKeys, so that two presses in one tick give one answer.
 	for keys := in.Pressed; keys != 0; keys &= keys - 1 {
 		if s := Key(engine.Keys(1) << bits.TrailingZeros32(uint32(keys))); s.Valid() && !s.Reserved() {
+			c.done = true
+			return s, Captured
+		}
+	}
+	for keys := in.MorePressed; keys != 0; keys &= keys - 1 {
+		if s := MoreKey(engine.MoreKeys(1) << bits.TrailingZeros64(uint64(keys))); s.Valid() {
 			c.done = true
 			return s, Captured
 		}

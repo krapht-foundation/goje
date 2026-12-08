@@ -164,7 +164,8 @@ func sameInput(a, b engine.Input) bool {
 			b.PrimaryRelease,
 		) && samePress(a.SecondaryRelease, b.SecondaryRelease) &&
 		a.PrimaryHeld == b.PrimaryHeld && a.SecondaryHeld == b.SecondaryHeld &&
-		sameTouches(&a.Touches, &b.Touches) && a.Gamepads == b.Gamepads
+		sameTouches(&a.Touches, &b.Touches) && a.Gamepads == b.Gamepads &&
+		a.MoreHeld == b.MoreHeld && a.MorePressed == b.MorePressed && a.Wheel == b.Wheel
 }
 
 func sameTouches(a, b *[engine.MaxTouches]engine.Touch) bool {

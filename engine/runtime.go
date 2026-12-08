@@ -126,6 +126,40 @@ func (t Tick) SetMusicGain(gain float32, fadeMS int) {
 	}
 }
 
+// AmbienceOutput is the optional second looping voice of a SoundOutput; the host's output
+// implements it. It plays a track of the music bank beside the music, unducked, and crossfades
+// to the next track instead of fading out and in one after the other. See
+// specs/audio-ambience-v1.md.
+type AmbienceOutput interface {
+	PlayAmbience(track int, gain float32, fadeMS int)
+	StopAmbience(fadeMS int)
+	SetAmbienceGain(gain float32, fadeMS int)
+}
+
+// PlayAmbience requests that a looping track of the music bank play on the ambience voice at a
+// gain from 0 to 1. A different track than the playing one crossfades over fadeMS milliseconds,
+// up to 10 seconds, and the track that is playing only changes its gain. It does nothing when the
+// output does not implement AmbienceOutput. Request it when it should change, not on every update.
+func (t Tick) PlayAmbience(track int, gain float32, fadeMS int) {
+	if a, ok := t.sound.(AmbienceOutput); ok {
+		a.PlayAmbience(track, gain, fadeMS)
+	}
+}
+
+// StopAmbience requests that the ambience fade out over fadeMS and stop.
+func (t Tick) StopAmbience(fadeMS int) {
+	if a, ok := t.sound.(AmbienceOutput); ok {
+		a.StopAmbience(fadeMS)
+	}
+}
+
+// SetAmbienceGain requests that the ambience's gain move to gain over fadeMS.
+func (t Tick) SetAmbienceGain(gain float32, fadeMS int) {
+	if a, ok := t.sound.(AmbienceOutput); ok {
+		a.SetAmbienceGain(gain, fadeMS)
+	}
+}
+
 // DuckOutput is the optional ducking half of a SoundOutput; the host's output
 // implements it. SetDucking sets the gain the music is multiplied by while a
 // sound from PlayDucking plays, and the milliseconds it takes to fall and to

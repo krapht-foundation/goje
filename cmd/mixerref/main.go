@@ -31,9 +31,10 @@ type reference struct {
 	Clips      [][]int16 `json:"clips"`
 	Requests   []request `json:"requests"`
 	// Mixed holds interleaved stereo frames, left first.
-	Mixed   []float32        `json:"mixed"`
-	Music   musicReference   `json:"music"`
-	Ducking duckingReference `json:"ducking"`
+	Mixed    []float32         `json:"mixed"`
+	Music    musicReference    `json:"music"`
+	Ducking  duckingReference  `json:"ducking"`
+	Ambience ambienceReference `json:"ambience"`
 }
 
 // musicRequest drives the music voice: kind is play, stop, or gain.
@@ -71,6 +72,18 @@ type duckRequest struct {
 	Gain  float32 `json:"gain"`
 	Pan   float32 `json:"pan"`
 	Duck  bool    `json:"duck"`
+}
+
+// ambienceReference is a music track under the ambience voice. Its requests are musicRequests:
+// play, gain, and stop drive the ambience voice, and Music is the gain of a track that loops
+// beside it from the first frame.
+type ambienceReference struct {
+	Frames    int            `json:"frames"`
+	Tracks    [][]int16      `json:"tracks"`
+	Music     int            `json:"music"`
+	MusicGain float32        `json:"musicGain"`
+	Requests  []musicRequest `json:"requests"`
+	Mixed     []float32      `json:"mixed"`
 }
 
 func main() {
@@ -126,6 +139,9 @@ func run() error {
 	if ref.Ducking, err = ducking(ref.Clips); err != nil {
 		return err
 	}
+	if ref.Ambience, err = ambience(); err != nil {
+		return err
+	}
 	if err := json.NewEncoder(os.Stdout).Encode(ref); err != nil {
 		return fmt.Errorf("write reference: %w", err)
 	}
@@ -166,6 +182,51 @@ func music() (musicReference, error) {
 				mixer.SetMusicGain(r.Gain, r.FadeMS)
 			default:
 				mixer.StopMusic(r.FadeMS)
+			}
+			next++
+		}
+		mixer.Render(ref.Mixed[2*at : 2*min(at+block, ref.Frames)])
+	}
+	return ref, nil
+}
+
+// ambience renders a script on the ambience voice beside a looping music track: a fade in, a
+// crossfade, a gain change, a crossfade to the track that has just faded out, a replacement
+// while a crossfade is still running, which stops the fading track at once, a request for the
+// playing track, and a stop, with silence after the end.
+func ambience() (ambienceReference, error) {
+	ref := ambienceReference{
+		Frames: 520 * block, Music: 1, MusicGain: 0.2,
+		Requests: []musicRequest{
+			{Frame: 0, Kind: "play", Track: 0, Gain: 0.7, FadeMS: 100},
+			{Frame: 150 * block, Kind: "play", Track: 1, Gain: 0.5, FadeMS: 200},
+			{Frame: 260 * block, Kind: "gain", Gain: 0.8, FadeMS: 50},
+			{Frame: 330 * block, Kind: "play", Track: 0, Gain: 0.6, FadeMS: 100},
+			{Frame: 350 * block, Kind: "play", Track: 1, Gain: 0.9, FadeMS: 100},
+			{Frame: 420 * block, Kind: "play", Track: 1, Gain: 0.4, FadeMS: 20},
+			{Frame: 450 * block, Kind: "stop", FadeMS: 100},
+		},
+	}
+	tracks, err := renderTracks(scores)
+	if err != nil {
+		return ambienceReference{}, err
+	}
+	for _, clip := range tracks {
+		ref.Tracks = append(ref.Tracks, samplesOf(clip))
+	}
+	ref.Mixed = make([]float32, 2*ref.Frames)
+	var mixer audio.Mixer
+	mixer.PlayMusic(tracks[ref.Music], ref.MusicGain, 0)
+	next := 0
+	for at := 0; at < ref.Frames; at += block {
+		for next < len(ref.Requests) && ref.Requests[next].Frame == at {
+			switch r := ref.Requests[next]; r.Kind {
+			case "play":
+				mixer.PlayAmbience(tracks[r.Track], r.Gain, r.FadeMS)
+			case "gain":
+				mixer.SetAmbienceGain(r.Gain, r.FadeMS)
+			default:
+				mixer.StopAmbience(r.FadeMS)
 			}
 			next++
 		}

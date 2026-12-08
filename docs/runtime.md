@@ -100,7 +100,7 @@ Toggle the overlay with a function key such as `engine.KeyF3`. `engine.Keys` has
 - **F1, F2, F3, F4, and F6** have their default action cancelled, so that F1 does not open help, F3 does not find text, and F6 does not move the focus off the canvas. The game still reads them, and the cancel covers both the press and the release.
 - **F5** is left alone: the browser still reloads the page, so a developer can reload while the game runs. The game also reads the press.
 - **With Shift, Control, Alt, or Meta held**, a function key does not reach the game and its default action is not cancelled, so a browser shortcut such as Ctrl+F5 runs as usual.
-- **F7 to F12** are not engine keys and the host ignores them, which leaves F11 and F12 to the browser.
+- **F7 to F10** are `engine.MoreKeys`, and the browser cancels their default action the same way unless Shift, Control, Alt, or Meta is held. **F11 and F12** are not engine keys and the host ignores them, which leaves them to the browser.
 
 ```go
 type overlay struct {
@@ -153,11 +153,48 @@ In `Scene.Update`, check `tick.Input.PrimaryPress.Valid` and `tick.Input.Seconda
 
 A game with on-screen buttons reads the fingers of `Input.Touches` as well, up to five at once. The Preview package `ui/touchpad` turns them into held, pressed, and released buttons, including a tap that is over before the tick samples the fingers, and the [life-sim guide](lifesim.md#control-by-touch) shows it with synthetic input.
 
+### Read more keys, repeats, the wheel, and a pinch
+
+`engine.Keys` has no free bit, so the other keys are in `engine.MoreKeys`, which `Input.MoreHeld` and `Input.MorePressed` carry with the rules of `Held` and `Pressed`: the letters that `Keys` lacks (B, C, E, G, I, J, K, L, M, N, O, P, Q, T, U, V, X, Y, Z), 0, minus, equals (the plus key, with Shift), comma, period, slash, backslash, the brackets, semicolon, quote, backquote, Backspace, Delete, Insert, Home, End, Page Up, Page Down, F7 to F10, and the numeric keypad's plus and minus. A key is in exactly one of the two sets, so a game that reads A and E reads `Held.Has(engine.KeyA)` and `MoreHeld.Has(engine.KeyE)`. Keys are positions as on a US keyboard, so show the player the key's name from the layout, not from the constant. `action.MoreKey` binds them and `action.Capture` takes them when a player rebinds.
+
+The host never reports the operating system's key repeat, which differs per system and cannot be replayed. `engine.Repeater` makes the repeat from `Held` and `Pressed`, counted in ticks: a key acts on its press, again after 30 ticks, then every 4 ticks, unless the game sets `Delay` and `Rate`. Keep one in the scene, and call `Step` once per update.
+
+`Input.Wheel` is the scrolling since the last tick in units of 1/120 of a notch (`engine.WheelNotch`), positive `Y` away from the user and positive `X` to the right. A game that zooms in on scrolling up adds `Wheel.Y`. The browser leaves a wheel event with Control held, which is how it reports a pinch on a trackpad, to its own zoom, and a canvas that does not have the focus leaves the wheel to the page. A touch screen has no wheel; `engine.Pinch` turns two fingers into a scale and a pan:
+
+```go
+type view struct {
+	repeat  engine.Repeater
+	touches [engine.MaxTouches]engine.Touch // The fingers of the previous tick.
+	zoom    float64
+	name    []byte
+}
+
+func (v *view) Update(tick engine.Tick) (engine.Transition, error) {
+	in := &tick.Input
+	_, more := v.repeat.Step(in)
+	if more.Has(engine.KeyBackspace) && len(v.name) > 0 {
+		v.name = v.name[:len(v.name)-1]
+	}
+	v.zoom += float64(in.Wheel.Y) / engine.WheelNotch
+	if scale, _, _, ok := engine.Pinch(&v.touches, &in.Touches); ok {
+		v.zoom *= scale
+	}
+	v.touches = in.Touches
+	return engine.Transition{}, nil
+}
+```
+
+`Pinch` uses floating point, computed without fused operations so that every target gives the same value; use it for the view, and round or quantize before it enters state that a hash covers. A replay records `MoreHeld`, `MorePressed`, and `Wheel` ([the format](../specs/replay-v1.md#extension-block)); a game that reads them replays as it does with any other input. Typed text is not input: [the text guide](text-and-ui.md#read-a-name-or-a-code-from-the-keys) shows how to read a name or a code from the keys.
+
 ## How a host drives the runtime
 
 The shared [host loop](../internal/platform/loop/loop.go) takes a timestamp relative to a fixed origin, buffers input events, and returns a budget of fixed steps before each presentation. The host takes one snapshot per step, not once per frame: that preserves quick presses when no update ran yet and prevents them from firing again during catch-up. The host combines its focus and visibility state before suspending or resuming the loop. Suspension clears pending input and accumulated time, so neither stale presses nor inactive time affect the resumed scene.
 
 The [desktop host](../internal/platform/desktop/desktop.go) and [browser host](../internal/platform/browser/browser_js.go) own window and canvas events, presentation, and GPU cleanup. Both call the [shared driver](../internal/platform/driver/driver.go), which steps the scene, then records one painter-ordered batch in reusable storage. The host clears the letterbox and submits that batch. Scene state stays independent of both the display refresh rate and GPU resource lifetime.
+
+## Check the pixels a host draws
+
+`make smoke-pixels` draws fixed pictures of a rotated, scaled, and mirrored image, scrolling `Camera.Parallax` and `engine.RepeatImage` backdrops, particles, a shake and a flash from `engine/effects`, and a `sprite.Machine` blend and overlay, and compares the frame the host presents with a software reference in `internal/platform/pixelsmoke`. The browser runs in Chromium at 1 and 2 canvas pixels per logical pixel, and `BROWSER=firefox` or `webkit` (or `make smoke-browsers`) runs it in the others; the desktop host reads its framebuffer natively. A pixel may differ by 1 per channel, and a pixel on an edge of the picture may differ in a small fraction of the edges, because a GPU and the reference may decide a pixel on a tie differently. The scenes keep clear of such ties where they are not the point. The check reports the draw calls and the CPU time of the frame callback of a 10,000-image board and a full pool of 8,192 particles in Chromium. It cannot measure GPU time and does not run on a display faster than 60 Hz.
 
 ## Verify the contract
 

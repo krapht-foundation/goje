@@ -12,8 +12,9 @@ const MaxVoices = 16
 // MaxFadeMS bounds a music fade. Longer fades are clamped.
 const MaxFadeMS = 10_000
 
-// Mixer is a fixed pool of sound voices and one looping music voice that
-// mixes clips into interleaved stereo frames at SampleRate. Desktop hosts own
+// Mixer is a fixed pool of sound voices, one looping music voice, and one looping
+// ambience voice that crossfades its replacements. It mixes clips into interleaved stereo frames at
+// SampleRate. Desktop hosts own
 // one inside the device callback; see specs/audio-mixer-m15.md. A Mixer is
 // not safe for concurrent use, and its zero value is ready. It allocates
 // nothing.
@@ -23,6 +24,9 @@ type Mixer struct {
 	playing int
 	music   music
 	duck    duck
+	// ambience is the second looping voice: a track in cur and, while a replacement crossfades,
+	// the track fading out in old. Ducking does not touch it.
+	ambience struct{ cur, old music }
 }
 
 type voice struct {
@@ -125,13 +129,15 @@ func (m *Mixer) Render(dst []float32) {
 	clear(m.voices[kept:m.playing]) // Drop clip references of ended voices.
 	m.playing = kept
 	m.music.render(dst[:2*frames], &m.duck, ducked)
+	m.ambience.cur.renderAmbience(dst[:2*frames])
+	m.ambience.old.renderAmbience(dst[:2*frames])
 	for i, s := range dst {
 		dst[i] = max(-1, min(1, s))
 	}
 }
 
-// Reset stops every sound voice. The music voice keeps playing; StopMusic
-// stops it.
+// Reset stops every sound voice. The music and ambience voices keep playing; StopMusic and
+// StopAmbience stop them.
 func (m *Mixer) Reset() {
 	clear(m.voices[:m.playing])
 	m.playing = 0
@@ -183,6 +189,58 @@ func (m *Mixer) SetMusicGain(gain float32, fadeMS int) {
 		mu.nextGain = g
 	default:
 		mu.rampTo(g, fadeFrames(fadeMS))
+	}
+}
+
+// PlayAmbience loops clip, centered, at a gain from 0 to 1, on the ambience voice, which plays
+// beside the music voice and is not ducked. fadeMS is clamped to [0, MaxFadeMS]. With nothing
+// playing, clip starts at once and fades in from 0. When clip is the playing track and it is not
+// stopping, only its gain moves. Otherwise the playing track fades out while clip starts from
+// its first sample and fades in over the same time: a crossfade, so day can give way to night
+// without a gap. A track still fading out from an earlier replacement stops at once. A zero Clip
+// is ignored.
+func (m *Mixer) PlayAmbience(clip Clip, gain float32, fadeMS int) {
+	if len(clip.pcm) == 0 {
+		return
+	}
+	g, f := clampUnit(gain, 0), fadeFrames(fadeMS)
+	a := &m.ambience
+	switch {
+	case a.cur.pcm == nil:
+	case sameTrack(a.cur.pcm, clip.pcm) && !a.cur.stopping:
+		a.cur.rampTo(g, f)
+		return
+	default:
+		a.old = a.cur
+		a.old.stopping = true
+		a.old.rampTo(0, f)
+	}
+	a.cur = music{pcm: clip.pcm}
+	a.cur.rampTo(g, f)
+}
+
+// StopAmbience fades the ambience out over fadeMS and then stops it. A track that is already
+// fading out after a crossfade keeps fading.
+func (m *Mixer) StopAmbience(fadeMS int) {
+	if cur := &m.ambience.cur; cur.pcm != nil {
+		cur.stopping = true
+		cur.rampTo(0, fadeFrames(fadeMS))
+	}
+}
+
+// SetAmbienceGain moves the gain of the playing ambience track linearly to gain over fadeMS. It
+// does nothing while the ambience is silent or stopping.
+func (m *Mixer) SetAmbienceGain(gain float32, fadeMS int) {
+	if cur := &m.ambience.cur; cur.pcm != nil && !cur.stopping {
+		cur.rampTo(clampUnit(gain, 0), fadeFrames(fadeMS))
+	}
+}
+
+// renderAmbience adds an ambience track, which no ducking rule touches.
+func (mu *music) renderAmbience(dst []float32) {
+	if mu.pcm != nil {
+		var none duck
+		mu.render(dst, &none, 0)
 	}
 }
 

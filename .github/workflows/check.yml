@@ -152,6 +152,10 @@ jobs:
         run: make smoke-web
       - name: Run font atlas sampling smoke
         run: make smoke-font-atlas
+      - name: Compare pixels with the software reference in the browser and natively
+        # The native half reads the framebuffer at the window's scale: macOS gives 4, and Linux under
+        # xvfb at scale 2 is first run on the hosted runner.
+        run: xvfb-run -a make smoke-pixels
       - name: Run Pixel Art Maker smoke
         run: make smoke-pixel-art
       - name: Run Sound Maker smoke
@@ -186,8 +190,12 @@ jobs:
         run: xvfb-run -a make smoke-goje-build
       - name: Build, package, and play Hero
         run: xvfb-run -a make smoke-hero
+      - name: Compare Hero's audio with the mixer on desktop and in Chromium
+        run: xvfb-run -a make smoke-hero-audio
       - name: Create a game with goje new and play it
         run: make smoke-goje-new
+      - name: Create a game with goje new and open its desktop build
+        run: xvfb-run -a make smoke-goje-new-desktop
       - name: Edit a glyph in the Font Editor and render the export
         run: xvfb-run -a make smoke-font-editor
       - name: Author the versus level in the Level Builder

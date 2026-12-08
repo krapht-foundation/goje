@@ -104,3 +104,79 @@ func readGamepad(p js.Value) engine.Gamepad {
 	return loop.NormalizeGamepad(bits, sticks[0], sticks[1], sticks[2], sticks[3],
 		leftTrigger, rightTrigger)
 }
+
+// moreKey maps a KeyboardEvent code to a key of engine.MoreKeys, or 0 for a
+// key that is in engine.Keys or that the game cannot read. F11 and F12 are left
+// to the browser.
+func moreKey(code string) engine.MoreKeys {
+	switch code {
+	case "Digit0":
+		return engine.Key0
+	case "Minus":
+		return engine.KeyMinus
+	case "Equal":
+		return engine.KeyEqual
+	case "Comma":
+		return engine.KeyComma
+	case "Period":
+		return engine.KeyPeriod
+	case "Slash":
+		return engine.KeySlash
+	case "Backslash":
+		return engine.KeyBackslash
+	case "BracketLeft":
+		return engine.KeyBracketLeft
+	case "BracketRight":
+		return engine.KeyBracketRight
+	case "Semicolon":
+		return engine.KeySemicolon
+	case "Quote":
+		return engine.KeyQuote
+	case "Backquote":
+		return engine.KeyBackquote
+	case "Backspace":
+		return engine.KeyBackspace
+	case "Delete":
+		return engine.KeyDelete
+	case "Insert":
+		return engine.KeyInsert
+	case "Home":
+		return engine.KeyHome
+	case "End":
+		return engine.KeyEnd
+	case "PageUp":
+		return engine.KeyPageUp
+	case "PageDown":
+		return engine.KeyPageDown
+	case "F7":
+		return engine.KeyF7
+	case "F8":
+		return engine.KeyF8
+	case "F9":
+		return engine.KeyF9
+	case "F10":
+		return engine.KeyF10
+	case "NumpadAdd":
+		return engine.KeyNumpadAdd
+	case "NumpadSubtract":
+		return engine.KeyNumpadSubtract
+	}
+	if len(code) == len("KeyA") && code[:3] == "Key" {
+		return loop.MoreLetter(code[3])
+	}
+	return 0
+}
+
+// wheelNotches converts a wheel event's delta in the unit of its deltaMode,
+// which is pixels (0), lines (1), or pages (2), to notches of a wheel: a notch is
+// 100 pixels as Chromium reports it, 3 lines as Firefox does, and a page is 3 notches.
+func wheelNotches(mode int, delta float64) float64 {
+	switch mode {
+	case 1:
+		return delta / 3
+	case 2:
+		return delta * 3
+	default:
+		return delta / 100
+	}
+}

@@ -20,10 +20,16 @@ const (
 	Sine     Waveform = "sine"
 	Triangle Waveform = "triangle"
 	Square   Waveform = "square"
-	// Noise is an effect-only shape. It has no phase, so Oscillate cannot
-	// render it; the Sound Maker generates it, and Score.Validate rejects it.
+	// Noise has no phase, so Oscillate cannot render it. The Sound Maker's effects and
+	// RenderScore generate it from the same xorshift sequence; see NoiseSeed.
 	Noise Waveform = "noise"
 )
+
+// NoiseSeed is the state of the noise generator at the first sample of an effect and of every
+// note of a score. Each sample is the next state of the 32-bit xorshift generator
+// x ^= x << 13; x ^= x >> 17; x ^= x << 5, read as a signed number and divided by 2³¹, so the
+// sequence is the same on every platform and does not depend on pitch or duration.
+const NoiseSeed = 0x9E3779B9
 
 // Valid reports whether w is one of the supported shapes.
 func (w Waveform) Valid() bool { return w == Sine || w == Triangle || w == Square || w == Noise }
@@ -114,8 +120,12 @@ func (s Score) Validate() error {
 		return fmt.Errorf("score needs 1-%d channels", MaxScoreChannels)
 	}
 	for c, ch := range s.Channels {
-		if !ch.Waveform.Valid() || ch.Waveform == Noise {
-			return fmt.Errorf("channel %d: waveform %q is not sine, triangle, or square", c, ch.Waveform)
+		if !ch.Waveform.Valid() {
+			return fmt.Errorf(
+				"channel %d: waveform %q is not sine, triangle, square, or noise",
+				c,
+				ch.Waveform,
+			)
 		}
 		end := 0
 		for i, n := range ch.Notes {
@@ -207,9 +217,10 @@ func EncodeScore(s Score) ([]byte, error) {
 }
 
 // RenderScore renders one loop of a valid score to a music clip of
-// Steps × StepFrames frames. Each note starts its oscillator at phase zero,
-// with a 5 ms linear attack and a 20 ms linear release inside its length. The
-// same score always gives the same samples.
+// Steps × StepFrames frames. Each note starts its oscillator at phase zero, or
+// its noise generator at NoiseSeed, with a 5 ms linear attack and a 20 ms
+// linear release inside its length. A noise note ignores its pitch. The same
+// score always gives the same samples.
 func RenderScore(s Score) (Clip, error) {
 	if err := s.Validate(); err != nil {
 		return Clip{}, fmt.Errorf("render score: %w", err)
@@ -223,6 +234,7 @@ func RenderScore(s Score) (Clip, error) {
 			freq := 440 * math.Exp2(float64(n.Pitch-69)/12) / SampleRate
 			amp := channelAmplitude * float64(n.Level) / MaxLevel
 			var phase float64
+			rng := uint32(NoiseSeed)
 			for i := range out {
 				gain := 1.0
 				if i < noteAttack {
@@ -231,7 +243,17 @@ func RenderScore(s Score) (Clip, error) {
 				if tail := len(out) - 1 - i; tail < noteRelease {
 					gain = min(gain, float64(tail)/noteRelease)
 				}
-				out[i] += amp * gain * ch.Waveform.Oscillate(phase)
+				x := 0.0
+				if ch.Waveform == Noise {
+					rng ^= rng << 13
+					rng ^= rng >> 17
+					rng ^= rng << 5
+					//nolint:gosec // G115: the cast reads the state as signed.
+					x = float64(int32(rng)) / (1 << 31)
+				} else {
+					x = ch.Waveform.Oscillate(phase)
+				}
+				out[i] += amp * gain * x
 				phase += freq
 				phase -= math.Floor(phase)
 			}

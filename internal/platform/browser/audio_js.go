@@ -41,6 +41,7 @@ type webAudio struct {
 	running bool
 	failed  bool
 	music   webMusic
+	ambient webAmbience
 }
 
 // webVoice is a source and the last node of its graph, which connects to the
@@ -180,7 +181,11 @@ func (a *webAudio) poll() {
 	if !a.running {
 		return
 	}
-	if err := catchJS(func() { a.music.settle(a.context.Get("currentTime").Float()) }); err != nil {
+	if err := catchJS(func() {
+		now := a.context.Get("currentTime").Float()
+		a.music.settle(now)
+		a.ambient.settle(now)
+	}); err != nil {
 		a.disable(err)
 		return
 	}
@@ -209,6 +214,12 @@ func (a *webAudio) apply(r sound.Request) {
 		a.music.duck.set(float64(r.Gain), fade, float64(r.ReleaseMS)/1000)
 	case sound.KindPlayMusic:
 		a.music.play(a.context, a.tracks[r.Cue], r.Cue, float64(r.Gain), now, fade)
+	case sound.KindPlayAmbience:
+		a.ambient.play(a.context, a.tracks[r.Cue], r.Cue, float64(r.Gain), now, fade)
+	case sound.KindStopAmbience:
+		a.ambient.stop(now, fade)
+	case sound.KindAmbienceGain:
+		a.ambient.setGain(float64(r.Gain), now, fade)
 	case sound.KindStopMusic:
 		a.music.stop(now, fade)
 	case sound.KindMusicGain:
@@ -281,6 +292,8 @@ func (a *webAudio) close() {
 	if !a.context.IsUndefined() {
 		a.music.current.end()
 		a.music.next.end()
+		a.ambient.current.end()
+		a.ambient.old.end()
 		a.context.Call("removeEventListener", "statechange", a.state)
 		a.context.Call("close").Call("catch", a.observe)
 		a.state.Release()

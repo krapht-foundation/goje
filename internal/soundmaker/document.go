@@ -45,7 +45,7 @@ const (
 	MaxResonance  = 100 // A filter Q of 10.
 
 	// noiseSeed is the generator state at the first sample of every render.
-	noiseSeed = 0x9E3779B9
+	noiseSeed = audio.NoiseSeed
 
 	samplesPerMS = audio.SampleRate / 1000
 	// Square waves at full scale are harsh and clip easily when mixed later.

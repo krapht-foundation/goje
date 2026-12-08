@@ -19,6 +19,8 @@ const (
 	PadButtonSource
 	// StickSource reads one direction of one analog stick of that gamepad.
 	StickSource
+	// MoreKeySource reads one key of engine.MoreKeys.
+	MoreKeySource
 )
 
 // Stick names an analog stick.
@@ -64,6 +66,18 @@ func Key(k engine.Keys) Source {
 	} // #nosec G115 -- at most 31.
 }
 
+// MoreKey returns the source for a key of engine.MoreKeys. It reads nothing
+// unless k is exactly one key.
+func MoreKey(k engine.MoreKeys) Source {
+	if bits.OnesCount64(uint64(k)) != 1 {
+		return Source{}
+	}
+	return Source{
+		kind:  MoreKeySource,
+		value: uint8(bits.TrailingZeros64(uint64(k))),
+	} // #nosec G115 -- at most 63.
+}
+
 // PadButton returns the source for a gamepad button. It reads nothing unless b is exactly one
 // button.
 func PadButton(b engine.GamepadButtons) Source {
@@ -94,6 +108,8 @@ func (s Source) Valid() bool {
 		return false
 	case KeySource:
 		return s.value < 32
+	case MoreKeySource:
+		return s.value < 64
 	case PadButtonSource:
 		return s.value < 16
 	case StickSource:
@@ -143,6 +159,14 @@ var keyNames = map[engine.Keys]string{
 	engine.KeyF6:         "F6",
 }
 
+// moreKeyNames names the bits of engine.MoreKeys in order.
+var moreKeyNames = [...]string{
+	"B", "C", "E", "G", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "T", "U", "V", "X", "Y", "Z",
+	"0", "Minus", "Equal", "Comma", "Period", "Slash", "Backslash", "Bracket Left", "Bracket Right",
+	"Semicolon", "Quote", "Backquote", "Backspace", "Delete", "Insert", "Home", "End", "Page Up",
+	"Page Down", "F7", "F8", "F9", "F10", "Numpad Add", "Numpad Subtract",
+}
+
 var padNames = [16]string{
 	"South",
 	"East",
@@ -170,6 +194,11 @@ func (s Source) Label() string {
 	switch {
 	case !s.Valid():
 		return "None"
+	case s.kind == MoreKeySource:
+		if int(s.value) < len(moreKeyNames) {
+			return "Key " + moreKeyNames[s.value]
+		}
+		return fmt.Sprintf("Key %d", 32+int(s.value))
 	case s.kind == KeySource:
 		if name, ok := keyNames[engine.Keys(1)<<s.value]; ok {
 			return "Key " + name
@@ -184,3 +213,6 @@ func (s Source) Label() string {
 	}
 	return stick + " Stick " + directionNames[s.value%4]
 }
+
+// isKey reports whether the source reads the keyboard.
+func (s Source) isKey() bool { return s.kind == KeySource || s.kind == MoreKeySource }

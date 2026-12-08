@@ -487,8 +487,8 @@ func TestRecorderStopsAtSizeLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The recorder reserves one largest run and two checkpoints, 256 bytes.
-	if len(data) > replay.MaxEncodedSize || len(data) < replay.MaxEncodedSize-256 {
+	// The recorder reserves one largest run and two checkpoints, 281 bytes.
+	if len(data) > replay.MaxEncodedSize || len(data) < replay.MaxEncodedSize-281 {
 		t.Fatalf("encoded %d bytes, want just under %d", len(data), replay.MaxEncodedSize)
 	}
 }
