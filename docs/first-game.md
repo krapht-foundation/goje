@@ -9,7 +9,7 @@ You need Go 1.27.4 or newer, the version in Goje's `go.mod`. With the default `G
 Install the tool from the release, which puts `goje` in `$(go env GOBIN)`, or in `$(go env GOPATH)/bin` when `GOBIN` is unset, so make sure that directory is on your `PATH`. Then create the game. A `goje` built from a release writes a `go.mod` that requires that release, with no `replace` line:
 
 ```sh
-go install github.com/krapht-foundation/goje/cmd/goje@v0.2.0
+go install github.com/krapht-foundation/goje/cmd/goje@v0.3.0
 goje new my-game
 cd my-game
 go mod tidy
