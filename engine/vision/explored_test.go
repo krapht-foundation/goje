@@ -283,3 +283,34 @@ func FuzzExploredUnmarshal(f *testing.F) {
 		}
 	})
 }
+
+func TestExploredCellsAtMapsBinaryOffsets(t *testing.T) {
+	t.Parallel()
+	e, err := NewExplored(5, 3) // 15 cells: two bytes of cells after the header.
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ offset, first, count int }{
+		{-1, 0, 0},
+		{0, 0, 0},
+		{ExploredHeader - 1, 0, 0},
+		{ExploredHeader, 0, 8},
+		{ExploredHeader + 1, 8, 7},
+		{ExploredHeader + 2, 0, 0},
+	} {
+		if first, count := e.CellsAt(c.offset); first != c.first || count != c.count {
+			t.Errorf("CellsAt(%d) = %d, %d, want %d, %d", c.offset, first, count, c.first, c.count)
+		}
+	}
+	// The first byte that differs between two sets covers the cell that was marked.
+	before, _ := e.MarshalBinary()
+	e.Mark(2, 2) // Cell 12.
+	after, _ := e.MarshalBinary()
+	at := 0
+	for before[at] == after[at] {
+		at++
+	}
+	if first, count := e.CellsAt(at); 12 < first || 12 >= first+count {
+		t.Fatalf("byte %d maps to cells %d+%d, which lack cell 12", at, first, count)
+	}
+}

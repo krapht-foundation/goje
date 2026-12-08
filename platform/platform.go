@@ -26,7 +26,7 @@ type Config struct {
 	Title         string
 	Width, Height int
 	Image         image.Image
-	// Sounds supplies up to 16 prepared cues, identified by zero-based index.
+	// Sounds supplies up to 64 prepared cues, identified by zero-based index.
 	// Leave it empty to disable playback. Do not modify it during Run.
 	Sounds []audio.Clip
 	// Music supplies up to 16 looping tracks for Tick.PlayMusic, identified by

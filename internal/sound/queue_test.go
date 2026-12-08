@@ -2,6 +2,7 @@ package sound
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -131,6 +132,27 @@ func TestQueueRejectsLongSoundClips(t *testing.T) {
 	}
 	if q, err := New(nil, []audio.Clip{long}); err != nil || q == nil {
 		t.Fatalf("a music-only bank gave %v, %v", q, err)
+	}
+}
+
+func TestQueueBankSizes(t *testing.T) {
+	t.Parallel()
+	one := twoCues(t).Clips()[0]
+	sounds := func(n int) []audio.Clip { return slices.Repeat([]audio.Clip{one}, n) }
+	q, err := New(sounds(64), sounds(16))
+	if err != nil {
+		t.Fatalf("a bank of 64 sounds and 16 tracks was refused: %v", err)
+	}
+	q.Enable()
+	q.Play(63, 1, 0)
+	if r, ok := q.Next(); !ok || r.Cue != 63 {
+		t.Fatalf("cue 63 gave %+v, %v", r, ok)
+	}
+	if _, err := New(sounds(65), nil); err == nil {
+		t.Fatal("65 sounds were accepted")
+	}
+	if _, err := New(nil, sounds(17)); err == nil {
+		t.Fatal("17 music tracks were accepted")
 	}
 }
 

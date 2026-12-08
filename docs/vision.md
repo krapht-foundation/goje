@@ -64,7 +64,7 @@ if explored.Has(x, y) {
 }
 ```
 
-An `Explored` only grows, until `Clear` for a new level. `explored.Mark` is also a plain visit function for `Cast`, and `explored.Merge(field)` adds every cell that a `Field` sees now and returns how many were new. Neither allocates. `AppendBinary` and `UnmarshalBinary` write and read the set as two size bytes and one bit for each cell, the same bytes on every target, so a game can keep the set in a save or fold it into its state hash; `UnmarshalBinary` rejects any bytes that `AppendBinary` could not have written. The size limits are those of a `Field`, 1 to 128 cells on each side.
+An `Explored` only grows, until `Clear` for a new level. `explored.Mark` is also a plain visit function for `Cast`, and `explored.Merge(field)` adds every cell that a `Field` sees now and returns how many were new. Neither allocates. `AppendBinary` and `UnmarshalBinary` write and read the set as two size bytes and one bit for each cell, the same bytes on every target, so a game can keep the set in a save or fold it into its state hash; `UnmarshalBinary` rejects any bytes that `AppendBinary` could not have written. The two size bytes are `vision.ExploredHeader`. When a packed run holds the binary form and a [desync](desync.md#large-state) report names a byte offset, `explored.CellsAt(offset)` returns the first cell and the count of cells in that byte, or none for the header. The size limits are those of a `Field`, 1 to 128 cells on each side.
 
 ## Fog in the skirmish
 

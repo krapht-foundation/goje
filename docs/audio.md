@@ -4,7 +4,7 @@ Goje plays short prepared clips, one looping music track, and one looping ambien
 
 ## Prepare clips
 
-Use mono, 48 kHz, signed 16-bit PCM WAV files of at most three seconds; the [Sound Maker](playground.md#make-a-sound-effect-in-the-browser) produces them. Decode each file once at startup with `audio.DecodeWAV` and pass the clips, at most 16, in `platform.Config.Sounds`. The index of a clip in that slice is its cue number. Leaving `Sounds` empty disables audio, and the game runs the same way.
+Use mono, 48 kHz, signed 16-bit PCM WAV files of at most three seconds; the [Sound Maker](playground.md#make-a-sound-effect-in-the-browser) produces them. Decode each file once at startup with `audio.DecodeWAV` and pass the clips, at most 64, in `platform.Config.Sounds`. The index of a clip in that slice is its cue number. Leaving `Sounds` empty disables audio, and the game runs the same way.
 
 ```go
 config.Sounds = []audio.Clip{bolt, hit, click} // cues 0, 1, and 2
@@ -169,7 +169,7 @@ for _, ratio := range []float64{0.8, 1, 1.25, 1.6} { // Cue i + whooshBase is th
 tick.PlaySoundAt(whooshBase+int(speed*3), gain, pan) // Pick the copy by speed, and rate-limit as above.
 ```
 
-Each copy uses one of the 16 cue numbers and its own memory, and the steps are audible, so a pitch that glides while a sound plays is not possible. The copies are made once, outside the simulation, so the platform's rounding of the interpolation does not matter.
+Each copy uses one of the 64 cue numbers and its own memory, and the steps are audible, so a pitch that glides while a sound plays is not possible. The copies are made once, outside the simulation, so the platform's rounding of the interpolation does not matter.
 
 ## Lifecycle
 

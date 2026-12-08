@@ -90,6 +90,24 @@ func (e *Explored) AppendBinary(b []byte) ([]byte, error) {
 	return b, nil
 }
 
+// ExploredHeader is the size in bytes of the width and the height that start the binary form of
+// an Explored. Byte offset ExploredHeader is the first byte of cells.
+const ExploredHeader = 2
+
+// CellsAt maps a byte offset in the binary form of e to the cells that byte holds, which is what a
+// difference that desync.FieldDiff.Location reports in a packed run of that form needs. The
+// cells are first, first+1, and so on for count cells, numbered row-major, so cell i is at
+// x = i % width and y = i / width. The last byte may hold fewer than 8. An offset in the
+// header, below ExploredHeader, or past the last byte holds no cells, and count is 0.
+func (e *Explored) CellsAt(offset int) (first, count int) {
+	cells := e.width * e.height
+	first = (offset - ExploredHeader) * 8
+	if offset < ExploredHeader || first >= cells {
+		return 0, 0
+	}
+	return first, min(8, cells-first)
+}
+
 // MarshalBinary returns AppendBinary's bytes.
 func (e *Explored) MarshalBinary() ([]byte, error) { return e.AppendBinary(nil) }
 

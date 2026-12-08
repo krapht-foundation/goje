@@ -50,6 +50,14 @@ for _, d := range diffs {
 
 `Location` reports the run, the chunk, the byte offset in the run of the first byte that differs, and the element that holds it. It returns false for a field that is not a word of a packed run.
 
+The offset counts the bytes of the slice as the game described it, so a slice that holds a binary form counts that form's header. The binary form of a `vision.Explored` starts with `vision.ExploredHeader` (2) bytes for the size, so offset 0 and 1 are the size and offset 2 is the first byte of cells. `explored.CellsAt(loc.Offset)` returns the first cell and the number of cells that the byte holds, or none for the header:
+
+```go
+if first, n := explored.CellsAt(loc.Offset); n > 0 {
+	fmt.Printf("cells %d to %d differ\n", first, first+n-1) // Cell i is at x = i % width, y = i / width.
+}
+```
+
 ## Check the walker against the hash
 
 A walker that forgets a field that the hash covers hides the desync it is meant to find. Call `desync.CheckDescriber` from a test over a scripted run:

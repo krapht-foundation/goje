@@ -12,7 +12,12 @@ import (
 )
 
 const (
-	maxClips = 16
+	// maxSounds bounds the sound bank and maxTracks the music bank. A cue is a
+	// plain index, so neither number appears in a request, a recording, or any
+	// host's output; the sound bank is larger because a game with distinct
+	// sounds per actor kind needs more than the 16 that the voices allow.
+	maxSounds = 64
+	maxTracks = 16
 	// Capacity bounds pending requests. A consumer takes at most this many per
 	// pass, so a producer that refills the queue cannot extend a device callback.
 	Capacity = 64
@@ -67,11 +72,11 @@ func New(clips, music []audio.Clip) (*Queue, error) {
 	if len(clips) == 0 && len(music) == 0 {
 		return nil, nil
 	}
-	if len(clips) > maxClips {
-		return nil, fmt.Errorf("audio bank exceeds %d clips", maxClips)
+	if len(clips) > maxSounds {
+		return nil, fmt.Errorf("audio bank exceeds %d clips", maxSounds)
 	}
-	if len(music) > maxClips {
-		return nil, fmt.Errorf("music bank exceeds %d tracks", maxClips)
+	if len(music) > maxTracks {
+		return nil, fmt.Errorf("music bank exceeds %d tracks", maxTracks)
 	}
 	for i, clip := range clips {
 		switch n := len(clip.PCM()); {

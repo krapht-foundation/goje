@@ -11,6 +11,12 @@ import (
 // state of thousands of cells needs one field per word and fits in MaxFields:
 // 8,192 words are 64 KiB of bytes, 32 KiB of 16-bit values, or 32 KiB of 32-bit
 // values, and a grid of 2,016 cells is 252 fields as bytes.
+//
+// Offset counts the bytes of the slice as the game gave them to statefields, so
+// a slice that holds a binary form with a header counts the header too. The
+// binary form of a vision.Explored starts with vision.ExploredHeader bytes of
+// size, so byte offset 2 is its first cells; vision.Explored.CellsAt maps an
+// offset to cells.
 type Location struct {
 	// Run is the name of the slice, such as "floor[3].cells".
 	Run string

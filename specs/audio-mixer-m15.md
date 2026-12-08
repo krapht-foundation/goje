@@ -6,7 +6,7 @@ This contract defines how a Goje game requests overlapping and positional sounds
 
 M17 adds one looping music voice, three music request kinds, and a music clip limit, as [RFC 0018](../rfcs/0018-m17-versus-music-tools-and-reach.md) decided. With no music tracks and no music requests, every rule below behaves as in M15. The score format and the game's music requests are in the [music specification](music-m17.md).
 
-Goje owns the request interface in [`engine`](../engine/runtime.go), the bounded queue in [`internal/sound`](../internal/sound/queue.go), the voice pool, the music voice, and the pan law in [`audio.Mixer`](../audio/mixer.go), the [`audio.Spatialize`](../audio/spatial.go) helper, and the two host players. The game owns which cues it requests, how often, how loud, and from where: rate limits, priorities, mute, volume, and the meaning of positions are game policy. Sound clip format and decoding stay as M11 defines them in [`audio.DecodeWAV`](../audio/wav.go): mono, signed 16-bit PCM at 48 kHz, at most three seconds (`audio.MaxSoundSeconds`), and at most 16 clips per bank. A music track is a clip of the same format of at most 64 seconds (`audio.MaxMusicSeconds`), from `audio.RenderScore`, and a bank holds at most 16 tracks. The queue rejects a sound clip longer than three seconds.
+Goje owns the request interface in [`engine`](../engine/runtime.go), the bounded queue in [`internal/sound`](../internal/sound/queue.go), the voice pool, the music voice, and the pan law in [`audio.Mixer`](../audio/mixer.go), the [`audio.Spatialize`](../audio/spatial.go) helper, and the two host players. The game owns which cues it requests, how often, how loud, and from where: rate limits, priorities, mute, volume, and the meaning of positions are game policy. Sound clip format and decoding stay as M11 defines them in [`audio.DecodeWAV`](../audio/wav.go): mono, signed 16-bit PCM at 48 kHz, at most three seconds (`audio.MaxSoundSeconds`), and at most 64 clips per bank. A music track is a clip of the same format of at most 64 seconds (`audio.MaxMusicSeconds`), from `audio.RenderScore`, and a bank holds at most 16 tracks. The queue rejects a sound clip longer than three seconds.
 
 ## Contract
 
@@ -59,7 +59,7 @@ Goje owns the request interface in [`engine`](../engine/runtime.go), the bounded
 
 ## Errors and limits
 
-- At most 16 clips per bank, 16 music tracks, 16 sound voices, one music voice, and 64 pending requests. Requests beyond these limits are dropped or replace the oldest voice as described above; none is an error. A game that requests music on every update can fill the queue; request music when it should change.
+- At most 64 sound clips, 16 music tracks, 16 sound voices, one music voice, and 64 pending requests. Requests beyond these limits are dropped or replace the oldest voice as described above; none is an error. A game that requests music on every update can fill the queue; request music when it should change.
 - Both hosts mix in floating point. The browser renders each voice through its own nodes, so the two hosts can differ by rounding and by the browser's resampler when the device rate is not 48 kHz. The browser destination does not clamp the way `Render` does, so a sum above 1 can clip differently in the device. Games should keep the sum of overlapping gains moderate.
 
 ## Verification
