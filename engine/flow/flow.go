@@ -35,6 +35,15 @@ type Scene interface {
 // Factory creates a fresh scene for each entry. It must not return nil.
 type Factory func() Scene
 
+// Receiver is an optional interface of a Scene. When the scene above it leaves with PopWith, the
+// stack calls Returned with the value, after the popped scene's Exit. It is how a dialog, a picker,
+// or an options screen hands its answer to the screen that opened it. A scene without it
+// ignores the value, and Pop hands over none. The stack neither hashes nor snapshots the value:
+// a Returned that changes what the game decides must change state that the scene hashes, and
+// must depend only on the value, which a replay reproduces because the popped scene chose it
+// from the recorded input.
+type Receiver interface{ Returned(value any) }
+
 // Transparent is an optional interface of a Scene. A scene that returns true
 // lets the scene below it be drawn first, so a menu appears over a frozen game.
 type Transparent interface{ Transparent() bool }
@@ -47,6 +56,8 @@ const (
 	pop
 	replace
 	passThrough
+	popWith
+	reset
 )
 
 // Result is what a scene asks of the stack after an update. Its zero value
@@ -55,6 +66,7 @@ type Result struct {
 	kind       resultKind
 	factory    Factory
 	transition engine.Transition
+	value      any
 }
 
 // Push enters a new scene above the current one. The current scene stops
@@ -63,6 +75,18 @@ func Push(factory Factory) Result { return Result{kind: push, factory: factory} 
 
 // Pop exits the top scene and returns to the one below.
 func Pop() Result { return Result{kind: pop} }
+
+// PopWith exits the top scene as Pop does and then gives value to the scene below, if that scene
+// implements Receiver. The value is for that call only; the stack keeps nothing.
+func PopWith(value any) Result { return Result{kind: popWith, value: value} }
+
+// Reset exits every scene, from the top down, and makes the stack a single new scene, so a deep
+// stack returns to a root in one step, such as a pause menu's "Save and quit" that goes to the
+// title. The new scene is entered first, and only if that succeeds are the others exited, so a
+// failed Enter leaves the stack as it was, as for Replace. The new scene is then the root: the
+// stack's snapshot is its snapshot. The factory the stack was made with is not used again,
+// except by engine.Restart.
+func Reset(factory Factory) Result { return Result{kind: reset, factory: factory} }
 
 // Replace swaps the top scene for a new one.
 func Replace(factory Factory) Result { return Result{kind: replace, factory: factory} }
@@ -131,7 +155,7 @@ func (s *stack) Update(tick engine.Tick) (engine.Transition, error) {
 			return engine.Transition{}, err
 		}
 		s.scenes = append(s.scenes, next)
-	case pop:
+	case pop, popWith:
 		if len(s.scenes) == 1 {
 			return engine.Transition{}, ErrEmpty
 		}
@@ -139,6 +163,16 @@ func (s *stack) Update(tick engine.Tick) (engine.Transition, error) {
 		s.scenes[last].Exit()
 		s.scenes[last] = nil
 		s.scenes = s.scenes[:last]
+		if r, ok := s.scenes[last-1].(Receiver); ok && result.kind == popWith {
+			r.Returned(result.value)
+		}
+	case reset:
+		next, err := s.enter(result.factory)
+		if err != nil {
+			return engine.Transition{}, err
+		}
+		s.Exit()
+		s.scenes = append(s.scenes, next)
 	case replace:
 		next, err := s.enter(result.factory)
 		if err != nil {

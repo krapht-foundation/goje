@@ -1,7 +1,8 @@
 // Package slots is a grid of item slots for a hotbar and a backpack: a highlighted selection, an
 // icon and a stack count in each slot, number labels, hit testing, selection by click or tap,
-// drag and drop between slots, and keyboard and gamepad stepping. The guide is docs/lifesim.md
-// and the contract is specs/slots-v1.md.
+// drag and drop between slots, scrolling over a longer list, a Group of grids that share one drag,
+// and keyboard and gamepad stepping. The guide is docs/lifesim.md and the contract is
+// specs/slots-v1.md.
 //
 // A Grid holds only presentation state: the selection it was given, a drag in progress, and the
 // last pointer position. It never holds items. The game owns the bag, so it answers the Icon and
@@ -51,6 +52,15 @@ type Grid struct {
 	Cell image.Point
 	// Spacing is the space between neighbouring slots. A negative value is 0.
 	Spacing int
+	// Rows is the number of rows shown at once. At 0, or at the number of rows that Count needs
+	// or more, every row is shown and the grid does not scroll. A smaller value makes the grid a
+	// window of Rows rows over the Count slots, which starts at row Offset. Slot numbers stay the
+	// positions in the whole list: Icon, Stack, Select, Move, Selected, Rect, and At all use them,
+	// and a slot outside the window has no Rect and is never hit.
+	Rows int
+	// Offset is the first visible row. A value outside 0 to the number of rows minus Rows acts as
+	// the nearest edge, and Scroll, ScrollWheel, and Reveal store a value in range.
+	Offset int
 	// HotbarRows is the number of leading rows that form the hotbar, and Gap is the extra space
 	// between them and the rows after them. With either at 0, the rows are evenly spaced.
 	HotbarRows, Gap int
@@ -82,6 +92,7 @@ type Grid struct {
 	pointer  engine.Pointer
 	held     uint8
 	primed   bool
+	wheel    int32 // Wheel units that did not yet make a whole notch.
 }
 
 // Result is what one Update saw.
@@ -104,6 +115,7 @@ func (g *Grid) pitch() (px, py int) {
 // gap is the extra space after the hotbar rows; a negative Gap is 0.
 func (g *Grid) gap() int { return max(g.Gap, 0) }
 
+// rows is the number of rows that Count slots need.
 func (g *Grid) rows() int {
 	if g.Count < 1 {
 		return 0
@@ -111,13 +123,92 @@ func (g *Grid) rows() int {
 	return (g.Count + g.cols() - 1) / g.cols()
 }
 
-// Rect returns the bounds of slot i, or the empty rectangle for an i outside 0 to Count-1.
+// shown is the number of visible rows.
+func (g *Grid) shown() int {
+	if n := g.rows(); g.Rows >= 1 && g.Rows < n {
+		return g.Rows
+	}
+	return g.rows()
+}
+
+// offset is Offset limited to the rows that can start a window.
+func (g *Grid) offset() int { return min(max(g.Offset, 0), g.rows()-g.shown()) }
+
+// Bounds returns the rectangle that holds the visible slots and what is between them, or the
+// empty rectangle for a grid without slots or a cell with no area.
+func (g *Grid) Bounds() image.Rectangle {
+	if g.Count < 1 || g.Cell.X < 1 || g.Cell.Y < 1 {
+		return image.Rectangle{}
+	}
+	s, vis := max(g.Spacing, 0), g.shown()
+	w := g.cols()*g.Cell.X + (g.cols()-1)*s
+	h := vis*g.Cell.Y + (vis-1)*s
+	if g.HotbarRows > 0 && vis > g.HotbarRows {
+		h += g.gap()
+	}
+	return image.Rectangle{Min: g.Origin, Max: g.Origin.Add(image.Pt(w, h))}
+}
+
+// Scroll moves the window by rows rows, which may be negative, stops at the first and the last
+// row, and returns the new Offset. It does nothing for a grid that shows every row.
+func (g *Grid) Scroll(rows int) int {
+	g.Offset = min(max(g.offset()+rows, 0), g.rows()-g.shown())
+	return g.Offset
+}
+
+// ScrollWheel scrolls by the mouse wheel while the pointer is over the grid and returns the new
+// Offset. A whole notch, engine.WheelNotch units of in.Wheel.Y, is one row, and a smooth device's
+// fractions are kept from tick to tick, so scrolling away from the user shows earlier rows, as
+// it does for a page. Wheel input over anything else is ignored, so two grids scroll
+// independently.
+func (g *Grid) ScrollWheel(in engine.Input) int {
+	if in.Wheel.Y == 0 || !in.Pointer.Inside || !pointIn(g.Bounds(), in.Pointer.X, in.Pointer.Y) {
+		return g.offset()
+	}
+	g.wheel += in.Wheel.Y
+	rows := g.wheel / engine.WheelNotch
+	g.wheel -= rows * engine.WheelNotch
+	before := g.offset()
+	if after := g.Scroll(-int(rows)); rows != 0 && after == before {
+		g.wheel = 0 // The window is at its edge, so a leftover fraction is not a debt.
+	}
+	return g.Offset
+}
+
+// Reveal scrolls the window by the fewest rows that show the selected slot. It does nothing for
+// a selection outside the grid. Step calls it, so keyboard and gamepad stepping follows the
+// selection; a game that sets Selected itself calls it after.
+func (g *Grid) Reveal() {
+	if g.Selected < 0 || g.Selected >= g.Count {
+		return
+	}
+	row, vis := g.Selected/g.cols(), g.shown()
+	off := g.offset()
+	if row < off {
+		off = row
+	} else if row >= off+vis {
+		off = row - vis + 1
+	}
+	g.Offset = off
+}
+
+// pointIn reports whether a point is inside r with Min <= point < Max, and is false for NaN.
+func pointIn(r image.Rectangle, x, y float64) bool {
+	return x >= float64(r.Min.X) && x < float64(r.Max.X) && y >= float64(r.Min.Y) &&
+		y < float64(r.Max.Y)
+}
+
+// Rect returns the bounds of slot i, or the empty rectangle for an i outside 0 to Count-1 and for
+// a slot in a row that the window does not show.
 func (g *Grid) Rect(i int) image.Rectangle {
 	if i < 0 || i >= g.Count || g.Cell.X < 1 || g.Cell.Y < 1 {
 		return image.Rectangle{}
 	}
 	px, py := g.pitch()
-	row, col := i/g.cols(), i%g.cols()
+	row, col := i/g.cols()-g.offset(), i%g.cols()
+	if row < 0 || row >= g.shown() {
+		return image.Rectangle{}
+	}
 	y := g.Origin.Y + row*py
 	if g.HotbarRows > 0 && row >= g.HotbarRows {
 		y += g.gap()
@@ -136,7 +227,7 @@ func (g *Grid) At(x, y float64) int {
 	lx, ly := x-float64(g.Origin.X), y-float64(g.Origin.Y)
 	// The negated comparisons also reject NaN, and the upper bounds keep the integer
 	// conversions below in range for any finite input.
-	if !(lx >= 0 && ly >= 0) || lx >= float64(g.cols()*px) || ly >= float64(g.rows()*py+g.gap()) {
+	if !(lx >= 0 && ly >= 0) || lx >= float64(g.cols()*px) || ly >= float64(g.shown()*py+g.gap()) {
 		return -1
 	}
 	col, cx := int(lx)/px, int(lx)%px
@@ -148,10 +239,10 @@ func (g *Grid) At(x, y float64) int {
 		iy -= g.gap()
 	}
 	row, cy := iy/py, iy%py
-	if cx >= g.Cell.X || cy >= g.Cell.Y {
+	if row >= g.shown() || cx >= g.Cell.X || cy >= g.Cell.Y {
 		return -1
 	}
-	if i := row*g.cols() + col; i < g.Count {
+	if i := (row+g.offset())*g.cols() + col; i < g.Count {
 		return i
 	}
 	return -1
@@ -159,7 +250,8 @@ func (g *Grid) At(x, y float64) int {
 
 // Step moves the selection by dx columns and dy rows and returns the new selection. It stops at
 // the edges of the grid and does not wrap. Moving down from a column that the last, partial row
-// lacks lands on the last slot. A selection outside the grid first becomes slot 0. A grid
+// lacks lands on the last slot. A scrolling grid then scrolls to show the selection. A selection
+// outside the grid first becomes slot 0. A grid
 // without slots returns -1.
 func (g *Grid) Step(dx, dy int) int {
 	if g.Count < 1 {
@@ -170,6 +262,7 @@ func (g *Grid) Step(dx, dy int) int {
 	row, col := s/cols, min(max(s%cols+dx, 0), cols-1)
 	row = min(max(row+dy, 0), g.rows()-1)
 	g.Selected = min(row*cols+col, g.Count-1)
+	g.Reveal()
 	return g.Selected
 }
 
@@ -229,42 +322,77 @@ func (g *Grid) Dragging() (slot int, ok bool) { return g.from - 1, g.dragging }
 // nothing, and a press that lands on a slot ends a drag that was somehow still running.
 func (g *Grid) Update(in engine.Input) Result {
 	res := Result{Select: -1, From: -1, To: -1}
-	if in.Pointer != g.pointer {
-		g.pointer = in.Pointer
-		g.hot = 0
-		if in.Pointer.Inside {
-			g.hot = g.At(in.Pointer.X, in.Pointer.Y) + 1
+	g.track(in)
+	res.Select = g.press(in)
+	g.startDrag(in)
+	if from, dropped := g.finish(in); dropped {
+		if i := g.At(in.PrimaryRelease.X, in.PrimaryRelease.Y); i >= 0 && i != from {
+			res.Moved, res.From, res.To = true, from, i
 		}
-	}
-	if in.PrimaryPress.Valid {
-		g.dragging, g.from = false, 0
-		if i := g.At(in.PrimaryPress.X, in.PrimaryPress.Y); i >= 0 {
-			g.Selected, res.Select = i, i
-			if g.Drag {
-				g.from = i + 1
-				g.pressX, g.pressY = in.PrimaryPress.X, in.PrimaryPress.Y
-			}
-		}
-	}
-	if g.from != 0 && !g.dragging && in.PrimaryHeld && in.Pointer.Inside {
-		dx, dy := in.Pointer.X-g.pressX, in.Pointer.Y-g.pressY
-		g.dragging = dx*dx+dy*dy >= DragDistance*DragDistance
-	}
-	if g.from != 0 && in.PrimaryRelease.Valid {
-		if i := g.At(in.PrimaryRelease.X, in.PrimaryRelease.Y); g.dragging && i >= 0 && i != g.from-1 {
-			res.Moved, res.From, res.To = true, g.from-1, i
-		}
-		g.dragging, g.from = false, 0
-	} else if g.from != 0 && !in.PrimaryHeld && !in.PrimaryPress.Valid {
-		g.dragging, g.from = false, 0
 	}
 	return res
 }
 
-// Draw paints every slot, then the dragged icon at the pointer.
+// track finds the hovered slot. It runs on every tick, not only when the pointer moved, because
+// scrolling puts another slot under a pointer that rests.
+func (g *Grid) track(in engine.Input) {
+	g.pointer, g.hot = in.Pointer, 0
+	if in.Pointer.Inside {
+		g.hot = g.At(in.Pointer.X, in.Pointer.Y) + 1
+	}
+}
+
+// press ends any drag that was still running and, for a primary press on a slot, selects the
+// slot, readies a drag from it, and returns it. It returns -1 for no press on a slot.
+func (g *Grid) press(in engine.Input) int {
+	if !in.PrimaryPress.Valid {
+		return -1
+	}
+	g.dragging, g.from = false, 0
+	i := g.At(in.PrimaryPress.X, in.PrimaryPress.Y)
+	if i >= 0 {
+		g.Selected = i
+		if g.Drag {
+			g.from = i + 1
+			g.pressX, g.pressY = in.PrimaryPress.X, in.PrimaryPress.Y
+		}
+	}
+	return i
+}
+
+// startDrag turns a held press that moved far enough into a drag.
+func (g *Grid) startDrag(in engine.Input) {
+	if g.from != 0 && !g.dragging && in.PrimaryHeld && in.Pointer.Inside {
+		dx, dy := in.Pointer.X-g.pressX, in.Pointer.Y-g.pressY
+		g.dragging = dx*dx+dy*dy >= DragDistance*DragDistance
+	}
+}
+
+// finish ends the drag that the button's release or loss ends. It returns the dragged slot and
+// whether a drag was dropped, at in.PrimaryRelease.
+func (g *Grid) finish(in engine.Input) (from int, dropped bool) {
+	from = g.from - 1
+	switch {
+	case g.from != 0 && in.PrimaryRelease.Valid:
+		dropped = g.dragging
+	case g.from != 0 && !in.PrimaryHeld && !in.PrimaryPress.Valid:
+	default:
+		return from, false
+	}
+	g.dragging, g.from = false, 0
+	return from, dropped
+}
+
+// Draw paints every visible slot, then the dragged icon at the pointer.
 func (g *Grid) Draw(canvas engine.Canvas, face font.Face) {
+	g.drawSlots(canvas, face)
+	g.drawDragged(canvas)
+}
+
+func (g *Grid) drawSlots(canvas engine.Canvas, face font.Face) {
 	scale := max(g.Style.TextScale, 1)
-	for i := range max(g.Count, 0) {
+	first := g.offset() * g.cols()
+	for i := first; i < min(g.Count, first+g.shown()*g.cols()); i++ {
 		r := g.Rect(i)
 		if r.Empty() {
 			return
@@ -308,11 +436,14 @@ func (g *Grid) Draw(canvas engine.Canvas, face font.Face) {
 			drawNumber(canvas, face, n, right, y, true, scale, g.Style.Text)
 		}
 	}
-	if g.dragging && g.Icon != nil && g.pointer.Inside {
-		if r := g.Rect(g.from - 1); !r.Empty() {
-			x, y := int(g.pointer.X)-r.Dx()/2, int(g.pointer.Y)-r.Dy()/2
-			g.Icon(canvas, g.from-1, image.Rect(x, y, x+r.Dx(), y+r.Dy()))
-		}
+}
+
+// drawDragged paints the dragged icon, which is the size of a slot, centered on the pointer. The
+// dragged slot may be scrolled out of view, so the size is the cell's.
+func (g *Grid) drawDragged(canvas engine.Canvas) {
+	if g.dragging && g.Icon != nil && g.pointer.Inside && g.Cell.X >= 1 && g.Cell.Y >= 1 {
+		x, y := int(g.pointer.X)-g.Cell.X/2, int(g.pointer.Y)-g.Cell.Y/2
+		g.Icon(canvas, g.from-1, image.Rect(x, y, x+g.Cell.X, y+g.Cell.Y))
 	}
 }
 

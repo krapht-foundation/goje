@@ -78,6 +78,23 @@ func MoreKey(k engine.MoreKeys) Source {
 	} // #nosec G115 -- at most 63.
 }
 
+// AnyKey returns the source for a key of either set, so a binding table need not
+// know whether a letter is in engine.Keys or engine.MoreKeys. It reads nothing
+// unless k is exactly one key.
+func AnyKey(k engine.Key) Source {
+	switch {
+	case !k.Valid():
+		return Source{}
+	case k.Keys != 0:
+		return Key(k.Keys)
+	}
+	return MoreKey(k.More)
+}
+
+// CharKey returns the source for the key that types r on a US layout, see
+// engine.KeyFor. It reads nothing for a rune that no key types.
+func CharKey(r rune) Source { return AnyKey(engine.KeyFor(r)) }
+
 // PadButton returns the source for a gamepad button. It reads nothing unless b is exactly one
 // button.
 func PadButton(b engine.GamepadButtons) Source {
@@ -100,6 +117,21 @@ func StickDir(s Stick, d Direction) Source {
 
 // Kind returns which device the source reads.
 func (s Source) Kind() SourceKind { return s.kind }
+
+// Key returns the key the source reads, from either engine.Keys or
+// engine.MoreKeys, or the zero engine.Key for a source that reads a pad or
+// nothing. It is how a game that moves a camera with keys asks which keys the
+// player bound, and how a test finds the key to press.
+func (s Source) Key() engine.Key {
+	switch {
+	case !s.Valid():
+	case s.kind == KeySource:
+		return engine.Key{Keys: 1 << s.value}
+	case s.kind == MoreKeySource:
+		return engine.Key{More: 1 << s.value}
+	}
+	return engine.Key{}
+}
 
 // Valid reports whether the source reads a device.
 func (s Source) Valid() bool {

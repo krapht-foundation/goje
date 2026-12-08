@@ -64,6 +64,15 @@ type Def struct {
 
 	Left, Right, Up, Down string // Axis: the button actions of its directions.
 	Stick                 StickUse
+
+	// Repeat makes a Button report State.Repeated on a held action the way a
+	// held key repeats in a text field, so that movement through a menu or a map
+	// follows rebinding. The timing counts ticks from the action being held, not
+	// from a key, and it is saved by AppendState. RepeatDelay is the ticks from
+	// the press to the first repeat and RepeatRate the ticks between repeats
+	// after it; zero selects engine.RepeatDelay and engine.RepeatRate.
+	Repeat                  bool
+	RepeatDelay, RepeatRate uint16
 }
 
 // State is what a button action reports for one tick.
@@ -74,6 +83,12 @@ type State struct {
 	Pressed bool
 	// Released is true on the tick the last source came up.
 	Released bool
+	// Repeated is true on the tick a source went down, like Pressed, and on
+	// every repeat of a held action that has Def.Repeat once its delay has run
+	// out. For an action without Def.Repeat it equals Pressed. An action that
+	// acts on its press and also scrolls while held reads Pressed for the press
+	// and Repeated && !Pressed for the repeats.
+	Repeated bool
 }
 
 type action struct {
@@ -81,6 +96,7 @@ type action struct {
 	current []Source // The bindings of a button; the defaults until rebound.
 	state   State
 	axis    fixed.Vec2
+	repeat  engine.RepeatCounter // Only for an action with Def.Repeat.
 }
 
 // Map holds the actions of a game and reads one tick of input at a time. It
@@ -193,6 +209,11 @@ func (m *Map) Update(in engine.Input) {
 			wasHeld = wasHeld || m.down(s, m.prev)
 		}
 		a.state.Released = wasHeld && !a.state.Held
+		a.state.Repeated = a.state.Pressed
+		if a.def.Repeat &&
+			a.repeat.Step(a.state.Held, a.state.Pressed, a.def.RepeatDelay, a.def.RepeatRate) {
+			a.state.Repeated = true
+		}
 	}
 	for i := range m.actions {
 		if a := &m.actions[i]; a.def.Kind == Axis {
@@ -340,6 +361,20 @@ func (m *Map) Sources(name string) []Source {
 	return nil
 }
 
+// Keys returns the keys that a button action's current bindings read, from
+// both engine.Keys and engine.MoreKeys, as one engine.Key set. A game that
+// scrolls a camera with an action asks it here, so that rebinding the action
+// moves the camera keys with it. Pad and stick sources are not keys.
+func (m *Map) Keys(name string) engine.Key {
+	var set engine.Key
+	for _, s := range m.Sources(name) {
+		k := s.Key()
+		set.Keys |= k.Keys
+		set.More |= k.More
+	}
+	return set
+}
+
 func (m *Map) button(name string) (*action, error) {
 	i, ok := m.byName[name]
 	if !ok || m.actions[i].def.Kind != Button {
@@ -427,8 +462,10 @@ func (m *Map) Conflicts(s Source) []string {
 
 // AppendState appends the device state that the next Update's edges depend on.
 // The 7 bytes of the keys, pad buttons, and sticks are followed by 8 bytes for
-// engine.MoreKeys only while one is down, so a state without them has the bytes
-// it had before they existed.
+// engine.MoreKeys only while one is down. Then, only while the repeat counter
+// of an action with Def.Repeat is running, comes the byte 1 and a 16-bit
+// counter for each such action in definition order. A state without them has
+// the bytes it had before they existed.
 func (m *Map) AppendState(dst []byte) []byte {
 	dst = binary.LittleEndian.AppendUint32(dst, uint32(m.prev.keys))
 	dst = binary.LittleEndian.AppendUint16(dst, uint16(m.prev.pad))
@@ -436,26 +473,79 @@ func (m *Map) AppendState(dst []byte) []byte {
 	if m.prev.more != 0 {
 		dst = binary.LittleEndian.AppendUint64(dst, uint64(m.prev.more))
 	}
+	running := false
+	for _, a := range m.actions {
+		running = running || a.def.Repeat && a.repeat != 0
+	}
+	if running {
+		dst = append(dst, 1)
+		for _, a := range m.actions {
+			if a.def.Repeat {
+				dst = binary.LittleEndian.AppendUint16(dst, uint16(a.repeat))
+			}
+		}
+	}
 	return dst
 }
 
 // LoadState reads what AppendState wrote. It refuses data of another length,
-// and a state that has the 8 bytes of more keys but no key in them.
+// a state that has the 8 bytes of more keys but no key in them, and a state
+// whose repeat counters are all zero or whose Map has no repeating action.
 func (m *Map) LoadState(data []byte) error {
-	if len(data) != 7 && len(data) != 15 {
-		return fmt.Errorf("action: state of %d bytes; want 7 or 15", len(data))
+	repeating := 0
+	for _, a := range m.actions {
+		if a.def.Repeat {
+			repeating++
+		}
+	}
+	base, counters := len(data), []byte(nil)
+	switch {
+	case len(data) == 7 || len(data) == 15:
+	case repeating > 0 && len(data) == 8+2*repeating:
+		base, counters = 7, data[7:]
+	case repeating > 0 && len(data) == 16+2*repeating:
+		base, counters = 15, data[15:]
+	default:
+		return fmt.Errorf(
+			"action: state of %d bytes; want 7 or 15, plus 1 and 2 for each of %d repeating actions",
+			len(data),
+			repeating,
+		)
 	}
 	prev := snapshot{
 		keys:  engine.Keys(binary.LittleEndian.Uint32(data)),
 		pad:   engine.GamepadButtons(binary.LittleEndian.Uint16(data[4:])),
 		stick: data[6],
 	}
-	if len(data) == 15 {
+	if base == 15 {
 		if prev.more = engine.MoreKeys(binary.LittleEndian.Uint64(data[7:])); prev.more == 0 {
 			return errors.New("action: state has an empty more keys field")
 		}
 	}
+	var loaded []engine.RepeatCounter
+	if counters != nil {
+		if counters[0] != 1 {
+			return fmt.Errorf("action: state has repeat marker %d; want 1", counters[0])
+		}
+		running := false
+		for i := 1; i < len(counters); i += 2 {
+			c := engine.RepeatCounter(binary.LittleEndian.Uint16(counters[i:]))
+			loaded = append(loaded, c)
+			running = running || c != 0
+		}
+		if !running {
+			return errors.New("action: state has only empty repeat counters")
+		}
+	}
 	m.prev = prev
+	for i := range m.actions {
+		if m.actions[i].def.Repeat {
+			m.actions[i].repeat = 0
+			if len(loaded) > 0 {
+				m.actions[i].repeat, loaded = loaded[0], loaded[1:]
+			}
+		}
+	}
 	return nil
 }
 
@@ -464,6 +554,7 @@ func (m *Map) Clone() *Map {
 	c := &Map{actions: slices.Clone(m.actions), byName: maps.Clone(m.byName)}
 	for i := range c.actions {
 		c.actions[i].current = slices.Clone(c.actions[i].current)
+		c.actions[i].repeat = 0
 	}
 	return c
 }

@@ -12,6 +12,25 @@ Goje owns the layout of the slots, hit testing, what a press, a drag, and the ar
 - The first `HotbarRows` rows are the hotbar. When `HotbarRows` is above 0, `Gap` pixels are added between the hotbar and the rows after it, so a hotbar of one row and a backpack below it are one grid. A negative `Gap` is 0. With `HotbarRows` or `Gap` at 0 the rows are evenly spaced.
 - `Rect(i)` is the bounds of slot `i`, and the empty rectangle for an `i` outside 0 to `Count-1`. `At(x, y)` is the slot under a logical point, or -1. A point is inside a slot when `Min <= point < Max` on both axes, as for every `ui` widget, so the spacing, the gap, the empty cells of a last, partial row, a NaN, an infinity, and any point outside the grid give -1. `At` and `Rect` agree on every pixel.
 
+## Scrolling
+
+- `Rows` is the number of rows shown at once. At 0, or at the number of rows `Count` needs or more, every row is shown and nothing scrolls. A smaller value makes the grid a window of `Rows` rows over the list, and `Offset` is the first visible row. An `Offset` out of range acts as the nearest edge, and `Scroll`, `ScrollWheel`, and `Reveal` store a value in range.
+- Slot numbers are the positions in the whole list, so `Icon`, `Stack`, `Result.Select`, `Result.From` and `To`, `Selected`, `Rect`, `At`, and `Step` use the same numbers at every offset. `Rect(i)` of a slot outside the window is the empty rectangle, `At` never returns one, and `At` agrees with `Rect` on every pixel at every offset, also with a `Gap` below the last row. `Draw` visits only the visible slots. `HotbarRows` counts the leading visible rows, so a scrolling grid is usually not a hotbar.
+- `Bounds()` is the rectangle of the visible slots and what lies between them, and the empty rectangle for a grid without slots.
+- `Scroll(rows)` moves the window by rows, stops at the first and the last row, and returns the new `Offset`. `Step` calls `Reveal`, which scrolls by the fewest rows that show `Selected`, so stepping with the keys or the pad follows the selection. A game that sets `Selected` itself calls `Reveal` after.
+- `ScrollWheel(in)` reads `in.Wheel.Y` only while the pointer is inside the viewport and over `Bounds()`, so two grids scroll independently. `engine.WheelNotch` units, one notch, are one row, and positive values, which are scrolling away from the user, show earlier rows. A smooth device's fractions are kept from tick to tick, and the fraction is dropped when a notch makes no row move because the window is at its edge.
+- The hovered slot is found on every `Update`, not only when the pointer moves, because scrolling puts another slot under a pointer that rests.
+- A drag keeps its source slot when scrolling moves the source out of the window. The dragged icon is drawn at the size of `Cell`, and a drop over a visible slot reports the move with whole-list numbers.
+
+## Groups
+
+A `Group` holds grids, `Grids`, that share one drag, such as a backpack and the worn slots, and its `Update` and `Draw` replace those of the grids. A grid keeps its own selection, scrolling, and `Navigate`; the grids must not overlap.
+
+- `Group.Update(in)` returns a `GroupResult` with `Select`, `Moved`, `From`, and `To`, where each slot is a `Ref` of `Grid`, the position in `Grids`, and `Slot`, the number in that grid. No slot is the `Ref` of -1 and -1. A press selects in the grid that it hits, as `Grid.Update` does.
+- A drag starts only in a grid with `Drag` on, and ends over a slot of any grid, including a grid without `Drag` and the dragged grid itself. `Moved` is true when the drop is on a slot other than the dragged one, and then `From` and `To` name them; the game decides what the move means. A drop outside every grid, over a gap, or on the dragged slot is no move, and so is a drag that lost its button.
+- `Group.Dragging()` returns the dragged `Ref` and true while a drag runs. `Group.Draw` paints every grid and then the dragged icon once, above all of them, through the `Icon` of the grid it came from.
+- A group allocates nothing in `Update` or `Draw`.
+
 ## Input
 
 `Update(in)` returns a `Result` with `Select`, `Moved`, `From`, and `To`. It reads only the pointer fields of `engine.Input`: the first finger drives them as the mouse does, so a tap is a press and a release, and the other fingers are ignored. A press that lands on no slot changes nothing, and `Update` with no input returns `Select` -1 and `Moved` false.
@@ -36,11 +55,12 @@ Goje owns the layout of the slots, hit testing, what a press, a drag, and the ar
 
 ## Limits
 
-A grid is as large as the game makes it: `Draw` visits `Count` slots, so a game that shows 1,024 slots pays for 1,024. Dragging is for one primary pointer. Scrolling, a stack split, a tooltip, and a second selection are the game's. A hotbar and a backpack in different places are two grids.
+A grid is as large as the game makes it: `Draw` visits `Count` slots, so a game that shows 1,024 slots pays for 1,024. Dragging is for one primary pointer. A stack split, a tooltip, and a second selection are the game's. A hotbar and a backpack in different places are two grids, and a `Group` lets items move between them.
 
 ## Verification
 
 - `go test ./ui/slots` compares `At` with `Rect` on every pixel of several layouts, including a two-row hotbar, no spacing, a partial last row, negative values, and a hotbar of every row. It tests an empty grid, a negative count, `Cols` of 0, a zero-sized cell, a negative, huge, NaN, and infinite index or point, a click, a tap, a press in a gap, five fingers with and without a primary press, every drag outcome, `Navigate` with keys, D-pad, and stick, the glyph count and position of each stack count, number labels, the difference between a plain, a selected, and a hovered slot, and zero allocations. The same tests pass as WebAssembly.
+- The scrolling tests cover the window mapping and `At` against `Rect` on every pixel at several offsets with a gap, an offset below 0 and beyond the end, a window of every row, more rows than exist, and a grid without slots, the edges of `Scroll`, the wheel over and away from the grid, in notches and in fractions with the edge rule, `Step` and `Reveal`, a click and a drop with whole-list numbers, a drag whose source scrolled away, the hover after a scroll, and that `Draw` visits only the window. The group tests cover a move each way and inside one grid, drops that are no move, a grid without `Drag` as source and as target, a scrolled source, the draw order of the dragged icon, and zero allocations.
 - `Example` is a compiled use of a grid with a bag and a drag.
 
 ## References

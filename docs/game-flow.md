@@ -23,6 +23,12 @@ func (*pause) Update(t engine.Tick) (flow.Result, error) {
 
 `Update` returns what the stack does next: `flow.Push(factory)` enters a screen over this one, `flow.Pop()` leaves this one, `flow.Replace(factory)` swaps it, `flow.Engine(engine.Restart())` hands a runtime transition to the runtime, and the zero `flow.Result` does nothing. Only the top screen updates, so a game under a pause does not tick. A screen that implements `Transparent() bool` and returns true lets the one below be drawn first. In a test, build the stack with `flow.New(root)()`, call `Enter` and `Update` on it directly, and use `flow.Top(scene)` to see which screen is on top after an update; it returns nil for a scene that is not a flow stack.
 
+`flow.Reset(factory)` exits every screen from the top down and leaves one new screen, so a "Save and quit" in a pause menu that sits over the game returns to the title in one step, whatever the depth. The new screen is entered first, so a failed `Enter` leaves the stack as it was, and it becomes the root, so the stack's snapshot is its snapshot. `flow.PopWith(value)` pops as `Pop` does and then calls `Returned(value any)` on the screen below, when it implements `flow.Receiver`, after the popped screen's `Exit`; that is how a confirmation, a picker, or an options screen hands its answer back. A plain `Pop` hands nothing, and a screen without `Returned` ignores the value. The stack neither hashes nor saves the value, so `Returned` must store what matters in state that the screen hashes, and it must depend on the value alone. The recorder sees every tick, so a replay reaches the same `Returned` calls, and a test can check it with `replay.Verify`.
+
+```go
+func (g *play) Returned(v any) { g.choice = v.(int) } // The picker pushed above returns flow.PopWith(1).
+```
+
 A stack holds at most 8 screens. A recording of a session that pauses replays, because the recorder sees every tick. The stack's hash is the depth and the hashes of the screens that have one, and its snapshot is the root's, so a saved game holds the game and none of the menus above it.
 
 A screen that shows only in the first run, such as a title, should be pushed by the root from state that outlives a restart, because `flow.Engine(engine.Restart())` builds a new stack from the same root. Hero keeps that state in the closure that makes its stack.
@@ -53,6 +59,10 @@ Call `m.Update(tick.Input)` once per update, and then read `m.Button("attack")`,
 An axis takes its value from the keys of its four buttons, then from the analog stick, then from the pad's buttons. Opposing keys cancel.
 
 An options screen rebinds a button with `Map.Bind(name, slot, source)` and finds the source with `action.Capture`, which a screen updates each tick until it returns `Captured` or `Cancelled`. Capture waits until every key and button is up so that the press that opened the screen is not taken, takes the first key or pad button pressed, and is cancelled by Escape or the pad's East button. Escape and the pad's Start button can not be bound, so a player can always leave. `Map.Conflicts(source)` lists the actions that share a source, for a screen that wants to warn. `Source.Label()` names a source in English.
+
+A binding table does not need to know whether a letter is in `engine.Keys` or in `engine.MoreKeys`: `action.CharKey('q')` is the source for the key that types Q on a US layout, and `action.AnyKey(engine.Key{...})` takes any key of either set. `Source.Key()` returns the `engine.Key` a source reads, and `Map.Keys(name)` returns all the keys an action's current bindings read, so a camera that scrolls with an action asks for the player's keys and follows a rebinding. A test sets the keys with `Input.PressKey(engine.KeyFor('q'))`.
+
+An action with `Repeat: true` in its `Def` reports `State.Repeated` the way a held key repeats in a text field: on the tick it goes down, again after `RepeatDelay` ticks, then every `RepeatRate` ticks (zero selects `engine.RepeatDelay` and `engine.RepeatRate`). The ticks are counted from the action being held, so the keys the player bound for movement repeat and a command key without `Repeat` does not, however long it is held. `Repeated` is also true on the press, so an action that acts on its press and scrolls while held reads `Pressed` for the first and `Repeated && !Pressed` for the other. Without `Repeat`, `Repeated` equals `Pressed`.
 
 A map remembers the previous tick, so a scene that saves snapshots should keep `Map.AppendState`, and give every game its own map with `Map.Clone`.
 

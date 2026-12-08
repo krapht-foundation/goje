@@ -23,6 +23,23 @@ _, err := s.Update(engine.Tick{Input: engine.Input{Pressed: engine.KeySpace}})
 
 A test outside the `engine` package cannot set `Tick.Number` or read the sounds that a scene asked for, because those fields are not exported. To step a scene with real tick numbers, use `engine.Start` and `Runtime.Step`, and capture sounds with `Runtime.SetSoundOutput`. To check a whole session, record it with [`replay.Record`](replays.md#record-a-session), keep the recording as a fixture, and check it with [`replay.Verify`](replays.md#verify-a-recording-in-a-test) on every target. A scene that implements `StateHash` also lets a test compare two runs with the same input by hash.
 
+`Runtime.StateHash()` returns the hash of the active scene when it is an `engine.Hasher`, and `0, false` when it is not or the runtime has stopped, so a golden test of a run reads the hash of the scene that the factory built without a back-reference: step a recorded script and compare `rt.StateHash()` with the pinned number.
+
+### Look at a frame
+
+`enginetest.NewRaster(atlas, width, height, scale)` is an `engine.Canvas` that draws into an `*image.NRGBA` in software, so a test or a tool can look at a scene without a window, a GPU, or a browser. Pack the game's images and font with `platform.Pack` as the game does, draw the scene, and write the picture:
+
+```go
+sheet, offsets := platform.Pack(face.Image(), icons)
+face = face.InAtlas(offsets[0])
+r := enginetest.NewRaster(sheet, 384, 216, 2) // 768 by 432 pixels.
+rt, _ := engine.Start(newPlay)
+rt.Draw(r)
+r.SavePNG("play.png") // Or r.Picture() for the image, and r.Reset() before the next frame.
+```
+
+It draws `Rect`, `Line`, `Image`, and `ImageTinted` with `Push` transforms (a negative scale mirrors), nearest-neighbor sampling, tints, and layers in the order the hosts paint them, and text through the font face, which draws glyph images. The fill rule, the sampling, and the blend are those of the reference renderer that `make smoke-pixels` compares the GPU hosts against, so a picture is what a host should draw, within a channel step and a few edge pixels, and it is not the same pixels as a GPU: do not compare a Raster picture with a GPU screenshot byte for byte. The smoke does not compare lines or layers, so those follow the `engine.Canvas` contract without a GPU check. For an exact "same picture" test use `enginetest.Counter`.
+
 ## Launch a graphical scene
 
 Call `platform.Run(ctx, config, factory)` from `main`, importing `github.com/krapht-foundation/goje/platform`. Set `Config.Width` and `Config.Height` in logical pixels. The scene's `Draw(engine.Canvas)` callback records rectangles, line strokes, and regions of the optional `Config.Image`. Call `canvas.Image(source, x, y, width, height)` with a source rectangle in image-local pixels and a destination in logical pixels. The source origin is the upper-left texel and the maximum edges are exclusive. Empty or out-of-bounds source rectangles draw nothing. Goje samples with nearest-neighbor filtering, uploads the image before scene entry, and reuses it across restarts. Close the desktop window or cancel the context to exit the scene and release the host.
@@ -157,13 +174,17 @@ A game with on-screen buttons reads the fingers of `Input.Touches` as well, up t
 
 `engine.Keys` has no free bit, so the other keys are in `engine.MoreKeys`, which `Input.MoreHeld` and `Input.MorePressed` carry with the rules of `Held` and `Pressed`: the letters that `Keys` lacks (B, C, E, G, I, J, K, L, M, N, O, P, Q, T, U, V, X, Y, Z), 0, minus, equals (the plus key, with Shift), comma, period, slash, backslash, the brackets, semicolon, quote, backquote, Backspace, Delete, Insert, Home, End, Page Up, Page Down, F7 to F10, and the numeric keypad's plus and minus. A key is in exactly one of the two sets, so a game that reads A and E reads `Held.Has(engine.KeyA)` and `MoreHeld.Has(engine.KeyE)`. Keys are positions as on a US keyboard, so show the player the key's name from the layout, not from the constant. `action.MoreKey` binds them and `action.Capture` takes them when a player rebinds.
 
-The host never reports the operating system's key repeat, which differs per system and cannot be replayed. `engine.Repeater` makes the repeat from `Held` and `Pressed`, counted in ticks: a key acts on its press, again after 30 ticks, then every 4 ticks, unless the game sets `Delay` and `Rate`. Keep one in the scene, and call `Step` once per update.
+A game need not know which set holds a letter. `engine.KeyFor('q')` returns an `engine.Key`, a value that names a key of either set, for the letters, the digits, Space, and the punctuation keys; `action.CharKey('q')` and `action.AnyKey(key)` make the binding source for it, so a table of letter commands is one line per command. A test or a bot sets a key in an `Input` with `in.PressKey(key)` (down and pressed) or `in.HoldKey(key)` (down only), and reads it with `in.KeyHeld(key)` and `in.KeyPressed(key)`. A `Key` may also hold several keys as a set, `in.KeyPressedAny(set)` asks whether any of them went down, `Key.Intersects` compares two sets, and `Key.Valid` says that it is exactly one key.
 
-`Input.Wheel` is the scrolling since the last tick in units of 1/120 of a notch (`engine.WheelNotch`), positive `Y` away from the user and positive `X` to the right. A game that zooms in on scrolling up adds `Wheel.Y`. The browser leaves a wheel event with Control held, which is how it reports a pinch on a trackpad, to its own zoom, and a canvas that does not have the focus leaves the wheel to the page. A touch screen has no wheel; `engine.Pinch` turns two fingers into a scale and a pan:
+The host never reports the operating system's key repeat, which differs per system and cannot be replayed. `engine.Repeater` makes the repeat from `Held` and `Pressed`, counted in ticks: a key acts on its press, again after 30 ticks, then every 4 ticks, unless the game sets `Delay` and `Rate`. Keep one in the scene, and call `Step` once per update. A game that repeats something that is not a key of `Input`, such as a pad button, keeps an `engine.RepeatCounter` and calls its `Step` with whether the button is held and whether it went down. The press tick is one of the edges, so a key that acts on its press and also repeats while held acts on the press tick through both; set `RepeatsOnly` on the `Repeater` to get only the repeats after the delay, and read the press from `Input.Pressed`. A game whose keys are rebindable should not repeat raw keys: give the action `Repeat: true` in its `action.Def`, and read `Button(name).Repeated`, which counts ticks from the action being held, so that the keys the player bound repeat and a command key does not ([game flow](game-flow.md#actions-and-rebinding)). `Source.Key()` and `Map.Keys(name)` say which keys an action reads, for a camera that scrolls with them.
+
+`Input.Wheel` is the scrolling since the last tick in units of 1/120 of a notch (`engine.WheelNotch`), positive `Y` away from the user and positive `X` to the right. A game that zooms in on scrolling up adds `Wheel.Y`. A game that scrolls a list by whole rows keeps an `engine.WheelAccumulator` and calls `Notches(in.Wheel)` once per update: dividing `Wheel.Y` by `engine.WheelNotch` drops every delta smaller than a notch, so a trackpad, which reports fractions, would never scroll, while the accumulator keeps the remainder and the notches of a gesture add up to its total. The browser leaves a wheel event with Control held, which is how it reports a pinch on a trackpad, to its own zoom, and a canvas that does not have the focus leaves the wheel to the page. A touch screen has no wheel; `engine.Pinch` turns two fingers into a scale and a pan:
 
 ```go
 type view struct {
 	repeat  engine.Repeater
+	wheel   engine.WheelAccumulator
+	top     int // The first visible row of a list.
 	touches [engine.MaxTouches]engine.Touch // The fingers of the previous tick.
 	zoom    float64
 	name    []byte
@@ -176,6 +197,8 @@ func (v *view) Update(tick engine.Tick) (engine.Transition, error) {
 		v.name = v.name[:len(v.name)-1]
 	}
 	v.zoom += float64(in.Wheel.Y) / engine.WheelNotch
+	_, rows := v.wheel.Notches(in.Wheel)
+	v.top -= rows // Scrolling up shows earlier rows.
 	if scale, _, _, ok := engine.Pinch(&v.touches, &in.Touches); ok {
 		v.zoom *= scale
 	}

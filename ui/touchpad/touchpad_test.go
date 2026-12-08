@@ -247,6 +247,17 @@ func TestHitTestEdgesAndHostileCoordinates(t *testing.T) {
 	}
 }
 
+func TestAnInactivePadContainsNoPoint(t *testing.T) {
+	p := &Pad{Buttons: []Button{{Rect: image.Rect(0, 0, 20, 20)}}}
+	if p.Contains(5, 5) {
+		t.Fatal("an inactive pad swallows a tap")
+	}
+	p.Active = true
+	if !p.Contains(5, 5) {
+		t.Fatal("an active pad does not contain a point on a button")
+	}
+}
+
 func TestIndicesOutsideTheButtonsAndMoreThan32Buttons(t *testing.T) {
 	p := &Pad{}
 	for i := range 40 {

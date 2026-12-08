@@ -143,57 +143,82 @@ const (
 // recorded input gives the same repeats on every target, and the operating
 // system's repeat is never used. A Repeater is a value a scene keeps, and the
 // zero value is ready. Its counters are part of the state a rollback must save.
+//
+// By default the tick a key is pressed is also an edge, so a key that both acts
+// on its press and repeats while held acts twice on the press tick if the game
+// handles Pressed and the repeat separately. Set RepeatsOnly to get the edges
+// after the delay alone, and read the press from Input.Pressed.
 type Repeater struct {
 	// Delay is the number of ticks from a press to the first repeat, and Rate
 	// the number of ticks between repeats after it. Zero selects RepeatDelay and
 	// RepeatRate.
 	Delay, Rate uint16
-	keys        [32]uint16
-	more        [64]uint16
+	// RepeatsOnly leaves the press tick out of the result, so only the repeats
+	// after Delay act.
+	RepeatsOnly bool
+	keys        [32]RepeatCounter
+	more        [64]RepeatCounter
 }
 
 // Step reads one tick and returns the keys that act this tick: the keys
-// pressed, plus the held keys whose delay or rate has run out. Call it exactly
-// once per Update with the tick's input. A key that is held without a press
-// edge, such as one held when the scene began, starts counting at its first
-// tick and does not act on it. A key that was only pressed, with no tick that
-// saw it held, acts once.
+// pressed, plus the held keys whose delay or rate has run out. With
+// RepeatsOnly it returns only the second group. Call it exactly once per
+// Update with the tick's input. A key that is held without a press edge, such
+// as one held when the scene began, starts counting at its first tick and does
+// not act on it. A key that was only pressed, with no tick that saw it held,
+// acts once, unless RepeatsOnly is set.
 func (r *Repeater) Step(in *Input) (Keys, MoreKeys) {
-	delay, rate := r.Delay, r.Rate
+	keys := stepRepeat(r.keys[:], uint64(in.Held), uint64(in.Pressed), r)
+	more := stepRepeat(r.more[:], uint64(in.MoreHeld), uint64(in.MorePressed), r)
+	return Keys(keys), MoreKeys(more) // #nosec G115 -- keys has 32 counters, so at most 32 bits.
+}
+
+// stepRepeat advances one counter per key.
+func stepRepeat(counts []RepeatCounter, held, pressed uint64, r *Repeater) uint64 {
+	var acts uint64
+	for i := range counts {
+		bit := uint64(1) << i
+		if counts[i].Step(held&bit != 0, pressed&bit != 0, r.Delay, r.Rate) ||
+			pressed&bit != 0 && !r.RepeatsOnly {
+			acts |= bit
+		}
+	}
+	return acts
+}
+
+// RepeatCounter is the repeat timing of one button, for a game that repeats
+// something other than the keys of an Input, as action.Map does for an action.
+// The zero value is a button that is up, and the value is the ticks left until
+// the next repeat, so a rollback saves it by value.
+type RepeatCounter uint16
+
+// Step advances the counter by one tick and reports whether the button repeats
+// on it. held and pressed say whether the button is down and whether it went
+// down this tick; the press tick itself is never a repeat, so the caller adds
+// it if it wants it. A button that is held without a press starts counting at
+// its first tick. Zero delay and rate select RepeatDelay and RepeatRate.
+func (c *RepeatCounter) Step(held, pressed bool, delay, rate uint16) (repeat bool) {
 	if delay == 0 {
 		delay = RepeatDelay
 	}
 	if rate == 0 {
 		rate = RepeatRate
 	}
-	keys := stepRepeat(r.keys[:], uint64(in.Held), uint64(in.Pressed), delay, rate)
-	more := stepRepeat(r.more[:], uint64(in.MoreHeld), uint64(in.MorePressed), delay, rate)
-	return Keys(keys), MoreKeys(more) // #nosec G115 -- keys has 32 counters, so at most 32 bits.
-}
-
-// stepRepeat advances one counter per key. A counter holds the ticks left until
-// the key next acts, and 0 means the key is up.
-func stepRepeat(counts []uint16, held, pressed uint64, delay, rate uint16) uint64 {
-	var acts uint64
-	for i := range counts {
-		bit := uint64(1) << i
-		switch {
-		case pressed&bit != 0:
-			counts[i] = delay
-			acts |= bit
-		case held&bit == 0:
-			counts[i] = 0
-		case counts[i] == 0:
-			counts[i] = delay
-		default:
-			counts[i]--
-			if counts[i] == 0 {
-				counts[i] = rate
-				acts |= bit
-			}
+	switch {
+	case pressed:
+		*c = RepeatCounter(delay)
+	case !held:
+		*c = 0
+	case *c == 0:
+		*c = RepeatCounter(delay)
+	default:
+		*c--
+		if *c == 0 {
+			*c = RepeatCounter(rate)
+			return true
 		}
 	}
-	return acts
+	return false
 }
 
 // Pinch compares two samples of Input.Touches and reports how two fingers moved:

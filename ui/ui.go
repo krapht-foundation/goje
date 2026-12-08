@@ -219,14 +219,34 @@ func (b *Button) Draw(canvas engine.Canvas, face font.Face) {
 
 // Menu is a vertical list of items that divide its bounds into equal rows of
 // Bounds.Dy() / len(Items) pixels; leftover pixels at the bottom belong to no
-// item. Selected is the highlighted item, which the scene may set.
+// item. Selected is the highlighted item, which the scene may set. With
+// RowHeight a menu has rows of a fixed height and scrolls when its items do not
+// fit; with Icon or DrawItem a row holds more than a label.
 type Menu struct {
 	Bounds   image.Rectangle
 	Items    []string
 	Selected int
 	Style    Style
+	Keys     MenuKeys
+	// RowHeight is the height of a row. At 0 the rows divide Bounds.Dy() equally among the items. A
+	// positive value fixes the height, and a menu with more rows than Bounds.Dy() holds shows a
+	// window of them that scrolls, as Offset and Scroll describe.
+	RowHeight int
+	// Offset is the first visible item of a scrolling menu. A value out of range acts as the nearest
+	// edge. Update scrolls to show the selection when it changes and by the mouse wheel over the
+	// menu, and Scroll scrolls by hand.
+	Offset int
+	// Icon, when set, draws the icon of an item into a square at the left of its row, as tall as
+	// the row less the padding on both sides. The label is then centered in the rest of the row.
+	Icon func(canvas engine.Canvas, item int, r image.Rectangle)
+	// DrawItem, when set, draws every visible row itself, in place of the label and the Icon, after
+	// the menu draws the row's highlight. r is the whole row, and selected says whether it is the
+	// selected one. A level card or a settings row with a value draws its content here.
+	DrawItem func(canvas engine.Canvas, face font.Face, item int, r image.Rectangle, selected bool)
 	pointer  engine.Pointer
 	pad      padEdges
+	wheel    int32 // Wheel units that did not yet make a whole notch.
+	seen     int   // The selection that scrolling last followed, plus one.
 }
 
 // Contains reports whether a logical point is inside the menu.
@@ -238,20 +258,23 @@ func (m *Menu) Contains(x, y float64) bool { return contains(m.Bounds, x, y) }
 // and Enter, a gamepad's south face button, or a primary press on an item
 // activates it. It returns the activated item, or -1, and whether Escape or a
 // gamepad's east face button was pressed. A press wins over Enter in the same
-// tick. A menu without items activates nothing.
+// tick. A menu without items activates nothing. Keys changes the keyboard
+// keys and makes a held arrow repeat; its zero value is the keys above.
 func (m *Menu) Update(in engine.Input) (activated int, cancelled bool) {
 	pad, _ := m.pad.next(&in)
+	keyUp, keyDown, keyAccept, keyCancel := m.Keys.step(&in)
 	activated = -1
-	cancelled = in.Pressed.Has(engine.KeyEscape) || pad&padEast != 0
+	cancelled = keyCancel || pad&padEast != 0
 	count := len(m.Items)
 	if count == 0 {
 		return activated, cancelled
 	}
 	m.Selected = min(max(m.Selected, 0), count-1)
-	if in.Pressed.Has(engine.KeyArrowUp) || pad&padUp != 0 {
+	m.scrollWheel(&in)
+	if keyUp || pad&padUp != 0 {
 		m.Selected = (m.Selected + count - 1) % count
 	}
-	if in.Pressed.Has(engine.KeyArrowDown) || pad&padDown != 0 {
+	if keyDown || pad&padDown != 0 {
 		m.Selected = (m.Selected + 1) % count
 	}
 	// Hover only on movement, so a resting pointer does not undo arrow keys.
@@ -261,7 +284,7 @@ func (m *Menu) Update(in engine.Input) (activated int, cancelled bool) {
 			m.Selected = item
 		}
 	}
-	if in.Pressed.Has(engine.KeyEnter) || pad&padSouth != 0 {
+	if keyAccept || pad&padSouth != 0 {
 		activated = m.Selected
 	}
 	if in.PrimaryPress.Valid {
@@ -269,6 +292,7 @@ func (m *Menu) Update(in engine.Input) (activated int, cancelled bool) {
 			m.Selected, activated = item, item
 		}
 	}
+	m.follow()
 	return activated, cancelled
 }
 
@@ -314,64 +338,6 @@ func (p *padEdges) next(in *engine.Input) (pressed, held uint8) {
 	}
 	p.held, p.primed = held, true
 	return pressed, held
-}
-
-// item returns the item at a logical point, or -1.
-func (m *Menu) item(x, y float64) int {
-	if len(m.Items) == 0 || !contains(m.Bounds, x, y) {
-		return -1
-	}
-	if item := int(y-float64(m.Bounds.Min.Y)) / m.rowHeight(); item < len(m.Items) {
-		return item
-	}
-	return -1
-}
-
-func (m *Menu) rowHeight() int { return max(m.Bounds.Dy()/len(m.Items), 1) }
-
-// Fit sets the menu's height so that every row holds the tallest of its items, wrapped at the
-// menu's width when the style wraps, with Padding above and below. Call it after the items or
-// their language change, with the face that will draw them. The top edge stays where it is.
-func (m *Menu) Fit(face font.Face) {
-	scale := textScale(&m.Style)
-	width := float32(m.Bounds.Dx() - 2*m.Style.Padding)
-	if !m.Style.Wrap {
-		width = 0
-	}
-	lines := 1
-	for _, text := range m.Items {
-		n := 0
-		for range face.Wrap(text, width, scale) {
-			n++
-		}
-		lines = max(lines, n)
-	}
-	row := int(math.Ceil(float64(float32(lines*face.LineHeight())*scale))) + 2*m.Style.Padding
-	m.Bounds.Max.Y = m.Bounds.Min.Y + row*max(len(m.Items), 1)
-}
-
-// Draw paints the menu box and each item as a row with centered text, the
-// selected one with the Hot color.
-func (m *Menu) Draw(canvas engine.Canvas, face font.Face) {
-	drawBox(canvas, m.Bounds, m.Style.Fill, &m.Style)
-	if len(m.Items) == 0 {
-		return
-	}
-	height := m.rowHeight()
-	for i, text := range m.Items {
-		row := image.Rect(
-			m.Bounds.Min.X,
-			m.Bounds.Min.Y+i*height,
-			m.Bounds.Max.X,
-			m.Bounds.Min.Y+(i+1)*height,
-		)
-		if i == m.Selected {
-			// Keep the highlight inside the menu's border.
-			r := row.Intersect(m.Bounds.Inset(max(m.Style.BorderWidth, 0)))
-			canvas.Rect(float32(r.Min.X), float32(r.Min.Y), float32(r.Dx()), float32(r.Dy()), m.Style.Hot)
-		}
-		drawText(canvas, face, row, text, true, &m.Style)
-	}
 }
 
 // Meter is a horizontal bar filled from the left by Fraction, such as health.

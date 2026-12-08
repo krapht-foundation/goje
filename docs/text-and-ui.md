@@ -117,52 +117,35 @@ The editor refuses a font with an `advances` list that differs from the cell wid
 
 ## Read a name or a code from the keys
 
-A host reports no typed text. Which character a key types depends on the keyboard layout and on an input method, so it is not a function of the keys, and a replay could only record it as text of any length, which the [replay format](../specs/replay-v1.md) has no field for. A game that needs a short name, a room code, or a search word reads it from the keys, which the engine reports by position as on a US keyboard and a replay records: the letters are in `engine.Keys` and `engine.MoreKeys`, the digits in `Key1` to `Key9` and `Key0`, and `KeyBackspace`, `KeyEnter`, and `KeyEscape` edit and finish. `engine.Repeater` gives the repeat that holding a key needs, counted in ticks.
+A host reports no typed text. Which character a key types depends on the keyboard layout and on an input method, so it is not a function of the keys, and a replay could only record it as text of any length, which the [replay format](../specs/replay-v1.md) has no field for. A game that needs a short name, a room code, or a search word reads it from the keys, which the engine reports by position as on a US keyboard and a replay records. `engine.Typing` does that for you, tick by tick. It is key-based and not a text input: it types the letters, the digits, Space, and the punctuation keys by the US layout, with Shift giving capitals and the shifted symbols, so a player on another layout types the letters of the physical keys, and it knows nothing of caps lock, accents, an input method, or the clipboard. What it gives is deterministic: the same recorded keys type the same text on every target, and a game that uses it replays and rolls back like any other.
 
 ```go
-// typed returns the capital letters and digits that the keys acting this tick type.
-func typed(keys engine.Keys, more engine.MoreKeys) []byte {
-	var out []byte
-	for _, l := range [...]struct {
-		key  engine.Keys
-		char byte
-	}{
-		{engine.KeyA, 'A'}, {engine.KeyD, 'D'}, {engine.KeyF, 'F'}, {engine.KeyH, 'H'},
-		{engine.KeyR, 'R'}, {engine.KeyS, 'S'}, {engine.KeyW, 'W'},
-	} {
-		if keys.Has(l.key) {
-			out = append(out, l.char)
-		}
-	}
-	for i := range len(engine.MoreKeyLetters) {
-		if more.Has(engine.KeyB << i) { // The letters of MoreKeys are in the order of MoreKeyLetters.
-			out = append(out, engine.MoreKeyLetters[i])
-		}
-	}
-	for i := range 9 {
-		if keys.Has(engine.Key1 << i) {
-			out = append(out, byte('1'+i))
-		}
-	}
-	if more.Has(engine.Key0) {
-		out = append(out, '0')
-	}
-	return out
+type entry struct {
+	typing engine.Typing // A held key repeats after 30 ticks, then every 4; set typing.Repeater to change that.
+	buf    []rune        // Reused by every Step.
+	text   []rune
+	limit  int
 }
 
 func (s *entry) Update(tick engine.Tick) (engine.Transition, error) {
-	keys, more := s.repeat.Step(&tick.Input) // A held key repeats after 30 ticks, then every 4.
-	if len(s.text) < s.limit {
-		s.text = append(s.text, typed(keys, more)...)
+	typed := s.typing.Step(&tick.Input, s.buf)
+	s.buf = typed.Runes
+	for _, r := range typed.Runes {
+		if len(s.text) < s.limit && (unicode.IsLetter(r) || unicode.IsDigit(r)) {
+			s.text = append(s.text, unicode.ToUpper(r))
+		}
 	}
-	if more.Has(engine.KeyBackspace) && len(s.text) > 0 {
-		s.text = s.text[:len(s.text)-1]
+	if typed.Backspace && len(s.text) > 0 {
+		s.text = s.text[:len(s.text)-1] // A held Backspace deletes a character per repeat.
+	}
+	if typed.Enter {
+		return s.submit(string(s.text))
 	}
 	return engine.Transition{}, nil
 }
 ```
 
-Because the text is a function of the recorded keys, a game that does this replays and rolls back like any other. It does not give lowercase letters, accents, other layouts' letters, or an input method; keep the player's name to the characters you list, as above, and let a guest take a code that is longer or more complex from the page's URL or an environment variable, as the online trial did. A typed-text field in `Input` is a later decision, to be made with a game that needs it.
+`Typed.Runes` lists the characters that acted this tick, which can be several when keys go down together; `Input` has no order between them, so they come in the order of the key bits. `Typed.Backspace` is true on the press and on each repeat, and `Typed.Enter` on the press only. Keep the player's name to the characters you list, as above, because the keys do not give accents or other layouts' letters, and let a guest take a code that is longer or more complex from the page's URL or an environment variable, as the online trial did. `Input` has no typed-text field and the recording format has no place for one; that is a later decision, to be made with a game that needs it.
 
 ## Build a HUD and menus
 
@@ -190,6 +173,9 @@ s.menu.Draw(canvas, s.face)
 - `Panel` draws a filled, bordered box. `Label` draws text, vertically centered and `Padding` from the left edge of its bounds, with no background. `Meter` draws a bar filled from the left by `Fraction`, clamped to 0–1. These three have no `Update`, and `Panel` and `Meter` draw no text, so their `Draw` takes only the canvas.
 - `Button.Update` returns true in the tick when a primary press lands inside the button, or when the south face button of a gamepad goes down while the pointer is inside. `Hot` is true while the pointer is inside, and `Down` is true while the primary button, or the south face button after a gamepad click, stays held after a press inside, even if the pointer leaves. `Draw` fills the button with the `Down`, `Hot`, or `Fill` color, in that priority, and centers its text.
 - `Menu` divides its height into one equal row per item; pixels left over at the bottom belong to no item. **Arrow Up** and **Arrow Down** move `Selected` and wrap around, and so do the up and down directions of a gamepad's D-pad and of its left stick leaned at least halfway; a held direction moves one step. Moving the pointer over an item selects it, while a pointer that rests does not override the arrow keys. **Enter**, a gamepad's south face button, or a primary press on an item activates it, and `Update` returns its index, or -1 when nothing was activated. A press wins over **Enter** in the same tick. **Escape** or a gamepad's east face button sets the second result, so the scene can close the menu. The selected row is drawn with the `Hot` color.
+- A menu with more items than its box holds scrolls. Set `Menu.RowHeight` to the height of a row, and the box shows as many rows as fit, so a settings menu of 17 rows of 15 pixels in a 270-pixel box needs no hand-resized bounds. `Offset` is the first visible item, `Scroll(rows)` scrolls by hand, the mouse wheel scrolls a row per notch while the pointer is over the menu, and the arrow keys and gamepad scroll to keep the selection visible. A menu that scrolls draws a thin bar at its right edge in the `Border` color. With `RowHeight` at 0 the rows divide the height, as above, and nothing scrolls. `Fit` uses `RowHeight` when it is set and then shows every item.
+- `Menu.Icon` draws an icon per item: it gets a square at the left of the row, as tall as the row less the padding on each side, and the label is centered in the rest. `Menu.DrawItem` draws a whole row, for a level card or a row with a value: it gets the face, the item, the row's rectangle, and whether it is selected, after the menu has drawn the highlight, and the label and `Icon` are then not drawn. Both are nil by default, and a menu without them, and without `RowHeight`, draws exactly as before.
+- `Menu.Keys` changes the keyboard of a menu. Its `Up`, `Down`, and `Accept` fields take an `engine.Key` each, which a game that rebinds its keys sets from its bindings (`action.Map.Keys`) so that the menu follows them; a zero field keeps the default key. `Cancel` adds a key to Escape. With `Repeat` set, a held `Up` or `Down` key moves the selection again after `RepeatDelay` ticks and then every `RepeatRate`, as `engine.Repeater` does, so a menu feels like the game it is in. The zero `MenuKeys` is the behavior described above.
 - Widgets find gamepad presses by comparing each `Update` with the previous one, because `Input` carries pad state, not edges. Every connected pad counts. The first `Update` of a new widget value only records the pads, so a button still held from the press that opened a menu does not act on it. A scene that stops updating a widget while it is hidden should assign a new value when it shows the widget again; otherwise a button that was down when the widget was hidden needs to be released before it acts.
 - Every widget's `Contains(x, y)` uses the same rule: a point is inside when it is at or right of the left edge and left of the right edge, and likewise vertically. Adjacent widgets therefore never both claim a point.
 - Before you treat a press as a click on the game world, ask the widgets under it. A press on the HUD should not also order a unit:

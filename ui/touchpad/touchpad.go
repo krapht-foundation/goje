@@ -99,10 +99,11 @@ func (p *Pad) Released(i int) bool { return bit(p.released, i) }
 
 func bit(set uint32, i int) bool { return i >= 0 && i < MaxButtons && set>>i&1 != 0 }
 
-// Contains reports whether a logical point is on any button, so that a press on a button is not
-// also a tap on the world behind it.
+// Contains reports whether a logical point is on any button of an Active pad, so that a press on
+// a button is not also a tap on the world behind it. An inactive pad is not drawn and takes no
+// press, so it contains no point and never swallows a tap.
 func (p *Pad) Contains(x, y float64) bool {
-	return p.hit(x, y, min(len(p.Buttons), MaxButtons)) != 0
+	return p.Active && p.hit(x, y, min(len(p.Buttons), MaxButtons)) != 0
 }
 
 // DefaultStyle returns the look of an on-screen pad: translucent white buttons with white
