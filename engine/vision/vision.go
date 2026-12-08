@@ -8,7 +8,8 @@
 // What blocks sight, who views from where, and what a game does with the
 // result belong to the game. The skirmish simulation in examples/skirmish uses
 // it for fog of war. See specs/vision-m15.md for the contract and RFC 0016 for
-// the design.
+// the design. CastLit adds a light radius to Cast, and Explored remembers the cells a game has
+// seen.
 package vision
 
 import (

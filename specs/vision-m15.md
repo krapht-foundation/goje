@@ -42,6 +42,14 @@ For two open cells `a` and `b` on one board with one radius, `Cast` from `a` vis
 - `Cells(viewer)` returns the row-major indices of the cells a viewer sees, in the order `Cast` visited them, until the next change to the Field.
 - `NewField` sizes each viewer's list for `min((2r + 1)², width × height)` cells, which bounds every cast, so the Field never allocates afterward. A Field is for one goroutine.
 
+## Light and memory
+
+These additions follow the first release of the package and change nothing before them.
+
+- `vision.CastLit(origin, radius, lightRadius, blocked, visit func(x, y int, lit bool))` calls `visit` for exactly the cells, and in exactly the order, in which `Cast(origin, radius, blocked, ...)` does, and passes `lit` as true when `dx² + dy² ≤ lightRadius²`. A `lightRadius` of zero or less lights only the origin. It allocates nothing.
+- `vision.NewExplored(width, height)` makes a set of cells for a grid of 1 to 128 cells on each side. `Mark(x, y)` adds a cell and ignores one off the grid, `Has(x, y)` tests a cell and is false off the grid, `Count` counts the cells, `Clear` empties the set, and `Size` returns the grid size. `Merge(field)` adds every cell with a viewer count above zero and returns how many were new, or an error when the field's grid has another size. Nothing allocates after `NewExplored`.
+- `AppendBinary`, `MarshalBinary`, and `UnmarshalBinary` use one format: the width minus one and the height minus one as one byte each, then the cells in row-major order, bit `y × width + x` at bit `i mod 8` of byte `⌊i / 8⌋`, `⌈width × height / 8⌉` bytes, with the unused bits of the last byte zero. `UnmarshalBinary` rejects data of any other length, a size above 128 on a side, and an unused bit that is set, so equal sets have equal bytes and accepted bytes encode back to themselves.
+
 ## Skirmish rules
 
 `skirmish.Sim.EnableVision(VisionConfig{Radius, Blocked, GuardsExplore})` turns vision on. It must be called before the first `Step` and only once, the radius must be 1 to 181, and `Blocked` must be nil or hold one entry per cell of the board, row-major; otherwise it returns an error and changes nothing. Vision is off by default, and while it is off the simulation, its trace, and its snapshot are exactly those of the [M13 and M14 contract](skirmish-m13.md). `Blocked` and `GuardsExplore` are M17 additions; left at their zero values, every M15 trace and snapshot is unchanged.
@@ -96,6 +104,7 @@ Events are output. They are not in the trace, a snapshot, or a hash, and reading
 - Events are checked for each kind with vision on and off, for positions, for health lost per hit, and for an empty list after a quiet tick, and reading them leaves the trace and snapshot of a run unchanged.
 - The M13 and M14 traces of the skirmish tests, the benchmark, and the playground are unchanged. A recorded history with vision on has a pinned trace, order results, and explored count that `make test-wasm` reproduces under WebAssembly.
 - M17 tests check that a `Blocked` cell hides from both sides like a wall and does not stop a route, that a mask of the wrong size is refused, that the guards remember cells only with `GuardsExplore` and `Explored` equals `ExploredBy` for the scouts, and, over seeded histories with human guards that explore, that each team's explored set only grows, covers what the team sees, and survives `Restore`. The pinned M15 trace is unchanged.
+- `CastLit` is compared with `Cast` for the same cells and order and with the light-radius test for lightRadius from below zero to above the radius, and `Cast` with `Mark` allocates nothing. `Explored` is tested for marks off the grid, `Merge` against a `Field` and a field of another size, the binary round trip and each rejection, and fuzzed so that whatever `UnmarshalBinary` accepts encodes to the same bytes. A golden map of a torch-lit room, a lit room seen through a doorway, and the remembered cells after three moves is pinned in `engine/vision/explored_test.go`.
 
 ## Measurements
 

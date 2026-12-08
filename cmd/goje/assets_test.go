@@ -179,3 +179,42 @@ func TestAssetsArguments(t *testing.T) {
 		t.Errorf("goje assets in a directory without assets.json: %v", err)
 	}
 }
+
+// TestAssetsForAProjectWithOnlyGojeJSON runs the command on the directory that goje new writes,
+// which has a goje.json and no assets.json.
+func TestAssetsForAProjectWithOnlyGojeJSON(t *testing.T) {
+	t.Parallel()
+	dir := assetDir(t)
+	if err := os.Remove(filepath.Join(dir, "assets.json")); err != nil {
+		t.Fatal(err)
+	}
+	project := `{"version":1,"level":"arena.json","ground":"floor.png"}`
+	if err := os.WriteFile(filepath.Join(dir, "goje.json"), []byte(project), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := assetsCommand([]string{dir}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "ground ground floor.png at ") {
+		t.Errorf("report lacks the ground:\n%s", out.String())
+	}
+	if err := assetsCommand([]string{"-check", dir}, &bytes.Buffer{}); err != nil {
+		t.Errorf("-check after the lock was written: %v", err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(dir, "floor.png"),
+		tilePNG(t, color.NRGBA{G: 255, A: 255}),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := assetsCommand([]string{"-check", dir}, &bytes.Buffer{}); err == nil ||
+		!strings.Contains(err.Error(), "floor.png") {
+		t.Errorf("-check after a change: %v, want the file named", err)
+	}
+	// The build check still looks only for assets.json, so a project builds as before.
+	if err := checkAssets(dir); err != nil {
+		t.Errorf("checkAssets on a project without assets.json: %v", err)
+	}
+}

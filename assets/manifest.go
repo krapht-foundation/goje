@@ -42,16 +42,21 @@ const (
 	KindStrings Kind = "strings"
 	// KindSound is a WAV file.
 	KindSound Kind = "sound"
+	// KindGround is a PNG of the ground size that goje.json declares, 32 × 16 pixels by default.
+	// The root must hold a valid project.
+	KindGround Kind = "ground"
+	// KindScore is a music score JSON file, as [audio.DecodeScore] reads it.
+	KindScore Kind = "score"
 )
 
 // exts returns the extensions that a kind's path takes and its files have.
 func (k Kind) exts() (pathExt string, fileExts []string, ok bool) {
 	switch k {
-	case KindImage, KindTile:
+	case KindImage, KindTile, KindGround:
 		return ".png", []string{".png"}, true
 	case KindSheet:
 		return "", []string{".png", ".json"}, true
-	case KindLevel, KindStrings:
+	case KindLevel, KindStrings, KindScore:
 		return ".json", []string{".json"}, true
 	case KindSound:
 		return ".wav", []string{".wav"}, true

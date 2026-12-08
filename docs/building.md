@@ -33,7 +33,7 @@ A game does not need a `goje.json`: the command builds one without it. If the pa
 
 ## Run while you develop
 
-`goje dev [-target web|desktop] [-assets DIR] [-addr ADDRESS] [PACKAGE]` builds the package with the tag `goje_dev` and runs it with its assets read from a directory, so that a changed file reaches the running game without a restart. On the web it serves the page, `game.wasm`, and the assets directory from a loopback address, `127.0.0.1:8090` by default. On desktop it runs the game with `GOJE_ASSETS` set. `goje assets [-check] [DIR]` checks a directory's assets and writes `assets.lock.json`. The [asset guide](assets.md#reload-while-you-develop) has the details.
+`goje dev [-target web|desktop] [-assets DIR] [-addr ADDRESS] [PACKAGE]` builds the package with the tag `goje_dev` and runs it with its assets read from a directory, so that a changed file reaches the running game without a restart. On the web it serves the page, `game.wasm`, and the assets directory from a loopback address, `127.0.0.1:8090` by default. On desktop it runs the game with `GOJE_ASSETS` set. `goje assets [-check] [DIR]` checks a directory's assets, or the project in its `goje.json` when it has no `assets.json`, and writes `assets.lock.json`. The [asset guide](assets.md#reload-while-you-develop) has the details.
 
 ## What you get
 

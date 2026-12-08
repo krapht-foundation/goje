@@ -32,6 +32,14 @@ A game declares its assets in `assets.json`. The `assets` package loads them, a 
 | `level` | A JSON path | The JSON | [`level.Decode`](level-v4.md) |
 | `strings` | A JSON path | The JSON | [`locale.Decode`](strings-v1.md), and each locale must have every word of the default |
 | `sound` | A WAV path | The WAV | [`audio.DecodeWAV`](../audio/wav.go) |
+| `ground` | A PNG path | The PNG | `tile.DecodeSized` at the `groundSize` of the root's [project](project-v1.md#ground-size), 32 × 16 pixels without one. The root must hold a `goje.json` that `project.Load` accepts |
+| `score` | A JSON path | The JSON | [`audio.DecodeScore`](../audio/score.go), at most `audio.MaxScoreBytes` |
+
+The `ground` and `score` kinds were added after the first release of the format. The manifest `version` stays `1`: a reader that does not know a kind already rejects it as an unknown kind, so it refuses a manifest that uses one and reads every manifest without one as before. A `ground` asset joins the packed images like a `tile`, and `Bundle.At` and `Bundle.Rect` accept it. `Bundle.Score(name)` returns a `score` asset.
+
+### A project without a manifest
+
+If the root has no `assets.json` and has a `goje.json`, `Load` validates the project with `project.Load` and derives the manifest from the project's own paths: one `level` asset (kind `level`) named `level` for each entry of `Project.Levels` when the project has one level, as every project did before version 3 of the project manifest; for a project with several `levels`, one asset for each, named after the stem of its path, lowercase, with `-` replaced by `_`, an `l` in front of a stem that does not start with a letter, at most 29 bytes, and `_2`, `_3`, and so on added to keep names unique, also against `ground` and `autotile`; then `ground` (kind `ground`) and, when the project has an `autotile` path, `autotile` (kind `image`, for either layout). The ground and autotile paths are read from `goje.json` after `project.Load` accepted it. The manifest's bytes, path, and digest in the bundle and in the lock are those of `goje.json`, so the lock names `goje.json` and `Version` hashes it. A root that has an `assets.json` is read only through it, whatever else it holds, and a root that has neither fails with an error that names both files.
 
 - A path follows the [project manifest's path rules](project-v1.md): relative, at most 128 bytes, `/` between components, each starting with a lowercase letter or digit, with the extension of the kind (`.png`, `.json`, or `.wav`; a `sheet` stem has none). Two assets may not name the same file.
 - The files of all assets total at most 64 MiB. The loader reads each file once and does not follow a path outside the root.
@@ -76,8 +84,8 @@ goje assets [-check] [DIR]
 goje dev    [-target web|desktop] [-assets DIR] [-addr ADDRESS] [PACKAGE]
 ```
 
-- `goje assets` loads `DIR/assets.json` (default `.`) with `assets.Load` ignoring the lock, and writes `assets.lock.json`. With `-check` it writes nothing and fails if the lock is missing or differs. It prints one line for each asset and the atlas size. An invalid asset exits with status 1, an argument error with status 2.
-- `goje build` and `goje package` run the check when the package directory has `assets.json`, and fail on an invalid asset, a stale lock, or a missing lock. A package without `assets.json` builds as before.
+- `goje assets` loads `DIR/assets.json`, or the project in `DIR/goje.json` when there is no `assets.json` (`DIR` defaults to `.`), with `assets.Load` ignoring the lock, and writes `assets.lock.json`. With `-check` it writes nothing and fails if the lock is missing or differs. It prints one line for each asset and the atlas size. An invalid asset exits with status 1, an argument error with status 2.
+- `goje build` and `goje package` run the check when the package directory has `assets.json`, and fail on an invalid asset, a stale lock, or a missing lock. A package without `assets.json` builds as before, even when it has a `goje.json`.
 - `goje dev` builds the package with the tag `goje_dev`. `-assets` is the directory to read, default the package directory's `assets`, or `.` if it has `assets.json`. With `-target desktop` it runs the game with `GOJE_ASSETS` set to the absolute directory and forwards its exit status. With `-target web`, the default, it serves the generic page of [`goje build`](build-m15.md), `game.wasm`, and the assets directory at `/assets/` on `-addr`, default `127.0.0.1:8090`, and the page adds `assets=/assets/` to its own query. The address must be a loopback IP literal, so `localhost` is refused, or the command exits with status 2. A request for `/` without an `assets` query is redirected to `/?assets=/assets/`, so the generic page needs no change, and the server does not serve `sw.js`, because a service worker would cache an old `game.wasm`. The server answers `HEAD` and `GET` only and sends `Cache-Control: no-store`. It ends on interrupt.
 
 ## Hero
@@ -90,7 +98,7 @@ The limits are those named above. `Load` errors wrap the decoder's error and nam
 
 ## Verification
 
-- Unit tests of every rejection of the manifest, one for each kind, the packing and offsets, the lock bytes and each mismatch, `Bundle.Version`, and the development root's path rules. The watcher tests of the RFC run with a fake file system and a manual clock where possible.
+- Unit tests of every rejection of the manifest, one for each kind (including the ground size and score limits), a project without a manifest, a fuzz test of `Load` over hostile manifests and scores, the packing and offsets, the lock bytes and each mismatch, `Bundle.Version`, and the development root's path rules. The watcher tests of the RFC run with a fake file system and a manual clock where possible.
 - `goje assets` and `goje build` tests: reproducible lock, `-check`, an invalid asset, and a package with no manifest.
 - Host tests of `SetImage` on the driver, and the Chromium and native smokes of the RFC for Hero.
 

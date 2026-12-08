@@ -192,23 +192,23 @@ Use this section to publish a version of the Goje module and toolchain, as oppos
 
 ## Release steps
 
-1. Run the go or no-go list below on the commit to release.
-2. Choose the version by the [rules](../docs/stability.md#version-numbers). When a previous tag exists, run `make api-check BASE=PREVIOUS_TAG` and confirm that the notes list every incompatible change.
-3. Push the tag on that commit. The release workflow packages the playground and Beacon on the three systems and drafts the release with `SHA256SUMS`.
+1. Choose the version by the [rules](../docs/stability.md#version-numbers). When a previous tag exists, run `make api-check BASE=PREVIOUS_TAG` and confirm that the notes list every incompatible change.
+2. Bump the version that readers are told to install, in the release commit and before the tag, because the module's files at the tag are what readers of that version see and a tag is never moved. Change `README.md`, `docs/first-game.md`, `docs/building.md`, `docs/stability.md`, every page in `docs/tutorial/`, and the supported minor release in [`SECURITY.md`](../SECURITY.md) to the new version. `make docs-check` runs `scripts/check-versions.py`, which fails when these pages disagree, and, on a tagged commit, when they name a version older than the highest tag.
+3. Run the go or no-go list below on the release commit, which has the bumped pages.
+4. Push the tag on that commit. The release workflow packages the playground and Beacon on the three systems and drafts the release with `SHA256SUMS`.
 
    ```sh
    git tag vX.Y.Z COMMIT
    git push origin vX.Y.Z
    ```
 
-4. Write the notes: the changes, every incompatible change, every moved hash, a raised Go version, and a statement of what is signed.
-5. Publish the draft, then run the post-publish check. The first run may need a few minutes while the module proxy learns of the tag.
+5. Write the notes: the changes, every incompatible change, every moved hash, a raised Go version, and a statement of what is signed.
+6. Publish the draft, then run the post-publish check. The first run may need a few minutes while the module proxy learns of the tag. It changes no file of the repository, so a failure here is answered with a new patch release.
 
    ```sh
    scripts/smoke-goje-new-release.sh vX.Y.Z
    ```
 
-6. Update the supported version in [`SECURITY.md`](../SECURITY.md).
 7. Close the registry entries that the release settles, with the tag in the entry.
 
 A tag is never moved or deleted. A bad release is answered with a newer patch release and a `retract` line in `go.mod`.
@@ -228,7 +228,7 @@ Every answer is yes for a go. Record each answer with its evidence.
 
 2. The pinned hashes hold on `amd64`: `make test-linux-amd64`.
 3. The tier test passes, `make api-check BASE=PREVIOUS_TAG` has been run when a previous tag exists, and the notes list every incompatible change: `go test ./cmd/goje`.
-4. The documentation is current: `make docs-check`, and every specification and guide that the release changes was updated.
+4. The documentation is current: `make docs-check`, which includes the version pages of step 2 of the release steps, and every specification and guide that the release changes was updated.
 5. `goje new` built with a version writes no `replace` and a `go` line equal to Goje's minimum, and the rehearsal with a local mirror passes: `go test ./cmd/goje` and the rehearsal of `scripts/smoke-goje-new-release.sh` against a local git mirror of a temporary tag.
 6. `govulncheck` reports nothing reachable: `make vuln`.
 7. No private security report affecting the release is unresolved. Evidence: the maintainer's statement.

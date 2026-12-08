@@ -107,7 +107,7 @@ func diffLock(want, got *lockFile) error {
 	case got.Version != want.Version:
 		return stale("version is %d, want %d", got.Version, want.Version)
 	case got.Manifest != want.Manifest:
-		return stale("%s changed", ManifestName)
+		return stale("%s changed", want.Manifest.Path)
 	}
 	for i, a := range want.Assets {
 		if i >= len(got.Assets) {

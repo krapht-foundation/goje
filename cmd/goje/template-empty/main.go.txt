@@ -1,0 +1,34 @@
+// Command {{.Name}} is a Goje game. It opens an empty window: add your rules to the scene.
+package main
+
+import (
+	"context"
+	"image/color"
+	"log"
+
+	"github.com/krapht-foundation/goje/engine"
+	"github.com/krapht-foundation/goje/platform"
+)
+
+var background = color.NRGBA{R: 20, G: 28, B: 41, A: 255}
+
+func main() {
+	config := platform.Config{Title: "{{.Name}}", Width: 640, Height: 360}
+	factory := func() engine.Scene { return &scene{} }
+	if err := platform.Run(context.Background(), config, factory); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// scene is the whole game. Keep its state in fields and change it only in Update.
+type scene struct{}
+
+func (*scene) Enter() error { return nil }
+
+func (*scene) Exit() {}
+
+// Update runs once per tick, 60 times a second, with the input of that tick.
+func (*scene) Update(engine.Tick) (engine.Transition, error) { return engine.Transition{}, nil }
+
+// Draw records the frame. It never changes the game.
+func (*scene) Draw(canvas engine.Canvas) { canvas.Clear(background) }

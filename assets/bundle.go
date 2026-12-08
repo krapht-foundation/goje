@@ -1,4 +1,5 @@
-// Package assets loads a game's assets from an assets.json manifest: it validates every file with
+// Package assets loads a game's assets from an assets.json manifest, or from the goje.json of a
+// project that has none: it validates every file with
 // the decoder that the game would use, packs the images into one atlas, and returns them in a
 // read-only [Bundle]. A deterministic lock, assets.lock.json, records the validated set, and a
 // [Watcher] reloads a changed set in a development build. The format and the rules are in
@@ -43,6 +44,7 @@ type asset struct {
 	board   level.Board
 	strings *locale.Table
 	sound   audio.Clip
+	score   audio.Score
 }
 
 // Bundle is a validated, decoded asset set. It is read-only and safe for concurrent reads.
@@ -66,24 +68,24 @@ func Load(root fs.FS) (*Bundle, error) {
 // read, the manifest's first, so that a watcher knows which files to watch after a failure.
 func load(root fs.FS, checkLock bool) (*Bundle, []string, error) {
 	budget := int64(maxTotalBytes)
-	manifest, err := readFile(root, ManifestName, maxManifestBytes)
+	name, manifest, entries, err := readManifest(root)
 	if err != nil {
-		return nil, []string{ManifestName}, err
+		return nil, []string{name}, err
 	}
-	paths := []string{ManifestName}
-	entries, err := decodeManifest(manifest)
-	if err != nil {
-		return nil, paths, fmt.Errorf("%s: %w", ManifestName, err)
-	}
+	paths := []string{name}
 	b := &Bundle{
 		assets: make([]*asset, 0, len(entries)),
 		byName: make(map[string]*asset, len(entries)),
 		manifest: file{
-			path: ManifestName, data: manifest, sum: sha256.Sum256(manifest),
+			path: name, data: manifest, sum: sha256.Sum256(manifest),
 		},
 	}
 	for _, entry := range entries {
 		paths = append(paths, entry.files()...)
+	}
+	groundSize, err := groundSizeOf(root, entries)
+	if err != nil {
+		return nil, paths, err
 	}
 	var images []image.Image
 	for _, entry := range entries {
@@ -96,7 +98,7 @@ func load(root fs.FS, checkLock bool) (*Bundle, []string, error) {
 			budget -= int64(len(data))
 			a.files = append(a.files, file{path: name, data: data, sum: sha256.Sum256(data)})
 		}
-		pixels, err := a.decode()
+		pixels, err := a.decode(groundSize)
 		if err != nil {
 			return nil, paths, fmt.Errorf("asset %q (%s): %w", entry.Name, a.files[0].path, err)
 		}
@@ -144,7 +146,7 @@ func readFile(root fs.FS, name string, limit int64) ([]byte, error) {
 
 // decode validates the asset's files and keeps the decoded form. It returns the asset's image
 // for packing, or nil for a kind without one.
-func (a *asset) decode() (image.Image, error) {
+func (a *asset) decode(groundSize image.Point) (image.Image, error) {
 	r := bytes.NewReader(a.files[0].data)
 	var err error
 	switch a.Kind {
@@ -152,6 +154,8 @@ func (a *asset) decode() (image.Image, error) {
 		return decodeImage(a.files[0].data)
 	case KindTile:
 		return tile.Decode(r)
+	case KindGround:
+		return tile.DecodeSized(r, groundSize.X, groundSize.Y)
 	case KindSheet:
 		if a.sheet, err = sprite.Decode(r, bytes.NewReader(a.files[1].data)); err != nil {
 			return nil, err
@@ -166,6 +170,8 @@ func (a *asset) decode() (image.Image, error) {
 		}
 	case KindSound:
 		a.sound, err = audio.DecodeWAV(r)
+	case KindScore:
+		a.score, err = audio.DecodeScore(a.files[0].data)
 	}
 	return nil, err
 }
@@ -234,18 +240,18 @@ func (b *Bundle) lookup(name string, kinds ...Kind) (*asset, bool) {
 	return a, true
 }
 
-// At returns the offset of an image, tile, or sheet asset in the atlas.
+// At returns the offset of an image, tile, ground, or sheet asset in the atlas.
 func (b *Bundle) At(name string) (image.Point, bool) {
-	a, ok := b.lookup(name, KindImage, KindTile, KindSheet)
+	a, ok := b.lookup(name, KindImage, KindTile, KindGround, KindSheet)
 	if !ok {
 		return image.Point{}, false
 	}
 	return a.at, true
 }
 
-// Rect returns the rectangle of an image, tile, or sheet asset in the atlas.
+// Rect returns the rectangle of an image, tile, ground, or sheet asset in the atlas.
 func (b *Bundle) Rect(name string) (image.Rectangle, bool) {
-	a, ok := b.lookup(name, KindImage, KindTile, KindSheet)
+	a, ok := b.lookup(name, KindImage, KindTile, KindGround, KindSheet)
 	if !ok {
 		return image.Rectangle{}, false
 	}
@@ -287,6 +293,15 @@ func (b *Bundle) Sound(name string) (audio.Clip, bool) {
 		return audio.Clip{}, false
 	}
 	return a.sound, true
+}
+
+// Score returns a score asset. Render it with [audio.RenderScore].
+func (b *Bundle) Score(name string) (audio.Score, bool) {
+	a, ok := b.lookup(name, KindScore)
+	if !ok {
+		return audio.Score{}, false
+	}
+	return a.score, true
 }
 
 // File returns the bytes of one file of an asset, selected by its extension: ".png" or ".json" for

@@ -20,5 +20,11 @@ trap 'rm -rf "$tmp"' EXIT
   "$go" mod tidy
   "$go" run "$repo/cmd/projectcheck" assets
   "$tmp/goje" build -target web -o "$tmp/dist"
+  # The empty scaffold has no assets, and must tidy and build the same way.
+  cd "$tmp"
+  ./goje new -empty -replace "$repo" blank
+  cd blank
+  "$go" mod tidy
+  "$tmp/goje" build -target web -o "$tmp/blank-dist"
 )
 "$node" scripts/smoke-new.mjs "$tmp/dist/web"

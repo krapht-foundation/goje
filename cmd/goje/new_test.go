@@ -313,3 +313,66 @@ func TestRelativeToKeepsTheAbsolutePathUnlessTheCheckoutIsInsideOrBesideTheGame(
 		}
 	}
 }
+
+func TestNewAcceptsFlagsAfterTheName(t *testing.T) {
+	root := checkout(t)
+	t.Chdir(t.TempDir())
+	if err := newGame(
+		[]string{"depths", "-replace", root, "-module", "example.org/depths"},
+		&bytes.Buffer{},
+	); err != nil {
+		t.Fatal(err)
+	}
+	gomod, err := os.ReadFile("depths/go.mod")
+	if err != nil || !strings.HasPrefix(string(gomod), "module example.org/depths\n") {
+		t.Errorf("go.mod = %q, %v", gomod, err)
+	}
+	err = newGame([]string{"one", "two"}, &bytes.Buffer{})
+	if !errors.Is(err, errUsage) || !strings.Contains(err.Error(), `"two" is another argument`) {
+		t.Errorf("two names: %v, want an error that names the extra argument", err)
+	}
+	if err = newGame(
+		[]string{"-module", "example.org/x"},
+		&bytes.Buffer{},
+	); !errors.Is(
+		err,
+		errUsage,
+	) ||
+		!strings.Contains(err.Error(), "needs a game name") {
+		t.Errorf("no name: %v", err)
+	}
+}
+
+func TestNewEmptyWritesNoSampleAssets(t *testing.T) {
+	root := checkout(t)
+	t.Chdir(t.TempDir())
+	if err := newGame([]string{"-empty", "-replace", root, "blank"}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("blank/assets"); err == nil {
+		t.Error("-empty wrote an assets directory")
+	}
+	source, err := os.ReadFile("blank/main.go")
+	if err != nil || !strings.Contains(string(source), "Command blank is a Goje game") ||
+		strings.Contains(string(source), "tomato") || strings.Contains(string(source), "{{") {
+		t.Errorf("main.go = %.200s, %v", source, err)
+	}
+	for _, file := range []string{"README.md", ".gitignore", "go.mod"} {
+		if _, err = os.Stat(filepath.Join("blank", file)); err != nil {
+			t.Error(err)
+		}
+	}
+	if testing.Short() {
+		return
+	}
+	// The scene must compile for the desktop and the web, as the default scaffold does. The
+	// go.work that -replace writes supplies the dependencies without the network.
+	for _, env := range [][]string{nil, {"GOOS=js", "GOARCH=wasm"}} {
+		cmd := exec.CommandContext(t.Context(), "go", "vet", ".")
+		cmd.Dir = "blank"
+		cmd.Env = append(os.Environ(), env...)
+		if out, runErr := cmd.CombinedOutput(); runErr != nil {
+			t.Fatalf("go vet %v: %v\n%s", env, runErr, out)
+		}
+	}
+}

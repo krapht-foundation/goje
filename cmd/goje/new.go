@@ -30,25 +30,42 @@ var gojeVersion = goje
 // keeps the toolchain from compiling it as part of this command, and .gitignore.txt keeps
 // git from reading it as this repository's own rules. The all: prefix embeds dot files.
 //
-//go:embed all:template
+// template-empty is the same for `goje new -empty`: one empty scene and no assets.
+//
+//go:embed all:template all:template-empty
 var scaffold embed.FS
 
 // A module path is lowercase elements separated by slashes; the first has a dot or not.
 var modulePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*(/[a-z0-9][a-z0-9._-]*)*$`)
 
-// newGame implements `goje new [-module PATH] [-replace DIR] NAME`.
+// newGame implements `goje new [-module PATH] [-replace DIR] [-empty] NAME`. Flags may also
+// follow the name, as in `goje new NAME -module PATH`: Go's flag package stops at the first
+// argument that is not a flag, so the arguments after the name are parsed again. A game name
+// starts with a letter, so no name can be mistaken for a flag.
 func newGame(args []string, log io.Writer) error {
 	set := flag.NewFlagSet("goje new", flag.ContinueOnError)
 	set.SetOutput(io.Discard)
 	module := set.String("module", "", "Go module path; defaults to example.com/NAME")
 	replace := set.String("replace", "", "Goje checkout to use instead of a released version")
+	empty := set.Bool(
+		"empty",
+		false,
+		"write a scene with no sample assets instead of the tomato demo",
+	)
 	if err := set.Parse(args); err != nil {
 		return fmt.Errorf("%w: %w", errUsage, err)
 	}
-	if set.NArg() != 1 {
-		return fmt.Errorf("%w: new needs one game name", errUsage)
+	if set.NArg() == 0 {
+		return fmt.Errorf("%w: new needs a game name", errUsage)
 	}
 	name := set.Arg(0)
+	if err := set.Parse(set.Args()[1:]); err != nil {
+		return fmt.Errorf("%w: %w", errUsage, err)
+	}
+	if set.NArg() != 0 {
+		return fmt.Errorf("%w: new takes one game name, and %q is another argument; "+
+			"flags may come before or after the name", errUsage, set.Arg(0))
+	}
 	if !namePattern.MatchString(name) {
 		return fmt.Errorf(
 			"%w: name %q must match [a-z][a-z0-9-]* and have at most 32 bytes",
@@ -63,11 +80,15 @@ func newGame(args []string, log io.Writer) error {
 		return fmt.Errorf("%w: -module %q must be lowercase path elements separated by slashes",
 			errUsage, *module)
 	}
+	tree := "template"
+	if *empty {
+		tree = "template-empty"
+	}
 	gomod, gowork, dir, err := goMod(*module, *replace, name)
 	if err != nil {
 		return err
 	}
-	if writeErr := writeScaffold(name, gomod, gowork); writeErr != nil {
+	if writeErr := writeScaffold(name, tree, gomod, gowork); writeErr != nil {
 		return writeErr
 	}
 	// A game made with -replace has a go.work that supplies Goje's dependencies, so it builds
@@ -163,11 +184,12 @@ func relativeTo(game, dir string) string {
 	return "./" + rel
 }
 
-// writeScaffold creates the game's directory. It refuses a directory that has anything in
+// writeScaffold creates the game's directory from the embedded tree root. It refuses a directory
+// that has anything in
 // it, and removes what it wrote if it fails partway.
 //
 //nolint:gosec // A new project's files and directories are meant to be shared, so they are not private.
-func writeScaffold(name string, gomod, gowork []byte) (err error) {
+func writeScaffold(name, root string, gomod, gowork []byte) (err error) {
 	entries, readErr := os.ReadDir(name)
 	if readErr == nil && len(entries) > 0 {
 		return fmt.Errorf("%s already exists and is not empty", name)
@@ -191,11 +213,11 @@ func writeScaffold(name string, gomod, gowork []byte) (err error) {
 			return fmt.Errorf("write go.work: %w", writeErr)
 		}
 	}
-	err = fs.WalkDir(scaffold, "template", func(file string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil || file == "template" {
+	err = fs.WalkDir(scaffold, root, func(file string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil || file == root {
 			return walkErr
 		}
-		dest := filepath.Join(name, filepath.FromSlash(strings.TrimPrefix(file, "template/")))
+		dest := filepath.Join(name, filepath.FromSlash(strings.TrimPrefix(file, root+"/")))
 		if entry.IsDir() {
 			return os.MkdirAll(dest, 0o755)
 		}

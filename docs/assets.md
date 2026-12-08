@@ -28,6 +28,10 @@ Each asset has a `name`, a `kind`, and a `path`, and nothing else. A name is one
 | `level` | A `.json` file | A [level](levels.md) |
 | `strings` | A `.json` file | A [string table](../specs/strings-v1.md) in which every locale has every key of the default locale |
 | `sound` | A `.wav` file | Mono, 48 kHz, signed 16-bit PCM of at most three seconds |
+| `ground` | A `.png` file | A PNG of the `groundSize` that the `goje.json` in the same directory declares, 32 × 16 pixels without one, such as the 16 × 16 ground of a square game. The directory must hold a valid [project](../specs/project-v1.md) |
+| `score` | A `.json` file | A music [score](../specs/music-m17.md), which `Bundle.Score` returns and `audio.RenderScore` plays |
+
+A game with a `goje.json` can leave the manifest out. In a directory that has a `goje.json` and no `assets.json`, `assets.Load` and `goje assets` check the project itself: its level, its ground tile at the declared size, and its autotile sheet, which they name `level`, `ground`, and `autotile`. A project that lists several `levels` gets one `level` asset for each, named after the file's stem in lowercase with `-` written as `_` and an `l` in front of a stem that starts with a digit, and made unique with a suffix such as `_2`. The lock then records `goje.json` as its manifest. Write an `assets.json` as well when the game also has sheets, sounds, scores, or other images, and name the project's ground there with the `ground` kind, which keeps one tool and one lock for the whole directory. A directory that has an `assets.json` is read as before.
 
 Two assets cannot name the same file. An unknown field, a repeated field, a `null`, or data after the closing brace makes the manifest invalid.
 
@@ -61,6 +65,7 @@ floor, _ := bundle.Rect("floor")      // The tile's rectangle in the atlas.
 arena, _ := bundle.Level("arena")
 text, _ := bundle.Strings("text")
 swing, _ := bundle.Sound("swing")
+title, _ := bundle.Score("title")     // Render it with audio.RenderScore.
 ```
 
 `Bundle.File(name, ext)` returns the bytes of a file, such as `File("hero", ".json")`. An unknown name or a name of the wrong kind gives a `false` second result and never a panic. `Bundle.Version()` is a 64-bit hash of the files and the manifest: it is equal for equal sets and changes when any file changes. A bundle is read-only and safe to read from several goroutines.
@@ -75,7 +80,7 @@ goje assets ./assets
 
 It prints one line for each asset and the size of the atlas, and it exits with status 1 if an asset is invalid. The lock lists the atlas size, the position of every image, and the SHA-256 of every file and of the manifest. It is the same text for the same assets, so commit it. `goje assets -check` writes nothing and fails if the lock is missing or differs from the files, which suits a continuous integration job.
 
-`assets.Load` compares the files with the lock when the lock exists, and fails with the first difference by name, such as a changed `hero.png`. A directory without a lock is not checked. `goje build` and `goje package` run the same check, without writing, when the package directory has an `assets.json`, so a release cannot ship a file that was not checked. A package without `assets.json` builds as before.
+`assets.Load` compares the files with the lock when the lock exists, and fails with the first difference by name, such as a changed `hero.png`. A directory without a lock is not checked. `goje build` and `goje package` run the same check, without writing, when the package directory has an `assets.json` (a directory with only a `goje.json` is checked by running `goje assets`, and builds as before), so a release cannot ship a file that was not checked. A package without `assets.json` builds as before.
 
 ## Reload while you develop
 

@@ -44,6 +44,28 @@ if field.Visible(x, y) {
 
 `Move` reports whether the viewer's sight changed, and `Cells` lists what it now sees, which is how a game keeps an explored set that only grows. A Field never allocates after `NewField`.
 
+## Carry a light and remember what you saw
+
+A roguelike's torch lights fewer cells than the player can see: a lit room across a dark hall is seen from far away, and the torch lights only the cells near it. `vision.CastLit` is `Cast` with a second radius. It visits the same cells in the same order, and tells `visit` whether each one is within the light radius, by the same test, `dx² + dy² ≤ lightRadius²`. Your game decides which visited cells to draw: the lit ones, and the others that its own light map lights.
+
+```go
+explored, err := vision.NewExplored(width, height) // One bit for each cell.
+if err != nil {
+	return err
+}
+vision.CastLit(hero, 12, 3, walls, func(x, y int, lit bool) {
+	if lit || room.Lit(x, y) {
+		visible.Set(x, y) // What is drawn at full brightness now.
+		explored.Mark(x, y) // Ignores cells off the grid, which Cast may report.
+	}
+})
+if explored.Has(x, y) {
+	// Draw the cell dimmed once it is out of sight.
+}
+```
+
+An `Explored` only grows, until `Clear` for a new level. `explored.Mark` is also a plain visit function for `Cast`, and `explored.Merge(field)` adds every cell that a `Field` sees now and returns how many were new. Neither allocates. `AppendBinary` and `UnmarshalBinary` write and read the set as two size bytes and one bit for each cell, the same bytes on every target, so a game can keep the set in a save or fold it into its state hash; `UnmarshalBinary` rejects any bytes that `AppendBinary` could not have written. The size limits are those of a `Field`, 1 to 128 cells on each side.
+
 ## Fog in the skirmish
 
 The [skirmish simulation](../specs/skirmish-m13.md) uses a Field per team when a game calls `EnableVision` before the first `Step`:
