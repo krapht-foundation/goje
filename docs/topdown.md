@@ -1,6 +1,6 @@
 # Make a top-down game
 
-This guide is for a game on a square grid, seen from above, with a camera that scrolls over a level larger than the screen. Goje's packages were first shaped by isometric games, but nothing in the simulation requires a projection. A flat game needs a few conventions and a few short recipes, which this guide gives. Every snippet was compiled, and the ones that can run headlessly were run.
+This guide is for a game on a square grid, seen from above, with a camera that scrolls over a level larger than the screen. Goje's packages were first shaped by isometric games, but nothing in the simulation requires a projection. A flat game needs a few conventions and a few short recipes, which this guide gives. Every snippet was compiled, and the ones that can run headlessly were run. The camera, the visible cells, the draw order, and the clips by facing are in [`engine/view`](tilemaps.md), [`engine/autotile`](tilemaps.md#join-terrains-with-an-autotile), and [`sprite/anim`](tilemaps.md#play-clips-by-action-and-facing), with the [tile map guide](tilemaps.md).
 
 ## Choose the vertical ranges once
 
@@ -31,74 +31,71 @@ The ground tile is 32 by 16 pixels unless the project says otherwise, which suit
 }
 ```
 
-`project.Load` then requires the ground PNG to be exactly that size and returns it as `Project.GroundSize`. Check a PNG alone with `go run github.com/krapht-foundation/goje/cmd/tilecheck -size 32x32 assets/floor.png`. Draw a 32 by 32 tile in any pixel art editor, because the Tile Maker only makes 32 by 16 tiles. A manifest without `groundSize` is unchanged, so an isometric game keeps the default. The autotile set is made of 32 by 16 tiles, so a manifest cannot have both an `autotile` and another size; a top-down game uses the plain tile.
+`project.Load` then requires the ground PNG to be exactly that size and returns it as `Project.GroundSize`. Check a PNG alone with `go run github.com/krapht-foundation/goje/cmd/tilecheck -size 32x32 assets/floor.png`. Draw a 32 by 32 tile in any pixel art editor, because the Tile Maker only makes 32 by 16 tiles. A manifest without `groundSize` is unchanged, so an isometric game keeps the default. The manifest's autotile set is made of 32 by 16 diamonds, so a manifest cannot have both an `autotile` and another size; a top-down game uses the plain tile here and [`engine/autotile`](tilemaps.md#join-terrains-with-an-autotile) for edges and corners.
 
 ## Scroll with a camera
 
-`engine.Camera` pans and zooms any pixel space, flat or isometric. At `Zoom: 1` with its center in the middle of the view, `canvas.Push(cam.Affine())` moves everything drawn inside the group by the scroll, so a flat world draws in level pixels.
-
-Compute the camera as plain integers, from the hero's position, and clamp it to the level. This is the top-left corner of the view in level pixels, for a level at least as large as the view:
+`view.Camera` in [`engine/view`](../engine/view) follows a point in level pixels, eases toward it, and stays inside the level. It does its arithmetic in fixed point, so a replay reproduces it. At zoom 1 with a whole-pixel offset, `Engine()` returns an `engine.Camera` whose `Affine` moves everything drawn inside a `Push` by the scroll, so a flat world draws in level pixels. The [tile map guide](tilemaps.md#follow-the-hero-with-a-camera) explains the options and how the two cameras work together.
 
 ```go
 const cell, viewW, viewH = 32, 640, 360
 
-func camera(x, y fixed.Num, columns, rows int) (left, top int) {
-	px, py := int(x)*cell>>fixed.Frac, int(y)*cell>>fixed.Frac // cells in 1/256 to pixels
-	return min(max(px-viewW/2, 0), columns*cell-viewW), min(max(py-viewH/2, 0), rows*cell-viewH)
+func newCamera(columns, rows int) (*view.Camera, error) {
+	return view.New(view.Config{
+		Width: viewW, Height: viewH, Bounds: image.Rect(0, 0, columns*cell, rows*cell),
+		Smooth: fixed.FineFromRatio(1, 8), // Ease a little every tick, and clamp to the level.
+	})
+}
+
+func follow(cam *view.Camera, hero fixed.Vec2) { // The hero is in cells, as in the simulation.
+	cam.Follow(fixed.FineVec2{X: hero.X.Fine() * cell, Y: hero.Y.Fine() * cell})
 }
 ```
 
-Goje has no helper that lists the visible cells, so write the loop over the cell range yourself. Draw only what the view can show:
+Call `follow` once per tick. A level smaller than the view on an axis is centered on it. Draw only the cells in view with a `view.Grid`, which lists the visible range and draws layers of tiles in it:
 
 ```go
-func drawGround(c engine.Canvas, left, top, columns, rows int, ground image.Rectangle, size image.Point) {
-	cam := engine.Camera{
-		CenterX: float64(left + viewW/2), CenterY: float64(top + viewH/2),
-		Width: viewW, Height: viewH, Zoom: 1,
-	}
-	c.Push(cam.Affine())
-	for y := top / cell; y <= min((top+viewH)/cell, rows-1); y++ {
-		for x := left / cell; x <= min((left+viewW)/cell, columns-1); x++ {
-			// size is Project.GroundSize: the tile covers a cell when it is declared as the cell size.
-			c.Image(ground, float32(x*cell), float32(y*cell), float32(size.X), float32(size.Y))
-		}
-	}
+func drawGround(c engine.Canvas, cam *view.Camera, grid view.Grid, ground image.Rectangle) {
+	c.Push(cam.Engine().Affine())
+	grid.Draw(c, grid.Visible(cam, 0), func(x, y int) (image.Rectangle, bool) { return ground, true })
 	c.Pop()
 }
 ```
 
-The loop may include one extra row and column at the far edges. [Large-map drawing](tilemap-performance.md) explains why this matters for big levels.
+`grid` is `view.Grid{Cols: columns, Rows: rows, Size: cell}`, and the tile covers a cell when the project declares its size as the cell size. [Large-map drawing](tilemap-performance.md) explains why this matters for big levels. For edges and corners between terrains, such as a shore or a path, see [autotiles on a square grid](tilemaps.md#join-terrains-with-an-autotile).
 
 ## Turn a click or tap into a cell
 
-A pointer press arrives in logical viewport pixels. Add the camera's corner to get level pixels, and divide by the cell size:
+A pointer press arrives in logical viewport pixels. The camera maps it to a level pixel and the grid to a cell:
 
 ```go
-func cellAt(left, top int, p engine.MousePress) (x, y int) {
-	return (left + int(p.X)) / cell, (top + int(p.Y)) / cell
+func cellAt(cam *view.Camera, grid view.Grid, p engine.MousePress) (x, y int, ok bool) {
+	return grid.CellAt(cam.ToWorld(view.Pixels(p.X), view.Pixels(p.Y)))
 }
 ```
 
-Call it from `Update` only when `tick.Input.PrimaryPress.Valid` is true, with the camera of that tick's state, and hand the cell to a router such as `grid.Router.AppendRoute`. A press is valid only inside the view, so `p.X` and `p.Y` are never negative and `int` truncation is the floor.
+Call it from `Update` only when `tick.Input.PrimaryPress.Valid` is true, with the camera of that tick's state, and hand the cell to a router such as `grid.Router.AppendRoute`. `view.Pixels` rounds the host's float to 1/16 pixel, so the rest is fixed point, and `ok` is false for a press outside the level.
 
-Pointer coordinates are recorded exactly, and the [replay guide](replays.md#make-a-scene-replayable) says that converting them to a cell with floating-point arithmetic is fine. `Camera.ToProjected` and its other methods are plain `float64`, so they are fine in that sense too. The limit comes from the [math guide](math.md): some compilers fuse a multiply and an add into one operation, and a position that lies exactly on a cell edge could round to the other side of it on a target that fuses differently. An integer camera has no such edge, so use it in the simulation, and keep `Camera`'s methods for drawing, as in `drawGround` above.
+Pointer coordinates are recorded exactly, and the [replay guide](replays.md#make-a-scene-replayable) says that converting them to a cell with floating-point arithmetic is fine. The limit comes from the [math guide](math.md): some compilers fuse a multiply and an add into one operation, and a position that lies exactly on a cell edge could round to the other side of it on a target that fuses differently. The fixed-point camera has no such edge, so use it in the simulation, and keep `engine.Camera`'s float methods for drawing.
 
 ## Draw in y order
 
-In a top-down view, an actor lower on the screen is in front. `engine.SortWorldItems` and `engine.PickWorld` serve isometric worlds only. For a flat game, sort a slice of your own. Keep it apart from the simulation's slice, so that sorting does not change the order the rules use:
+In a top-down view, an actor lower on the screen is in front. `engine.SortWorldItems` and `engine.PickWorld` serve isometric worlds only. For a flat game, fill a `view.Order` each frame with the height of each thing's feet in level pixels, sort it, and draw its items. It is separate from the simulation's slices, so that sorting does not change the order the rules use, and it allocates nothing after its first frames:
 
 ```go
-func drawActors(c engine.Canvas, actors, order []actor) []actor {
-	order = append(order[:0], actors...)
-	slices.SortStableFunc(order, func(a, b actor) int { return cmp.Compare(a.y, b.y) })
-	for _, a := range order {
-		drawFrame(c, a.f, a.x, a.y, a.flip)
+func drawActors(c engine.Canvas, actors []actor, order *view.Order) {
+	order.Reset()
+	for i, a := range actors {
+		order.Add(a.y, 0, i) // y is each actor's feet in level pixels.
 	}
-	return order // Keep the slice for the next frame, so a frame allocates nothing.
+	order.Sort()
+	for _, it := range order.Items() {
+		_ = actors[it.Index] // Draw it.
+	}
 }
 ```
 
-`y` is each actor's feet in level pixels. A stable sort keeps actors that stand at one height in the same order from frame to frame.
+The sort is stable, so actors that stand at one height keep the order in which they were added from frame to frame. The [tile map guide](tilemaps.md#draw-things-that-stand-up-in-order) has the details.
 
 For many actors, an alternative is to give each one a layer from its row with `Canvas.Layer`, which the host sorts for you. Layers run from 0 to 31 and a higher layer paints over a lower one whatever the order of the calls, so spread the rows over the layers and leave the highest for the HUD, for example `c.Layer(1 + int(y)*29/(rows*cell))`.
 
@@ -120,11 +117,12 @@ func drawFrame(c engine.Canvas, f sprite.Frame, x, y float32, flip bool) {
 }
 ```
 
-`Then` applies the first transform first, so the sprite is mirrored about its own pivot and then moved to `(x, y)`. Alternatively, author a clip for each facing in the [clip editor](playground.md#author-sprite-clips-in-the-browser) and choose the clip from the direction the actor last moved. Clips cost sheet space but allow art that is not symmetric, such as a held sword.
+`Then` applies the first transform first, so the sprite is mirrored about its own pivot and then moved to `(x, y)`. Alternatively, author a clip for each facing in the [clip editor](playground.md#author-sprite-clips-in-the-browser) and choose the clip from the direction the actor last moved, which [`sprite/anim`](tilemaps.md#play-clips-by-action-and-facing) does by name. Clips cost sheet space but allow art that is not symmetric, such as a held sword.
 
 ## Where the rest is
 
 - Walls, trigger pickups, and doors that open: [Move and collide in your game](collision.md#build-a-world-from-a-level).
+- Tiles, camera, culling, draw order, and clips by facing: [Draw a top-down map](tilemaps.md).
 - Sprites and animation: [Play an animated sprite](runtime.md#play-an-animated-sprite), and [animation data](animation.md).
 - Sound and music: [Play sounds](audio.md).
 - The HUD and text: [Text and UI](text-and-ui.md).

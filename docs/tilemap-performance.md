@@ -1,6 +1,6 @@
 # Measure large-map drawing
 
-A board of a million cells draws as cheaply as one of a few thousand, because the renderer visits only the cells the camera can show. `Isometric.VisibleCells` returns the range of cells whose centers are inside the viewport, grown by a margin, and a scene loops over that range instead of the whole board.
+A board of a million cells draws as cheaply as one of a few thousand, because the renderer visits only the cells the camera can show. `Isometric.VisibleCells` returns the range of cells whose centers are inside the viewport, grown by a margin, and a scene loops over that range instead of the whole board. For a square-cell map, `view.Grid.Visible` does the same for a camera that follows the hero, as the [tile map guide](tilemaps.md#draw-only-the-cells-in-view) shows.
 
 ```go
 cells := projection.VisibleCells(camera, cols, rows, 24*zoom)

@@ -8,6 +8,8 @@ import "github.com/krapht-foundation/goje/engine/gmath"
 // unzoomed projected pixels. Width and Height are logical viewport pixels. Dimensions and Zoom must
 // be positive, and all fields must be finite.
 // The camera does not know about the framebuffer or letterboxing.
+// For a flat world that follows a target, eases, clamps to its bounds, and does its arithmetic in
+// fixed point, use view.Camera in package engine/view, whose Engine method returns this type.
 type Camera struct {
 	CenterX, CenterY float64
 	Width, Height    float64

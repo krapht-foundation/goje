@@ -45,6 +45,8 @@ func (item WorldItem) ProjectedAnchor(projection Isometric) (x, y float64) {
 // SortWorldItems orders presentation items in place, back to front. A lower
 // ground-depth sum draws first; lower IDs draw first when depth ties. Keep this
 // slice separate from simulation storage and reuse its capacity between updates.
+// The order is for isometric worlds only. A flat top-down or side-on map sorts by the
+// height of each thing's feet, which is view.Order in package engine/view.
 func SortWorldItems(items []WorldItem) {
 	slices.SortFunc(items, func(a, b WorldItem) int {
 		if depth := cmp.Compare(a.GroundX+a.GroundY, b.GroundX+b.GroundY); depth != 0 {

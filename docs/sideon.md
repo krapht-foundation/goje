@@ -128,7 +128,7 @@ In a run of 400 ticks the hero walked along the floor, up the ramp onto the plat
 
 ## Draw it
 
-A side view draws a body at its X in pixels and at the baseline of the level minus its height. Take both from the body, as plain integers, and draw them with the camera of the [top-down guide](topdown.md#scroll-with-a-camera):
+A side view draws a body at its X in pixels and at the baseline of the level minus its height. Take both from the body, as plain integers, and draw them with a `view.Camera` that follows the hero, as the [top-down guide](topdown.md#scroll-with-a-camera) and the [tile map guide](tilemaps.md#follow-the-hero-with-a-camera) show. The camera's Y runs down like the canvas's, so pass the screen y below as the target's Y:
 
 ```go
 x := int(b.Position.X / px)           // Pixels from the left edge of the level.
@@ -142,4 +142,5 @@ y := groundLine - int(b.Z>>fixed.FineFrac) // Screen y of its feet; groundLine i
 - Jumping, coyote time, standing on a crate or a lift, stomping an enemy, and pushing a crate: [Add motion and physics to your game](dynamics.md#read-contacts).
 - A level document with a surface, a zone, a layer, and a placement: [Write a level from code](levels.md#write-a-level-from-code).
 - A backdrop that scrolls with parallax: [Draw a repeating backdrop](runtime.md#draw-a-repeating-backdrop).
+- Following the hero, drawing a tiled level, and playing a walk clip by facing: [Draw a top-down map](tilemaps.md), whose camera and tile grid serve a side view too.
 - Recording and checking a run: [Record, replay, save, and load](replays.md).

@@ -46,3 +46,5 @@ frame, _ := m.Frame()
 Set a rule's `Blend` to keep the frame it leaves on screen for that many ticks. `m.Fade()` returns it with a weight that falls from 1 to 0, and you draw it under the current frame with that fraction of the alpha. `m.Overlay(clip)` plays a clip once over the base, such as a hit flash, and `m.OverlayFrame()` returns its frame until it ends.
 
 Step a machine in `Update`, never in `Draw`, and give each actor its own.
+
+A character with several actions that faces four ways can have its clips found by name, `walk_down` and `walk_left`, and played by `sprite/anim`, as the [tile map guide](tilemaps.md#play-clips-by-action-and-facing) shows.
