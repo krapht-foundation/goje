@@ -16,7 +16,7 @@ func (s *Scene) StateFields(visit func(path string, value uint64)) {
 }
 ```
 
-A path is 1–64 bytes of `a-z`, `0-9`, `_`, `.`, `[`, and `]`, and is unique in one call. Visit the state in a fixed order and never change the scene. Pass a signed value as its 64-bit two's complement and a float as its bits. The same state must give the same paths, values, and order on every target. A walker may skip state that the hash skips, and your game should document which. Put causes before effects, because the tools list differing fields in your order.
+A game that also hashes and saves its state can write the walker, the hash, and the snapshot as one `Fields` method with [`engine/statefields`](state.md), which makes a forgotten field in one of them impossible. A path is 1–64 bytes of `a-z`, `0-9`, `_`, `.`, `[`, and `]`, and is unique in one call. Visit the state in a fixed order and never change the scene. Pass a signed value as its 64-bit two's complement and a float as its bits. The same state must give the same paths, values, and order on every target. A walker may skip state that the hash skips, and your game should document which. Put causes before effects, because the tools list differing fields in your order.
 
 `desync.Capture(scene)` returns a `Dump` of the paths and values, and reports false for a scene that is not a `Describer`. It returns an error when a walker visits more than `desync.MaxFields` (8,192) fields, repeats a path, or passes a path that is not valid. `desync.Diff(a, b, limit)` lists the fields that differ between two dumps, including a field that only one has, and says whether it stopped at the limit.
 

@@ -44,7 +44,7 @@ Forward `Snapshot` and `Restore` only if the game saves. Without `StateHash` on 
 
 ### What to put in a hash
 
-Hash plain data only: numbers, booleans, fixed-point values, and IDs, fed to the hash in a fixed order. Never hash:
+[`engine/statefields`](state.md) writes the hash, the save, and the desync field list from one method, so they cannot disagree. Hash plain data only: numbers, booleans, fixed-point values, and IDs, fed to the hash in a fixed order. Never hash:
 
 - a pointer, because its address differs between runs;
 - a map in iteration order, because Go randomizes it; hash the keys in sorted order instead;
@@ -193,7 +193,7 @@ if err == nil {
 }
 ```
 
-A damaged, truncated, or foreign save is refused. A save is limited to 1 MiB of snapshot.
+A damaged, truncated, or foreign save is refused. A save is limited to 1 MiB of snapshot. To write `Snapshot`, `Restore`, `StateHash`, and `StateFields` once from one description of your state, with a version number for old saves, see [Describe your state once](state.md).
 
 To record a session that begins from a loaded save, pass the snapshot to the recorder and restore the same snapshot into the first recorded scene before its first update. Playback restores it into the first playback scene. The start state applies only to the first scene, so a restart within the recording starts from your factory's fresh state.
 
