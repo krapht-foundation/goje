@@ -37,7 +37,7 @@ When the bodies of a system push on each other, as the two rods of a double pend
 
 Equations are in radians, and `Angle` counts 2⁻³² of a turn, so `fixed` converts between them: `AngleFromRadians` rounds to the nearest `Angle`, and `Angle.FineRadians` returns the signed angle in radians. For the sine and cosine of an angle in radians, call `FineSinCos`. It stays within 0.501 units of 2⁻³² of the exact value for any argument, and its sine is exactly odd, so a mirrored start gives a mirrored path bit for bit. Taking `AngleFromRadians(r).Sin()` instead can be 3.6 units off, because one `Angle` unit is six units of a `Fine`.
 
-Keep an angle that can turn many times in a range with `θ.Wrap(-fixed.FinePi, fixed.FinePi)`, which returns [−π, π). `FineTwoPi` is the nearest value to 2π and is one unit less than `2*FinePi`, so reduce with `Wrap` and not with a subtraction of `FineTwoPi` followed by a comparison with `FinePi`. A wrap adds an error of 0.96 units, which is below the error of one step. For an angle between two points, `FineAtan2(y, x)` keeps the direction of vectors down to one raw unit, and `FineHypot(x, y)` and `Fine.Sqrt` give lengths without losing a small coordinate. `Fine` has no logarithm, exponential, or power, and `ode` has no other integrator such as RK2 or Verlet, no ring buffer for trails, and no generic fixed-size RK4.
+Keep an angle that can turn many times in a range with `θ.Wrap(-fixed.FinePi, fixed.FinePi)`, which returns [−π, π). `FineTwoPi` is the nearest value to 2π and is one unit less than `2*FinePi`, so reduce with `Wrap` and not with a subtraction of `FineTwoPi` followed by a comparison with `FinePi`. A wrap adds an error of 0.96 units, which is below the error of one step. For an angle between two points, `FineAtan2(y, x)` keeps the direction of vectors down to one raw unit, and `FineHypot(x, y)` and `Fine.Sqrt` give lengths without losing a small coordinate. `Fine` has no logarithm, exponential, or power, and `ode` has no other integrator such as RK2 or Verlet, and no generic fixed-size RK4.
 
 ## Check against float64 in a test
 
@@ -86,6 +86,38 @@ func TestPendulumKeepsItsEnergyAndMatchesFloat64(t *testing.T) {
 }
 
 ```
+
+## Keep a trail or a history
+
+A trail behind a bob, a strip chart, and the last second of a signal all keep the newest N values and forget the rest. [`engine/ring`](../engine/ring/ring.go) is that buffer: `ring.New` with an element type and a capacity, such as `ring.New[Point]` called with 900, allocates once, and `Push` after that never allocates, overwriting the oldest value when the ring is full. `Len` and `Cap` count the values and the room, `At(0)` is the oldest value and `Back(0)` the newest, and `Oldest` and `Newest` return a second result that is false when the ring is empty. `All` and `Backward` are range-over-func iterators that yield an index with each value, from the oldest or from the newest. The newest-first order suits a trail that fades with age.
+
+```go
+trail.Push(bob) // Once per tick, on a *ring.Ring[Point] of capacity 900.
+for age, p := range trail.Backward() {
+	alpha := 255 - age*255/trail.Cap() // Draw p with this alpha.
+}
+```
+
+`At`, `Back`, and `Ref` panic for an index outside `[0, Len())`, and `ring.New` panics for a negative capacity. A zero `Ring` and `New(0)` have capacity 0 and drop every push. `Reset` empties the ring and keeps its storage. A `Ring` value must not be copied, because a copy shares the storage: keep the `*Ring` that `New` returns. The package is Preview in [the stability tiers](stability.md).
+
+A ring that is part of the simulation belongs in the hash and the save. Its storage offset is not state, so describe the values from the oldest to the newest with [`statefields`](state.md), as in this `Fields` method. A reader sees a length that differs from the ring's, empties the ring, and pushes that many zero values for `Ref` to fill in:
+
+```go
+func (s *Sim) Fields(v *statefields.Visitor) {
+	n := statefields.Len(v, "trail", s.Trail.Len(), s.Trail.Cap())
+	if s.Trail.Len() != n { // Only a reader changes the length.
+		s.Trail.Reset()
+		for range n {
+			s.Trail.Push(0)
+		}
+	}
+	for i := range n {
+		statefields.Int(v, "trail", s.Trail.Ref(i))
+	}
+}
+```
+
+Two rings with the same values hash the same whichever slots hold them, which the `Example_statefields` test of the package checks. A trail that only the drawing reads is not state and stays out of `Fields`.
 
 ## Hash the state
 

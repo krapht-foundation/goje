@@ -72,7 +72,11 @@ The Sound Maker is the usual way to make an effect or a score. A game, or a tool
 
 `audio.EncodeWAV(pcm)` wraps packed little-endian signed 16-bit mono samples at `audio.SampleRate` in a WAV file that `audio.DecodeWAV` accepts. It refuses empty input, a partial sample, and a clip longer than three seconds. `audio.EncodeScore(score)` writes a `Score` in the canonical JSON that the Sound Maker opens. A `Score` has a tempo, a loop length in sixteenth-note steps, and up to four channels, each with one waveform and its notes. `audio.RenderScore` turns it into a track directly, so a game does not need the file.
 
-The shapes are the constants of `audio.Waveform`: `audio.Sine`, `audio.Triangle`, and `audio.Square`, which `Oscillate` renders, and `audio.Noise`, which has no phase, so `Oscillate` plays it as a sine. A score channel may use any of the four: a noise channel gives a hi-hat, a snare, or a wash of wind under the tones. Each noise note draws the same sequence of random samples from `audio.NoiseSeed`, so a note sounds the same wherever it sits in the loop, its pitch is ignored, and its level and envelope work as for a tone. A score that uses noise is rejected by a release of Goje from before noise in scores, so a tool that must share scores with older games keeps to the three tones. There is no sawtooth. `Waveform.Valid` is true for all four.
+The shapes are the constants of `audio.Waveform`: `audio.Sine`, `audio.Triangle`, `audio.Square`, and `audio.Sawtooth`, which `Oscillate` renders, and `audio.Noise`, which has no phase, so `Oscillate` plays it as a sine. A score channel may use any of the five: a noise channel gives a hi-hat, a snare, or a wash of wind under the tones, and a sawtooth gives the buzzy lead or bass of a chiptune. Each noise note draws the same sequence of random samples from `audio.NoiseSeed`, so a note sounds the same wherever it sits in the loop, its pitch is ignored, and its level and envelope work as for a tone. `Waveform.Valid` is true for all five.
+
+The sawtooth rises through zero for half a cycle, jumps down to -1, and rises back to zero, so it starts at zero like the sine. A plain ramp has partials above half the sample rate that fold back into the audible range as a harsh whine, and the higher the pitch the worse it is. `RenderScore` and the Sound Maker's effects therefore call `Waveform.OscillateAt(phase, step)`, which knows the step in cycles per sample and subtracts a two-sample polynomial correction around the jump (PolyBLEP). In the package's test it brings the distance of a 3 kHz sawtooth to an ideal band-limited ramp from 0.26 to 0.075 of full scale, RMS. It removes most of the aliasing, not all, and it rounds the corner of the jump slightly. `Oscillate` has no step to work with and returns the plain ramp, so use `OscillateAt` in your own generator when the pitch is above a few hundred hertz.
+
+A score or effect that uses noise or sawtooth is rejected by a release of Goje from before that shape, with the score format version still 1, so a tool that must share scores with older games keeps to the three plain tones. Scores and effects that do not use a new shape render the same samples as before.
 
 ```go
 // A 0.15 second blip that falls in pitch and fades out.
@@ -111,6 +115,48 @@ config.Music = []audio.Clip{theme} // track 0
 
 Request them as usual, `tick.PlaySound(0)` for the blip and `tick.PlayMusic(0, 0.6, 500)` once for the theme. Generation uses the `math` package, which is fine here because it runs once at startup and its samples are output, not simulation state. `RenderScore` and `EncodeWAV` give the same bytes for the same input. A score is checked by `Score.Validate`, which `EncodeScore` and `RenderScore` call, so a pitch or length out of range is an error and not a bad sound.
 
+## Build cues with the synth package
+
+Most generated cues are the same few steps: a tone or a noise burst, a pitch glide, an envelope, a filter, and a sum of parts. The Preview package `audio/synth` has them, so that a cue is a few lines and not a few hundred. A `synth.Buffer` is mono `float32` samples at `audio.SampleRate`. `Tone`, `Sweep`, `Noise`, and `Silence` make one, and `Mix` and `Concat` join them. The methods `Gain`, `Fade`, `ADSR`, `Decay`, `LowPass`, `Clamp`, `Normalize`, and `Reverse` change a buffer in place and return it, so a cue reads as a chain, and `Resample` returns a new buffer. A buffer ends as a clip with `ToCue`, as the bytes of a WAV file with `ToWAV`, or as 16-bit samples with `PCM`. This is the compiled `Example` of the package:
+
+```go
+blip := synth.Sweep(audio.Square, 880, 200, 120*time.Millisecond).
+	Decay(40 * time.Millisecond).Gain(0.4)
+puff := synth.Noise(7, 60*time.Millisecond).LowPass(2000).Gain(0.5).Fade(0, 40*time.Millisecond)
+cue, err := synth.Mix(blip, puff).Fade(time.Millisecond, 10*time.Millisecond).ToCue()
+if err != nil {
+	log.Fatal(err)
+}
+// A game passes cue in platform.Config.Sounds.
+```
+
+`Tone` takes `audio.Sine`, `audio.Triangle`, `audio.Square`, `audio.Sawtooth`, or `audio.Noise`; the sawtooth is band-limited as in a score, and noise is the sequence of `audio.NoiseSeed`, within the rounding of 16 bits of what a noise note of a score gives. `Mix` does not limit the sum, so give the parts gains that stay near 1 together, or call `Clamp` or `Normalize`; `PCM` limits every sample to the range of 16 bits. `Decay` is an exponential fall that never reaches zero, so end a cue with `Fade` to avoid a click. Durations are `time.Duration` values and a buffer is at most `synth.MaxDuration`, 64 seconds, long. A longer duration is cut to that, and a negative one, an unusable frequency, or an unusable ratio gives silence or an empty buffer, so no input makes the package panic or allocate more than the limit. A clip is at most three seconds, and `ToCue` and `ToWAV` refuse a longer buffer.
+
+A melody is a `synth.Seq`: a waveform, a level, and notes of a MIDI pitch and a length in sixteenth notes. `synth.Melody` reads it from text, with note names as `synth.Pitch` reads them, where `C4` is middle C and `A4` is 440 Hz, `-` is a rest, and `:N` is the length:
+
+```go
+lead, err := synth.Melody(audio.Square, 60, "A4:2 C5:2 E5:2 -:2 A4:4 -:4")
+if err != nil {
+	log.Fatal(err)
+}
+bass, err := synth.Melody(audio.Triangle, 80, "A2:8 E2:8")
+if err != nil {
+	log.Fatal(err)
+}
+score, err := synth.ToScore(120, lead, bass) // One channel each, at 120 beats per minute.
+if err != nil {
+	log.Fatal(err)
+}
+theme, err := audio.RenderScore(score) // A game passes theme in platform.Config.Music.
+if err != nil {
+	log.Fatal(err)
+}
+```
+
+That is the first part of the compiled `ExampleMelody`. `ToScore` also gives the score that `audio.EncodeScore` writes and the Sound Maker opens, and it refuses what a score refuses: a pitch outside C1 to C8, a loop of more than 1,024 steps or 64 seconds, a tempo outside 40 to 300, and more than four channels. `lead.Render(120)` gives the same melody as samples instead, with the loudness and the 5 ms and 20 ms ramps of a score channel, for a jingle that is not a loop. `synth.Note("A4")` and `synth.Hz(69)` give a frequency for a tone of your own.
+
+**What is the same everywhere.** Every function of the package gives the same samples on desktop, in the browser, and on linux/amd64, bit for bit; the package's tests pin hashes of their output and run natively, under WebAssembly, and on linux/amd64. The phase of a tone is an integer, the sine and the exponential are written with additions and multiplications whose products are rounded before they are added, as the Go specification needs for a result that a compiler may not fuse, and the note frequencies come from a table. That is a promise of the package and not of the score renderer: `audio.RenderScore` uses `math.Sin` and `math.Exp2`, whose last bit may differ by platform, so a score gives the same samples in one build. The samples of a score rendered here also matched `Seq.Render` to within one step of 16 bits on all three targets. Generate at startup or in a tool that writes the files, outside the simulation, and keep the generated files if you want fixed bytes in a recording.
+
 ## Duck the music under a cue
 
 To keep a spoken line or an important cue audible over the music, set a ducking rule and play that cue with `tick.PlaySoundDucking(cue, gain, pan)`. `tick.SetDucking(amount, attackMS, releaseMS)` sets the gain, from 0 to 1, that the music is multiplied by while such a cue plays; 1, the default, does nothing, and NaN is treated as 1. The music falls to that gain over `attackMS` when the cue starts and returns to full over `releaseMS` after the last such cue ends, each up to 10 seconds. `PlaySoundDucking` is otherwise `PlaySoundAt`: the same limits, clamping, and drop rules apply, and cues played with `PlaySound` or `PlaySoundAt` never duck.
@@ -140,36 +186,20 @@ Asking for a different track than the playing one starts it at once and fades it
 
 ## Change the pitch of a cue
 
-A cue has no playback rate, because the browser's resamplers and the Go mixer's would not agree sample for sample, and a rate that follows a speed would need a handle on the playing voice. A speed-following whoosh is done in steps instead: make a few copies of the cue at startup, each resampled by a ratio, and play the one nearest to the speed. The copies are ordinary clips, so both hosts play them alike. This is the compiled example of the `audio` package, `Example_pitchVariants`; the clip is at most three seconds, so a ratio below 1 must leave room.
+A cue has no playback rate. Make a few copies of it at startup, each resampled by a ratio with `synth.Buffer.Resample`, and play the one nearest to the speed:
 
 ```go
-// resample plays clip at ratio times its speed: 2 is an octave up and half as long.
-func resample(clip audio.Clip, ratio float64) (audio.Clip, error) {
-	pcm := clip.PCM()
-	in := len(pcm) / 2
-	at := func(i int) float64 { return float64(int16(binary.LittleEndian.Uint16(pcm[2*i:]))) }
-	out := make([]byte, 0, 2*int(float64(in)/ratio)+2)
-	for k := 0; float64(k)*ratio < float64(in-1); k++ {
-		pos := float64(k) * ratio
-		i := int(pos)
-		v := at(i) + (at(i+1)-at(i))*(pos-float64(i))
-		out = binary.LittleEndian.AppendUint16(out, uint16(int16(v)))
-	}
-	wav, err := audio.EncodeWAV(out)
-	if err != nil {
-		return audio.Clip{}, err
-	}
-	return audio.DecodeWAV(bytes.NewReader(wav))
-}
-
+whoosh := synth.Noise(1, 100*time.Millisecond).LowPass(1500).Fade(20*time.Millisecond, 40*time.Millisecond)
 for _, ratio := range []float64{0.8, 1, 1.25, 1.6} { // Cue i + whooshBase is the i-th copy.
-	variant, err := resample(whoosh, ratio)
+	variant, err := whoosh.Resample(ratio).ToCue()
 	// Append variant to the cues.
 }
 tick.PlaySoundAt(whooshBase+int(speed*3), gain, pan) // Pick the copy by speed, and rate-limit as above.
 ```
 
-Each copy uses one of the 64 cue numbers and its own memory, and the steps are audible, so a pitch that glides while a sound plays is not possible. The copies are made once, outside the simulation, so the platform's rounding of the interpolation does not matter.
+This is the compiled `Example_pitchVariants` of `audio/synth`. A ratio of 2 sounds an octave higher and lasts half as long, so a ratio below 1 must leave room under the three-second limit. `Resample` reads between samples by linear interpolation and does not filter, so a copy that is faster than 1 folds the top of a bright sound back as aliasing; `LowPass` the source first when that is audible. Each copy uses one of the 64 cue numbers and its own memory, and the steps are audible, so a pitch that glides while a sound plays is not possible. The copies are made once, outside the simulation, and are ordinary clips, so both hosts play them alike.
+
+**Why there is no rate on `PlaySoundAt`.** A rate would change four places that all agree today. Every sound request in the queue would carry it, `engine.SoundOutput`, which is Stable, would need a second optional interface beside it as music has, the Go mixer would read a clip at a fractional position, and the browser host would set the `playbackRate` of each source. The two hosts would then not play the same samples: the Web Audio specification leaves the interpolation between sample frames to the browser, so a rate would agree with the Go mixer only as far as the one browser the mixer smoke runs in, Chromium, does, and Firefox and WebKit are unchecked. A rate also changes how long a voice lasts, and the browser host already ducks by the length of the clip and cannot see a voice that the 16-voice limit stopped early, which the Go mixer does (see [Duck the music under a cue](#duck-the-music-under-a-cue)). A rate that follows a speed would additionally need a handle on the playing voice. Goje keeps one rule for all hosts, that a cue is a prepared clip and the hosts play it sample for sample, and offers `Resample` for what a rate would give at a fixed step.
 
 ## Lifecycle
 
@@ -190,7 +220,7 @@ The nested runtime shares the queue. When its scene exits, for example when the 
 
 ## Check your change
 
-- `go test ./audio ./internal/sound ./engine` runs the mixer, music, score, queue, and runtime tests. Add `GOOS=js GOARCH=wasm` and `-exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec"` to run them as WebAssembly under Node. `go test -fuzz FuzzDecodeScore ./audio` fuzzes the score decoder.
+- `go test ./audio ./audio/synth ./internal/sound ./engine` runs the mixer, music, score, synth, queue, and runtime tests. Add `GOOS=js GOARCH=wasm` and `-exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec"` to run them as WebAssembly under Node. `go test -fuzz FuzzDecodeScore ./audio` fuzzes the score decoder, and `go test -fuzz FuzzMelody ./audio/synth` fuzzes the melody text and what it renders to (`FuzzPitch` and `FuzzBuffers` fuzz the note names and every function that takes a number).
 - `node scripts/smoke-mixer.mjs` compares the Go mixer with the browser's Web Audio graphs for a fixed script of overlapping voices, one of music requests, one of a music track ducked by marked cues, and one of an ambience crossfade beside music in Chromium. Run it with `PLAYWRIGHT_BROWSERS_PATH` set to the repository's Playwright cache.
 - `make smoke-beacon-audio` checks the mixed output of the desktop device callback and the browser's playback in Beacon.
 - `make smoke-hero-audio` plays every one of Hero's cues, a chord of three, and a half-gain cue panned left through Hero's own cue bank, and compares what reaches the device with the mixer: natively every buffer of the null device must equal a reference mixer exactly, and in Chromium the samples of the page's audio graph must be within 2^-16 of full scale of the mixer's output, at the best alignment within four frames because Chromium starts a source on a neighboring sample at times, on a context forced to the cues' 48 kHz. It does not cover browser resampling, which the Beacon smoke does, nor Firefox and WebKit, which skip it with a printed note.

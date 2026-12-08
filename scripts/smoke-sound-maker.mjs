@@ -361,6 +361,43 @@ async function music(browser, url) {
   }
 }
 
+/**
+ * Make a sawtooth effect and a sawtooth score through the page, whose Go code renders both.
+ * @param {import("playwright").Browser} browser - Managed headless Chromium.
+ * @param {string} url - Served Sound Maker.
+ * @returns {Promise<void>} Resolves when the sawtooth checks pass.
+ */
+async function sawtooth(browser, url) {
+  const page = await browser.newPage({ acceptDownloads: true });
+  page.setDefaultTimeout(8_000);
+  try {
+    await page.goto(url);
+    await page.locator("#status", { hasText: "Ready." }).waitFor();
+    // 480 Hz has exactly 100 samples per cycle. The ramp 2x rises through zero over the first half
+    // of a cycle and jumps down to -1 at the half, so after the 5 ms attack the sustain spans the range.
+    const saw = { waveform: "sawtooth", startHz: 480, endHz: 480, durationMS: 100, attackMS: 5, releaseMS: 5 };
+    assert.equal(await apply(page, saw), "Applied: 4800 samples, 100 ms.");
+    assert.equal(await page.locator("#summary").textContent(), "sawtooth, 480 to 480 Hz, 100 ms, attack 5 ms, release 5 ms");
+    const wave = decode((await download(page)).bytes);
+    const sustain = Array.from(wave.slice(1000, 3000));
+    assert.ok(Math.max(...sustain) > 0.95 * 0.8 * 32767 && Math.min(...sustain) < -0.95 * 0.8 * 32767, "the sawtooth spans the range");
+    assert.ok(sustain.filter((sample, i) => i && sample < sustain[i - 1] - 20000).length >= 19, "one jump down per cycle");
+    assert.equal(wave[0], 0, "the sawtooth starts at zero");
+    // Frame 1000 starts a cycle; the ramp doubles from a tenth of the cycle to a fifth, where a sine does not.
+    assert.ok(Math.abs(wave[1020] / wave[1010] - 2) < 0.05, "the rise is linear");
+
+    const editor = page.getByLabel("Score (JSON)");
+    const original = await editor.inputValue();
+    await editor.fill(original.replace('"waveform": "triangle"', '"waveform": "sawtooth"'));
+    assert.equal(await statusAfter(page, () => page.locator("#apply-score").press("Enter")), "Score applied: 384000 samples per loop.");
+    assert.ok((await editor.inputValue()).includes('"waveform": "sawtooth"'), "the editor keeps the waveform");
+    await editor.fill(original.replace('"waveform": "triangle"', '"waveform": "saw"'));
+    assert.match(await statusAfter(page, () => page.locator("#apply-score").press("Enter")), /^Score not applied: .*waveform "saw"/);
+  } finally {
+    await page.close();
+  }
+}
+
 const [output, ...extra] = process.argv.slice(2);
 if (extra.length) throw new Error("Usage: node scripts/smoke-sound-maker.mjs [EXPORT_PATH]");
 
@@ -373,9 +410,10 @@ try {
     // The caller owns the path; refuse to replace a file that is already there.
     if (output) await writeFile(output, square_wav, { flag: "wx" });
     await noiseAndFilters(browser, url);
+    await sawtooth(browser, url);
     await withoutAudio(browser, url, default_wav);
     await music(browser, url);
-    console.log(`Sound Maker smoke passed: keyboard apply ${timings.apply_ms} ms, download ${timings.download_ms} ms, preview ${timings.play_ms} ms; rejection, determinism, noise and filtered effects, no-Web-Audio fallback, and a score edited, rejected, exported, and looped`);
+    console.log(`Sound Maker smoke passed: keyboard apply ${timings.apply_ms} ms, download ${timings.download_ms} ms, preview ${timings.play_ms} ms; rejection, determinism, noise, sawtooth, and filtered effects, no-Web-Audio fallback, and a score edited, rejected, exported, and looped`);
     console.log(JSON.stringify({ benchmark: "goje-sound-maker", chromium_version: browser.version(), timings }));
   } finally {
     await browser.close();

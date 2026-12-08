@@ -4,7 +4,7 @@
 
 ## Create and run it
 
-You need Go 1.27.4 or newer, the version in Goje's `go.mod`. With the default `GOTOOLCHAIN` setting, an older Go downloads 1.27.4 by itself, and with `GOTOOLCHAIN=local` the build stops with `requires go >= 1.27.4`. `goje new` writes that version into the new game's `go.mod`, and not the version of your toolchain; a release may raise it in a minor release and says so in its notes, as the [stability guide](stability.md#go-version) describes.
+You need Go 1.27.4 or newer, the version in Goje's `go.mod`. With the default `GOTOOLCHAIN` setting, an older Go (1.21 or newer) downloads 1.27.4 by itself, for `go install` as well as for the build of your game. If that download fails, for example with a 404 for a newer toolchain that the module's `toolchain` line names, set `GOTOOLCHAIN=go1.27.4` for the command, as in `GOTOOLCHAIN=go1.27.4 go install ...`, or install Go 1.27.4 or newer from go.dev. With `GOTOOLCHAIN=local` the build stops with `requires go >= 1.27.4`. `goje new` writes that version into the new game's `go.mod`, and not the version of your toolchain; a release may raise it in a minor release and says so in its notes, as the [stability guide](stability.md#go-version) describes.
 
 Install the tool from the release, which puts `goje` in `$(go env GOBIN)`, or in `$(go env GOPATH)/bin` when `GOBIN` is unset, so make sure that directory is on your `PATH`. Then create the game. A `goje` built from a release writes a `go.mod` that requires that release, with no `replace` line:
 
@@ -21,6 +21,8 @@ To work on Goje itself, build the tool from a checkout and pass the checkout's p
 `goje new` refuses to write into a directory that already has anything in it, and it never overwrites a file. The name must use lowercase letters, digits, and hyphens. Use `-module example.org/studio/my-game` to choose the Go module path, which is `example.com/my-game` by default. Flags may come before or after the name. Add `-empty` to get a scene that draws a blank window, with no sample assets and no tomato code, when you already know the game you will write; the rest of this guide reads the default game.
 
 The command writes `go.mod`, `main.go`, an `assets` directory, a `README.md` that lists the commands for running, testing, building, and packaging the game, and a `.gitignore` for `dist` and the game's binary. `go mod tidy` records Goje's dependencies in `go.sum`, and it needs a network unless they are already in your module cache. A game on a release needs it before it builds, and `go build` says `missing go.sum entry` and suggests `go get` until then: run `go mod tidy` instead, because `go get` of a Goje package does not write what the game needs.
+
+Press F3 while the game runs to see its frame times and state hash: the scaffold turns on the [development overlay](runtime.md#development-overlay). `goje dev` runs the game with its assets read from the `assets` directory, as [Declare and reload assets](assets.md#reload-while-you-develop) describes.
 
 ## Read the code
 

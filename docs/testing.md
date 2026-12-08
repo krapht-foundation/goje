@@ -1,0 +1,288 @@
+# Test a Goje game
+
+A Goje scene is a value with four methods and no clock, so a test can run it without a window, a GPU, a browser, or a sound card. This guide shows what to write: a test of one rule, a run of many ticks, a check of what a frame draws, a pinned hash, a recorded session that must keep verifying, and the commands that run the same tests under WebAssembly and on linux/amd64. It ends with what such a test cannot tell you. The snippets were compiled and run in a scratch module against this checkout, and the [Example tests](#example-tests-to-copy-from) of the framework run on every target.
+
+## Test one rule with a zero Tick
+
+Call `Update` directly. A zero `engine.Tick` with an `Input` is enough, and its sound and image methods do nothing on it, so a scene that asks for a sound does not panic:
+
+```go
+func TestSpaceStartsAJump(t *testing.T) {
+	s := &play{}
+	if _, err := s.Update(engine.Tick{Input: engine.Input{Pressed: engine.KeySpace}}); err != nil {
+		t.Fatal(err)
+	}
+	if !s.jumping {
+		t.Fatal("Space did not start a jump")
+	}
+}
+```
+
+The test sits in the same package as the scene, so it can read the fields that the rule changed. A test outside the `engine` package cannot set `Tick.Number`, because the field is not exported. `Input` holds only values, so a test builds the tick it wants: `Held` for keys that are down, `Pressed` for the tick on which a key went down, `Pointer` and `PrimaryPress` for the mouse, `Touches` and `Gamepads` for the other devices. A [`flow`](game-flow.md) stack is tested the same way: `flow.New(root)()` makes the scene, and [`flow.Top`](../engine/flow/example_test.go) says which screen is on top after an update.
+
+## Step a run with engine.Runtime
+
+`engine.Start` builds the scene from its factory, calls `Enter`, and returns a `*engine.Runtime`. Each `Step` gives the scene one tick with real tick numbers, and applies a transition such as `engine.Restart()` or `engine.Replace`:
+
+```go
+rt, err := engine.Start(newPlay)
+if err != nil {
+	t.Fatal(err)
+}
+defer rt.Stop()
+for i := range 600 {
+	if err := rt.Step(script(i)); err != nil {
+		t.Fatalf("tick %d: %v", i+1, err)
+	}
+}
+hash, ok := rt.StateHash() // The hash of the active scene; false when it is not an engine.Hasher.
+```
+
+`script(i)` is a function that returns the `Input` of tick `i+1`, so a test describes a whole session in a few lines, such as the right arrow held for 100 ticks and then nothing. A scene that fails in `Update` makes `Step` return its error. A scene that fails in `Enter` makes `Start` return it, as the [runtime guide](runtime.md#run-a-scene-without-a-window) says. To hear what the scene asked for, pass `Runtime.SetSoundOutput` an `engine.SoundOutput` that records the cues of `Play`.
+
+## Count and hash what a frame draws
+
+`enginetest.Counter` is an `engine.Canvas` that draws nothing. It counts the draw calls of a frame in `Calls` and folds every call and every argument into `Hash()`, so two frames have the same hash only when they made the same calls with the same numbers. Call `Reset` before each frame:
+
+```go
+var frame enginetest.Counter
+if err := rt.Draw(&frame); err != nil {
+	t.Fatal(err)
+}
+t.Logf("%d calls, hash %016x", frame.Calls, frame.Hash())
+```
+
+Use it for "the camera moved, so the frame changed", "the light changed the picture", or "this frame costs 40 calls and not 4,000". The [life sim guide](lifesim.md#test-it) uses it for a lit frame.
+
+## Look at a frame with enginetest.Raster
+
+`enginetest.NewRaster(atlas, width, height, scale)` is a canvas that draws into an `*image.NRGBA` in software. Pass nil for the atlas when the scene draws only rectangles and lines; pass the image that `platform.Pack` returns when it draws images and text, as the [runtime guide](runtime.md#look-at-a-frame) shows:
+
+```go
+r := enginetest.NewRaster(nil, 320, 180, 1)
+if err := rt.Draw(r); err != nil {
+	t.Fatal(err)
+}
+if got := r.Picture().NRGBAAt(104, 14); got.R != 255 {
+	t.Errorf("pixel (104, 14) is %v, want the hero's red", got)
+}
+if path := os.Getenv("SHOT"); path != "" {
+	_ = r.SavePNG(path) // Look at the picture: SHOT=play.png go test.
+}
+```
+
+Call `Reset` before each further frame, because a `Raster` keeps every call since the last one. `Picture` returns an image that the `Raster` owns and overwrites on the next call, so copy it to keep it. A test that reads a few pixels, or checks that an area is not empty, is stable. A golden PNG of a whole frame is a convenience, not an exact check: the arithmetic is the same on every supported target, but the picture is a reference of what a host should draw and not the pixels of a GPU, as [the runtime guide](runtime.md#check-the-pixels-a-host-draws) explains. For an exact "same picture" use `Counter`.
+
+## Pin a golden hash
+
+A hash that a test pins turns "the rules did not change" into one comparison. Put the pin in a test file next to the scene, run a fixed script with `Runtime.Step`, and compare `rt.StateHash()` with a constant. Write the reason beside the constant, so that a later change moves the number on purpose:
+
+```go
+// goldenHash is the state after the 600 ticks of script. When it moves on purpose, write
+// here what changed and why, and put the same words in the commit.
+const goldenHash uint64 = 0xca16711d1e42d0a3
+
+hash, _ := rt.StateHash()
+if hash != goldenHash {
+	t.Errorf("hash %#x, want %#x", hash, goldenHash)
+}
+```
+
+The hash is only as good as the state it covers. A scene that implements `StateHash` through [`statefields`](state.md) covers every field that it visits, and [`desync.CheckState`](#check-that-the-field-list-matches-the-hash) finds a field that the hash covers and the field list omits. Two limits are worth knowing:
+
+- A pin cannot see a change that does not alter the state after your script. In a trial game that pinned the state after 1,500 ticks, a change of an enemy's hit points moved the pin, but a change of a tower's damage from 7 to 8 did not, because the outcome of that run did not depend on the difference. A pin is a smoke alarm. Write a test for each rule that matters, and use the [per-tick trace](#compare-two-versions-tick-by-tick) when you change code that must not change behavior.
+- A pinned number is the same on every target for a deterministic scene, so the same test runs under [WebAssembly and on linux/amd64](#run-the-tests-on-every-target). When it differs there, the scene reads something that is not input: a map in iteration order, a float in the rules, an address. The [replay guide](replays.md#what-to-put-in-a-hash) lists them.
+
+A recording also depends on what its [`replay.Meta` identity](replays.md#add-a-seed-or-a-binding-table-to-the-identity) holds. If you fold your key bindings into it, adding an action changes the identity, and an old recording is refused with `replay.ErrContentMismatch` and not replayed.
+
+## Verify a recorded session
+
+Record a session once, keep it as a fixture, and verify it on every run. `replay.Record` wraps the factory, the runtime steps as usual, and `Finish` returns the recording:
+
+```go
+meta := replay.Meta{Game: "play", Content: replay.ContentHash([]byte("level 1"))}
+rec, err := replay.NewRecorder(meta, nil, 600)
+if err != nil {
+	t.Fatal(err)
+}
+rt, err := engine.Start(replay.Record(newPlay, rec))
+if err != nil {
+	t.Fatal(err)
+}
+for i := range 600 {
+	if err := rt.Step(script(i)); err != nil {
+		t.Fatal(err)
+	}
+}
+rt.Stop()
+recording := rec.Finish()
+if len(recording.Checkpoints) == 0 {
+	t.Fatal("the recording has no checkpoints, so Verify checks nothing")
+}
+data, _ := replay.Encode(recording) // Write it to testdata/session.replay once and commit it.
+```
+
+The test that runs on every change reads the fixture and verifies it:
+
+```go
+rec, err := replay.Decode(data) // data is testdata/session.replay.
+if err != nil {
+	t.Fatal(err)
+}
+err = replay.Verify(newPlay, rec, meta)
+var divergence *replay.DivergenceError
+if errors.As(err, &divergence) {
+	t.Fatalf("the session diverged at tick %d: %s", divergence.Tick, divergence.Detail)
+}
+if err != nil {
+	t.Fatal(err)
+}
+```
+
+`Verify` plays the recording through `engine.Start` and `Runtime.Step` and compares the state hash at every checkpoint, which is every 60 ticks and the last tick. The check about `Checkpoints` matters: a scene without `StateHash`, or a wrapper that hides it, records no checkpoints, and `Verify` then passes whatever the rules do. The [replay guide](replays.md#forward-the-hash-from-an-outer-scene) explains the wrapper case. When a game's rules change on purpose, the fixture fails, and you record it again and say why in the commit. The [Example of `engine/replay`](../engine/replay/example_test.go) records a session, encodes and decodes it, and shows a changed rule failing at tick 60.
+
+## Check that the field list matches the hash
+
+A [desync report](desync.md) is only as good as the field list behind it. `desync.CheckDescriber` runs a scripted session and fails when two ticks have the same hash and different field lists, or the other way round, which means the hash covers state that the list omits:
+
+```go
+scene := newPlay()
+_ = scene.Enter()
+desync.CheckDescriber(t, 300, func(tick int) engine.Scene {
+	scene.Update(engine.Tick{Input: script(tick - 1)}) // Advance the run to this tick.
+	return scene
+})
+```
+
+For each tick from 1 to 300 the function advances the run and returns the scene, and the check compares the dump and the hash with those of every earlier tick. `desync.CheckState` is the same check for a simulation that is not a scene. Write the script so that every field changes at least once; a field that never changes cannot be caught. The [desync Example](../engine/desync/example_test.go) shows a walker that omits a field and the failure that follows.
+
+## Run the tests on every target
+
+A deterministic game gives the same hash natively, under WebAssembly, and on linux/amd64, and that is the cheapest check that nothing in the rules depends on the machine. Run the tests for the packages that your game's rules live in.
+
+Natively:
+
+```sh
+go test -count=1 ./...
+```
+
+Under WebAssembly, with Node and the test runner that comes with the Go toolchain:
+
+```sh
+GOOS=js GOARCH=wasm go test -count=1 -exec="$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./...
+```
+
+On linux/amd64 in a container, which can show a difference between the arm64 and the amd64 compilers. The first run downloads the module and builds in the cache volumes, so later runs are fast:
+
+```sh
+docker run --rm --platform linux/amd64 -v "$PWD:/src:ro" -v goje-linux-amd64-cache:/cache -w /src \
+  -e CGO_ENABLED=0 -e GOTOOLCHAIN=auto -e GOCACHE=/cache/build -e GOMODCACHE=/cache/mod \
+  -e GOFLAGS=-buildvcs=false golang:1.27 go test -count=1 ./...
+```
+
+`CGO_ENABLED=0` is there because the container has no window system, and a test of the rules does not need one. If several people or agents use one Docker daemon, serialize the runs with a lock, for example `flock /tmp/goje-docker.lock docker run ...`. Keep the rules in packages that do not import `platform`, so that they need no window system and can run under WebAssembly too.
+
+These runs check the rules and the hashes. They do not run the browser or the window: see [what a headless test does not prove](#what-a-headless-test-proves).
+
+## Compare two versions tick by tick
+
+A pin tells you that a run ended in the same state, and a recording tells you that it passed through the same checkpoints. When you port a game to a new Goje version or refactor its rules, you want to know that every tick is the same, and when it is not, which tick and which value differ first. Two of the games that were ported to a new Goje version did this, by writing one test that records, for every tick of a scripted session, what the game exposes, and by running the same test on the old tree and the new one. No tool is needed:
+
+```go
+func TestTrace(t *testing.T) {
+	path := os.Getenv("TRACE_OUT")
+	if path == "" {
+		t.Skip("set TRACE_OUT to write the trace")
+	}
+	rt, err := engine.Start(newPlay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Stop()
+	var out strings.Builder
+	var frame enginetest.Counter
+	for i := range 600 {
+		if err := rt.Step(script(i)); err != nil {
+			t.Fatal(err)
+		}
+		hash, _ := rt.StateHash()
+		frame.Reset()
+		if err := rt.Draw(&frame); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(&out, "%d state=%016x calls=%d draw=%016x\n", i+1, hash, frame.Calls, frame.Hash())
+	}
+	if err := os.WriteFile(path, []byte(out.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+```
+
+Run it before the change and after, with the output in two files, and compare them:
+
+```sh
+TRACE_OUT=/tmp/before.txt go test -count=1 -run TestTrace ./game   # In the old tree.
+TRACE_OUT=/tmp/after.txt go test -count=1 -run TestTrace ./game    # In the new tree.
+diff /tmp/before.txt /tmp/after.txt && echo identical
+```
+
+Both trees need the test file: copy it into a checkout of the old version, which works when the test uses only the APIs that both versions have. The first line of `diff` is the first tick that differs. Choose what a line holds by what you want to promise:
+
+- The state hash, for the rules. Add the fields that you can read directly, such as positions, health, and gold, so that a difference names a value and not only a number.
+- The draw call count and `Counter.Hash()`, for the picture. A game that repacks its atlas should hash the pixels that an image call samples and not its coordinates, as one trace did.
+- The camera, the selection, the queued messages, and the last cues played, for the presentation that is not in the hash.
+
+Scripts that reach every screen are better than one long walk: one trace covered the camera keys, the wheel, a pinch, a drag, and the touch pad, and another the title, the pause menu, and the result screens. List the differences that you wanted, such as a menu that now repeats a held arrow, and check that the trace differs there and nowhere else. A run that stays equal on the first 1,500 ticks of two levels and on the bots' tables is strong evidence for a port.
+
+For hashes alone, `desync.Trace` plays a recording through a factory and returns the state after each tick, and `desync.FirstDifference` finds the first tick on which two lists of hashes differ. The [Example of `FirstDifference`](../engine/desync/example_test.go) shows a refactored scene that has a bug on its fourth tick. `Trace` stops at the first checkpoint that does not match, so the list of the scene that fails is shorter. The tool [`cmd/desync`](desync.md#compare-two-reports) does the same for the reports of two players.
+
+## Check your own tests by breaking the code
+
+A test that has never failed has not been shown to work. After you write a test, change the rule it is for, run the test, and see it fail, then undo the change. Do it for each test and write down the change, as the ports did:
+
+- Raise a stat by one, drop a clamp, swap the order of two updates, use the wrong sign, read the wrong key.
+- A test that still passes is blind to that change. Either the test is too weak, or the change does not matter. Both are worth knowing: a pinned hash that survives a damage change shows what the pin cannot see.
+
+You can break the code without touching the file, with the Go tool's overlay. Copy the file, change it, and name the copy in a JSON file:
+
+```sh
+sed 's/s.X++/s.X += 2/' game/game.go > /tmp/mutant.go
+printf '{"Replace": {"%s": "/tmp/mutant.go"}}' "$PWD/game/game.go" > /tmp/overlay.json
+go test -count=1 -overlay /tmp/overlay.json ./game   # Must fail.
+go test -count=1 ./game                              # Must pass.
+```
+
+The first run saw the mutant and the second the real file. The keys of `Replace` are absolute paths. A test that fails to compile because of the mutant does not count as caught: check that the output is an assertion of yours. A fixture that your own test writes will be re-recorded by the mutant, so commit the fixture and have the test only read it.
+
+## What a headless test proves
+
+| A test of this kind | Proves | Does not prove |
+| --- | --- | --- |
+| `Update` with a zero Tick and a synthetic `Input` | A rule gives the answer you wrote for that input. | That a host delivers that input: real key repeat, focus, a touch, and a gamepad layout differ from what you built by hand. |
+| `Runtime.Step` and `StateHash` | The same inputs give the same state, on every target that you run it on. | That the scene is fun, or that its timing feels right at 60 updates a second on a slow machine. |
+| `replay.Verify` of a fixture | The recorded session still ends where it did, and passes each checkpoint. | A rule that the session never exercised. A recording without checkpoints proves nothing. |
+| `enginetest.Counter` | The scene made the same draw calls with the same arguments. | That the calls look right: a frame can have the same hash and be ugly, or have a different hash and look the same. |
+| `enginetest.Raster` | The scene draws about what the contract says, in the pixels you read. | The pixels of a GPU, which differ at an edge by a step of a channel, or the browser's scaling for the device pixel ratio. |
+| A recorded `SoundOutput` | The scene asked for the cue you expected, at the gain and pan you expected. | That a sound is audible, mixed at a good volume, or free of clicks. Nobody hears a headless test. |
+| WebAssembly and linux/amd64 runs | The deterministic rules agree on three targets. | The browser: WebGL, focus, the page's own keys, and the loading of assets. Neither run opens a window. |
+
+Everything on the right needs a person, or a browser run that you write for your game. The framework's own browser checks are the `smoke-*` targets of its Makefile, and the [verification runbook](../runbook/verification.md) lists what a person should check on each system. When you report on a game, say which of these you did not do.
+
+## Example tests to copy from
+
+Each Example is a test that `go test` runs and that compares its printed output, so a guide can link to it without going stale. Packages with one:
+
+| Package | What its Example shows |
+| --- | --- |
+| [`engine/flow`](../engine/flow/example_test.go) | A title that replaces itself with the game, a pause pushed over it, and a picker that hands back an answer with `PopWith`. |
+| [`engine/replay`](../engine/replay/example_test.go) | Record, encode, decode, and verify a session, and fail at the tick where the rules changed. |
+| [`engine/action`](../engine/action/example_test.go) | Rebindable actions, an axis, saving the bindings, and a `Capture` for a rebind screen. |
+| [`engine/view`](../engine/view/example_test.go) | A follow camera, the cell under the pointer, the cells to draw, and the draw order of upright things. |
+| [`engine/statefields`](../engine/statefields/example_test.go) | One `Fields` method for the hash, the field list, and a versioned snapshot. |
+| [`engine/save`](../engine/save/example_test.go) | A save envelope, the content check, and a damaged file refused. |
+| [`engine/desync`](../engine/desync/example_test.go) | `CheckState` finding a field that the walker omits, and `FirstDifference` finding the tick of a bug. |
+| [`engine/inventory`](../engine/inventory/example_test.go) | A bag with a hotbar: add, take, cycle, and the binary form. |
+| [`engine/autotile`](../engine/autotile/example_test.go) | The tile variant of each cell of a small lake, and its rectangle in a sheet. |
+| [`engine/daycycle`](../engine/daycycle/example_test.go) | A day clock, its label, and a light color that follows it. |
+
+Other packages with an Example are `audio`, `ui/slots`, `engine/rigid`, `engine/curve`, `engine/ode`, and `engine/ring`.

@@ -20,6 +20,7 @@ const (
 	Sine     = audio.Sine
 	Triangle = audio.Triangle
 	Square   = audio.Square
+	Sawtooth = audio.Sawtooth
 	Noise    = audio.Noise
 )
 
@@ -88,7 +89,7 @@ func Default() Settings {
 // Validate reports the first control outside its bounds.
 func (s Settings) Validate() error {
 	if !s.Waveform.Valid() {
-		return fmt.Errorf("waveform %q is not sine, triangle, square, or noise", s.Waveform)
+		return fmt.Errorf("waveform %q is not sine, triangle, square, sawtooth, or noise", s.Waveform)
 	}
 	for _, pitch := range []struct {
 		name string
@@ -155,6 +156,7 @@ func render(s Settings) []byte {
 		if tail := n - 1 - i; tail < release {
 			gain = min(gain, float64(tail)/float64(release))
 		}
+		freq := float64(s.StartHz) + float64(s.EndHz-s.StartHz)*float64(i)/float64(n)
 		var x float64
 		if s.Waveform == Noise {
 			rng ^= rng << 13
@@ -164,7 +166,7 @@ func render(s Settings) []byte {
 			signed := int32(rng)
 			x = float64(signed) / (1 << 31)
 		} else {
-			x = s.Waveform.Oscillate(phase)
+			x = s.Waveform.OscillateAt(phase, freq/audio.SampleRate)
 		}
 		if s.Filter != "" {
 			fc := float64(s.CutoffStartHz) + float64(s.CutoffEndHz-s.CutoffStartHz)*float64(i)/float64(n)
@@ -189,7 +191,6 @@ func render(s Settings) []byte {
 		v := max(-1, min(1, amplitude*gain*x))
 		//nolint:gosec // G115: |v| <= 1, so the rounded value fits int16.
 		binary.LittleEndian.PutUint16(pcm[2*i:], uint16(int16(math.Round(v*32767))))
-		freq := float64(s.StartHz) + float64(s.EndHz-s.StartHz)*float64(i)/float64(n)
 		phase += freq / audio.SampleRate
 		phase -= math.Floor(phase)
 	}

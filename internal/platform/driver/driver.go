@@ -28,6 +28,9 @@ type Config struct {
 	Logger        *slog.Logger
 	Capture       *Capture
 	Sound         *sound.Queue
+	// Overlay is the development overlay, or nil for none. The host's Texture must already hold its
+	// font, which Overlay.Compose appends.
+	Overlay *Overlay
 	// MaxTexture is the host's texture size limit, read from its graphics context
 	// before Start. SetImage rejects an image wider or taller than it.
 	MaxTexture int
@@ -43,6 +46,7 @@ type Session struct {
 	logger  *slog.Logger
 	ctx     context.Context
 	sound   *sound.Queue
+	overlay *Overlay
 	// pending is the image of the latest SetImage that the renderer has not uploaded.
 	pending    *image.NRGBA
 	maxTexture int
@@ -64,7 +68,12 @@ func Start(ctx context.Context, factory engine.SceneFactory, config Config) (*Se
 		logger:     config.Logger,
 		ctx:        ctx,
 		sound:      config.Sound,
+		overlay:    config.Overlay,
 		maxTexture: config.MaxTexture,
+	}
+	if s.overlay != nil {
+		s.overlay.logical = image.Pt(config.Width, config.Height)
+		s.frame.atlas = config.Texture.Bounds().Size()
 	}
 	r.SetImageOutput(s)
 	return s, nil
@@ -85,6 +94,10 @@ func (s *Session) SetImage(img *image.NRGBA) error {
 	if size.X > s.maxTexture || size.Y > s.maxTexture {
 		return fmt.Errorf("set image: %d×%d exceeds the texture limit %d",
 			size.X, size.Y, s.maxTexture)
+	}
+	if s.overlay != nil {
+		img = s.overlay.Compose(img, s.maxTexture)
+		s.frame.atlas = img.Bounds().Size()
 	}
 	s.frame.imageSize, s.pending = size, img
 	return nil
@@ -129,23 +142,23 @@ func (s *Session) Advance(now time.Duration) (*Frame, error) {
 	BenchDropped(budget.Dropped)
 	// Select the uninstrumented loop before any per-tick timing or counting.
 	if s.capture != nil {
-		return s.advanceWithCapture(budget)
+		return s.advanceWithCapture(now, budget)
 	}
 	for range budget.Updates {
 		start := benchTickStart()
-		err := s.runtime.Step(s.Loop.NextInput())
+		err := s.step(s.Loop.NextInput())
 		benchTickEnd(start)
 		if err != nil {
 			return nil, err
 		}
 	}
-	if err := s.recordFrame(); err != nil {
+	if err := s.recordFrame(now); err != nil {
 		return nil, err
 	}
 	return &s.frame, nil
 }
 
-func (s *Session) advanceWithCapture(budget loop.Budget) (*Frame, error) {
+func (s *Session) advanceWithCapture(now time.Duration, budget loop.Budget) (*Frame, error) {
 	c := s.capture
 	c.frame++
 	if budget.Dropped > 0 {
@@ -155,7 +168,7 @@ func (s *Session) advanceWithCapture(budget loop.Budget) (*Frame, error) {
 		measured := benchTickStart()
 		input := s.Loop.NextInput()
 		start := c.phaseStart()
-		err := s.runtime.Step(input)
+		err := s.step(input)
 		c.phaseFinish(start, diagnostics.Update, c.report.Ticks+1)
 		if err == nil {
 			c.report.Ticks++
@@ -166,7 +179,7 @@ func (s *Session) advanceWithCapture(budget loop.Budget) (*Frame, error) {
 		}
 	}
 	start := c.phaseStart()
-	err := s.recordFrame()
+	err := s.recordFrame(now)
 	c.phaseFinish(start, diagnostics.Draw, 0)
 	if err != nil {
 		return nil, err
@@ -174,10 +187,40 @@ func (s *Session) advanceWithCapture(budget loop.Budget) (*Frame, error) {
 	return &s.frame, nil
 }
 
-func (s *Session) recordFrame() error {
+// step runs one update. It lets the overlay see the input and, while the overlay is visible, time
+// the update.
+func (s *Session) step(in engine.Input) error {
+	o := s.overlay
+	if o == nil {
+		return s.runtime.Step(in)
+	}
+	o.observe(in)
+	if !o.visible {
+		return s.runtime.Step(in)
+	}
+	start := time.Now()
+	err := s.runtime.Step(in)
+	o.recordUpdate(time.Since(start))
+	return err
+}
+
+func (s *Session) recordFrame(now time.Duration) error {
 	s.frame.reset()
 	s.frame.setAlpha(s.Loop.Alpha())
+	o := s.overlay
+	if o == nil || !o.visible {
+		err := s.runtime.Draw(&s.frame)
+		s.frame.finish()
+		return err
+	}
+	start := time.Now()
 	err := s.runtime.Draw(&s.frame)
+	o.recordFrame(now, time.Since(start))
+	if err == nil && o.ready {
+		o.hash, o.hashed = s.runtime.StateHash()
+		o.scale = s.frame.pixelScale
+		s.frame.drawOverlay(o)
+	}
 	s.frame.finish()
 	return err
 }

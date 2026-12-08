@@ -23,6 +23,8 @@ func (*pause) Update(t engine.Tick) (flow.Result, error) {
 
 `Update` returns what the stack does next: `flow.Push(factory)` enters a screen over this one, `flow.Pop()` leaves this one, `flow.Replace(factory)` swaps it, `flow.Engine(engine.Restart())` hands a runtime transition to the runtime, and the zero `flow.Result` does nothing. Only the top screen updates, so a game under a pause does not tick. A screen that implements `Transparent() bool` and returns true lets the one below be drawn first. In a test, build the stack with `flow.New(root)()`, call `Enter` and `Update` on it directly, and use `flow.Top(scene)` to see which screen is on top after an update; it returns nil for a scene that is not a flow stack.
 
+The [Example of `flow`](../engine/flow/example_test.go) runs a title that replaces itself with a game, a pause pushed over it, and a picker that hands an answer back with `PopWith`, and checks the screen on top after each tick. It is a short test to copy.
+
 `flow.Reset(factory)` exits every screen from the top down and leaves one new screen, so a "Save and quit" in a pause menu that sits over the game returns to the title in one step, whatever the depth. The new screen is entered first, so a failed `Enter` leaves the stack as it was, and it becomes the root, so the stack's snapshot is its snapshot. `flow.PopWith(value)` pops as `Pop` does and then calls `Returned(value any)` on the screen below, when it implements `flow.Receiver`, after the popped screen's `Exit`; that is how a confirmation, a picker, or an options screen hands its answer back. A plain `Pop` hands nothing, and a screen without `Returned` ignores the value. The stack neither hashes nor saves the value, so `Returned` must store what matters in state that the screen hashes, and it must depend on the value alone. The recorder sees every tick, so a replay reaches the same `Returned` calls, and a test can check it with `replay.Verify`.
 
 ```go
@@ -65,6 +67,8 @@ A binding table does not need to know whether a letter is in `engine.Keys` or in
 An action with `Repeat: true` in its `Def` reports `State.Repeated` the way a held key repeats in a text field: on the tick it goes down, again after `RepeatDelay` ticks, then every `RepeatRate` ticks (zero selects `engine.RepeatDelay` and `engine.RepeatRate`). The ticks are counted from the action being held, so the keys the player bound for movement repeat and a command key without `Repeat` does not, however long it is held. `Repeated` is also true on the press, so an action that acts on its press and scrolls while held reads `Pressed` for the first and `Repeated && !Pressed` for the other. Without `Repeat`, `Repeated` equals `Pressed`. `RepeatsOnly: true` leaves the press tick out, so a scroll key that must not move on a tap reads `Repeated` for the repeats alone and `Pressed` for the tap; it is configuration and adds nothing to the saved state.
 
 A map remembers the previous tick, so a scene that saves snapshots should keep `Map.AppendState`, and give every game its own map with `Map.Clone`.
+
+The [Example of `action`](../engine/action/example_test.go) builds a map with a jump button and a move axis, rebinds the button, saves the bindings with `AppendBytes`, and loads them into a fresh map, and its second example reads a key with a `Capture`, as an options screen does.
 
 ## Saved settings
 

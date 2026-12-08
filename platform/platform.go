@@ -38,6 +38,29 @@ type Config struct {
 	// Diagnostics collects counters and optionally a bounded trace. Nil disables
 	// instrumentation. Use a separate value for each concurrently running host.
 	Diagnostics *Diagnostics
+	// DevOverlay turns on the development overlay. Nil leaves it out of the run completely: the
+	// host appends nothing to the launch image and does no overlay work, and every pixel and hash
+	// is what they were without the field.
+	DevOverlay *DevOverlay
+}
+
+// DevOverlay configures the development overlay that F3 toggles, or four fingers on the screen at
+// once. While it is shown, a panel in the upper-left corner reports the frames per second, the
+// number of updates run, the mean and the largest update time and draw time of the last second in
+// microseconds, the scene's state hash when the scene is an [engine.Hasher], and the logical size
+// and
+// pixel scale of the view. It starts hidden.
+//
+// The overlay belongs to the host. It reads wall clocks only to print them and never feeds a value
+// to a scene, so it cannot change a state hash or a recording, but F3 and the touches still reach
+// the scene like any input; a game that uses F3 itself should not enable the overlay. The font is
+// appended to the launch image below the game's regions, so source rectangles do not move. The
+// overlay is skipped when that would make the texture taller than the graphics limit.
+type DevOverlay struct {
+	// Lines returns extra lines for the panel, such as entity counts, or nil for none. It runs on
+	// the host loop once per drawn frame while the panel is shown, so it must be quick and must not
+	// change the game's state.
+	Lines func() []string
 }
 
 // Diagnostics configures local capture and receives the result after Run returns.
@@ -78,6 +101,18 @@ func Run(ctx context.Context, config Config, scene engine.SceneFactory) error {
 	if err != nil {
 		return err
 	}
+	var imageSize image.Point
+	if config.Image != nil {
+		imageSize = texture.Bounds().Size()
+	}
+	var overlay *driver.Overlay
+	if config.DevOverlay != nil {
+		overlay = &driver.Overlay{Lines: config.DevOverlay.Lines}
+		// shortcut: the first texture is not checked against the graphics limit, because the host
+		// reads the limit after this; a launch image within 72 rows of it has no overlay font on
+		// upload and fails like any too-large image. Revisit if a game's atlas gets that large.
+		texture = overlay.Compose(texture, 0)
+	}
 	var capture *driver.Capture
 	if config.Diagnostics != nil {
 		capture, err = driver.NewCapture(config.Diagnostics.TraceCapacity)
@@ -90,14 +125,10 @@ func Run(ctx context.Context, config Config, scene engine.SceneFactory) error {
 		config.Logger.InfoContext(ctx, "Goje host starting")
 		defer config.Logger.InfoContext(ctx, "Goje host stopped")
 	}
-	var imageSize image.Point
-	if config.Image != nil {
-		imageSize = texture.Bounds().Size()
-	}
 	return run(ctx, driver.Config{
 		Title: config.Title, Width: config.Width, Height: config.Height,
 		Texture: texture, ImageSize: imageSize,
-		Logger: config.Logger, Capture: capture, Sound: soundQueue,
+		Logger: config.Logger, Capture: capture, Sound: soundQueue, Overlay: overlay,
 	}, scene)
 }
 

@@ -11,6 +11,13 @@ This is the behavior the [Sound Maker](../docs/playground.md#make-a-sound-effect
 - The pitch controls `StartHz` and `EndHz` are not used by a noise effect. They are still validated, so one set of rules applies to every effect, and the page disables them for noise.
 - The amplitude, 0.8, and the envelope are those of a tone.
 
+## Sawtooth
+
+- `audio.Sawtooth` is a waveform with the name `sawtooth`. `Waveform.Valid` reports it, so it is a valid effect waveform, and a score channel accepts it too: see [the score format](music-m17.md#score-format-version-1).
+- An effect's sample, before the envelope and the filter, is `Waveform.OscillateAt(phase, frequency / 48000)` for the sample's phase and frequency. For a sawtooth that is the ramp `2 × phase` on the first half of the cycle and `2 × phase − 2` on the second, with the two-sample polynomial band-limited step (PolyBLEP) subtracted around the jump at the half; for every other waveform it is `Oscillate`, so the effects that existed before give the same bytes. See [the score rendering rules](music-m17.md#rendering) for the correction.
+- A release of Goje from before the sawtooth rejects a sawtooth effect and a score that uses it, in `Validate`, with the message for an unknown waveform.
+- The waveform control gains **Sawtooth**. The pitch fields stay on.
+
 ## Filters
 
 `Settings` gains `Filter`, `CutoffStartHz`, `CutoffEndHz`, and `Resonance`.
@@ -27,7 +34,7 @@ This is the behavior the [Sound Maker](../docs/playground.md#make-a-sound-effect
 
 ## Validation
 
-`Settings.Validate` reports the first control outside its bounds, in this order: waveform, pitches, duration, attack and release, filter, cutoffs, resonance. A waveform that is not sine, triangle, square, or noise, a filter that is not one of the four, a cutoff outside 20 to 12,000 Hz, and a resonance outside 5 to 100 are each rejected with a message that names the control and its range. A rejected draft leaves the current effect and its samples untouched, as before.
+`Settings.Validate` reports the first control outside its bounds, in this order: waveform, pitches, duration, attack and release, filter, cutoffs, resonance. A waveform that is not sine, triangle, square, sawtooth, or noise, a filter that is not one of the four, a cutoff outside 20 to 12,000 Hz, and a resonance outside 5 to 100 are each rejected with a message that names the control and its range. A rejected draft leaves the current effect and its samples untouched, as before.
 
 ## The page
 
@@ -43,7 +50,8 @@ Hero's `soundSettings` in its asset test gives the swing a band-pass sweep over 
 ## Verification
 
 - Unit tests: the generator's first values by hand, determinism, a mean near zero over a second of noise, and that it differs from every tone. A low-pass and a high-pass at 1 kHz over a second of noise differ from the unfiltered effect by the energy above and below the cutoff, measured with a DFT of a block, by at least a factor of 10 in the rejected band. A band-pass gain at the cutoff is near 1 on a sine at the cutoff. A glide has more energy at the high end late in a rising sweep. Resonance 100 clamps and does not wrap. Each rejection of `Validate` is checked. Effects without noise or a filter are byte-identical to a pinned effect of the earlier editor.
-- A Chromium smoke makes a noise effect and a band-pass effect through the page, downloads them, decodes the WAV and compares it with the preview samples, and checks the page's disabled fields.
+- A Chromium smoke makes a noise effect and a band-pass effect through the page, downloads them, decodes the WAV and compares it with the preview samples, and checks the page's disabled fields. It also makes a sawtooth effect and checks its first sample, its linear rise, and one jump down per cycle, and applies a score with a sawtooth channel and one with a waveform `saw`, which is rejected.
+- A pinned hash of a sawtooth effect, which changes when the band-limiting is removed.
 
 ## References
 

@@ -180,6 +180,8 @@ in.Touches[0].X = 16 // Slide onto the left button: it is pressed, the right one
 farm.Update(in)
 ```
 
+The [Example of `inventory`](../engine/inventory/example_test.go) adds, takes, cycles, and saves a bag, and the [Example of `daycycle`](../engine/daycycle/example_test.go) runs a clock and reads the light curve at its minutes.
+
 ## Costs and limits
 
 Measured on an Apple M4 Pro, natively and as WebAssembly under Node, with no allocation in any of them:

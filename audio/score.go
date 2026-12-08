@@ -23,6 +23,11 @@ const (
 	// Noise has no phase, so Oscillate cannot render it. The Sound Maker's effects and
 	// RenderScore generate it from the same xorshift sequence; see NoiseSeed.
 	Noise Waveform = "noise"
+	// Sawtooth rises linearly through zero from the start of a cycle and jumps down once per
+	// cycle. Oscillate returns that shape as it is, which aliases above a few hundred hertz;
+	// OscillateAt, which RenderScore and the Sound Maker's effects use, removes most of the
+	// aliasing. A release of Goje from before Sawtooth rejects a score or effect that uses it.
+	Sawtooth Waveform = "sawtooth"
 )
 
 // NoiseSeed is the state of the noise generator at the first sample of an effect and of every
@@ -32,12 +37,21 @@ const (
 const NoiseSeed = 0x9E3779B9
 
 // Valid reports whether w is one of the supported shapes.
-func (w Waveform) Valid() bool { return w == Sine || w == Triangle || w == Square || w == Noise }
+func (w Waveform) Valid() bool {
+	return w == Sine || w == Triangle || w == Square || w == Noise || w == Sawtooth
+}
 
 // Oscillate returns one sample in [-1, 1] for a phase in [0, 1), in cycles.
-// An unsupported shape, and Noise, which is stateful, play as a sine.
+// An unsupported shape, and Noise, which is stateful, play as a sine. Sawtooth is the plain
+// ramp 2×phase on the first half of the cycle and 2×phase−2 on the second, so that it starts
+// at zero like the other tones.
 func (w Waveform) Oscillate(phase float64) float64 {
 	switch w {
+	case Sawtooth:
+		if phase < 0.5 {
+			return 2 * phase
+		}
+		return 2*phase - 2
 	case Triangle:
 		// Starts at zero like the sine: up, down, then back to zero.
 		switch {
@@ -56,6 +70,37 @@ func (w Waveform) Oscillate(phase float64) float64 {
 	default:
 		return math.Sin(2 * math.Pi * phase)
 	}
+}
+
+// OscillateAt is Oscillate for an oscillator that advances by step cycles per sample, so that
+// Sawtooth can be band-limited. Every other shape returns what Oscillate does. A Sawtooth gets
+// the two-sample polynomial band-limited step (PolyBLEP) subtracted around its jump, which
+// removes most of the aliasing at the cost of a slightly rounded corner. The correction needs
+// step below 0.5, a frequency below half the sample rate; a larger step is treated as 0.5.
+// The arithmetic is plain +, −, ×, and ÷, with every product rounded before it is added, so the
+// result is the same on every platform whether or not its compiler fuses a multiply and an add.
+func (w Waveform) OscillateAt(phase, step float64) float64 {
+	if w != Sawtooth {
+		return w.Oscillate(phase)
+	}
+	// The jump sits half a cycle after the start. t is the phase of the same ramp shifted so
+	// that the jump is where t wraps from 1 to 0.
+	t := phase + 0.5
+	if phase >= 0.5 {
+		t = phase - 0.5
+	}
+	x := Sawtooth.Oscillate(phase)
+	step = min(step, 0.5)
+	switch {
+	case step <= 0:
+	case t < step: // Just after the jump.
+		u := t / step
+		x -= float64(u+u) - float64(u*u) - 1
+	case t > 1-step: // Just before it.
+		u := (t - 1) / step
+		x -= float64(u*u) + u + u + 1
+	}
+	return x
 }
 
 // Score limits. See specs/music-m17.md.
@@ -122,7 +167,7 @@ func (s Score) Validate() error {
 	for c, ch := range s.Channels {
 		if !ch.Waveform.Valid() {
 			return fmt.Errorf(
-				"channel %d: waveform %q is not sine, triangle, square, or noise",
+				"channel %d: waveform %q is not sine, triangle, square, sawtooth, or noise",
 				c,
 				ch.Waveform,
 			)
@@ -251,7 +296,7 @@ func RenderScore(s Score) (Clip, error) {
 					//nolint:gosec // G115: the cast reads the state as signed.
 					x = float64(int32(rng)) / (1 << 31)
 				} else {
-					x = ch.Waveform.Oscillate(phase)
+					x = ch.Waveform.OscillateAt(phase, freq)
 				}
 				out[i] += amp * gain * x
 				phase += freq

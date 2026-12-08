@@ -94,6 +94,8 @@ func load(root fs.FS) (platform.Config, engine.SceneFactory, error) {
 		Title: "{{.Name}} · Arrows / WASD or tap: move · Space: pop",
 		Width: columns * cell, Height: rows * cell, Image: atlas,
 		Sounds: []audio.Clip{pop},
+		// F3 shows frame times and the state hash. Delete this line to leave the overlay out.
+		DevOverlay: &platform.DevOverlay{},
 	}
 	factory := func() engine.Scene {
 		return &scene{

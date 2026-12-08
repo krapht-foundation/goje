@@ -181,7 +181,7 @@ The [Outpost example](playground.md#play-the-outpost-online) uses the [versioned
 
 ### Get a room code into a game
 
-A guest needs the host's code, and Goje has no text entry for it: `engine.Input` reports a fixed set of keys, the arrows, A, D, W, S, R, H, F, Space, Enter, Escape, Tab, 1 to 9, F1 to F6, Shift, and Control, and never a character, and the [text and UI guide](text-and-ui.md) lists text entry as missing. The code reaches the game from outside it. On the web, put it in the page's address as `?room=CODE`, and on desktop put it in an environment variable. Each target reads its own, so the game has one small file for each, selected by a build constraint, and a shared function that cleans what it got:
+A guest needs the host's code. A host reports no typed text, so a window can read a code only from the keys: `engine.Typing` types letters and digits by the US layout, as [the text and UI guide](text-and-ui.md#read-a-name-or-a-code-from-the-keys) shows, and has no clipboard, so a player cannot paste. The other way is to hand the code to the game from outside it, which also works for a player who runs the game from a script. On the web, put it in the page's address as `?room=CODE`, and on desktop put it in an environment variable. Each target reads its own, so the game has one small file for each, selected by a build constraint, and a shared function that cleans what it got:
 
 ```go
 // room.go
@@ -243,7 +243,7 @@ func launchRoom() string {
 }
 ```
 
-The lobby calls `cleanRoom(launchRoom())`, dials `/join?room=` with the result when it is valid, and otherwise shows the host's code from `conn.Code()` or an error. The relay's own address can arrive the same way, for example as a `relay` query parameter and a `MYGAME_RELAY` variable. A player on desktop starts the game with `MYGAME_ROOM=ABC234 ./mygame`, and has no way to type a code in the window.
+The lobby calls `cleanRoom(launchRoom())`, dials `/join?room=` with the result when it is valid, and otherwise shows the host's code from `conn.Code()` or an error. The relay's own address can arrive the same way, for example as a `relay` query parameter and a `MYGAME_RELAY` variable. A player on desktop starts the game with `MYGAME_ROOM=ABC234 ./mygame`. A game that also reads the code from the keys with `engine.Typing` lets the player type it in the window.
 
 The browser also offers the page's own dialog, which needs no markup in the page and lets a player type or paste:
 

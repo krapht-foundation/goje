@@ -47,6 +47,31 @@ Call `platform.Run(ctx, config, factory)` from `main`, importing `github.com/kra
 - **Desktop:** Build and run the game with CGO on macOS or Linux. macOS requires the Xcode Command Line Tools. Linux requires X11 and OpenGL build headers and runtime libraries. See the [feasibility report](../rfcs/0002-graphics-feasibility.md#build-and-distribution-notes) for the tested package list. Call `Run` in the main goroutine because GLFW requires the startup thread.
 - **Browser:** Build the same Go command with `GOOS=js GOARCH=wasm`. Serve it over HTTP as `application/wasm` with the matching `wasm_exec.js` and Go bootstrap. Include `<canvas id="goje" tabindex="0"></canvas>` in the page and give it the intended CSS display size. Focus the canvas to use the arrow keys or WASD and R. The host scales the drawing buffer for the device pixel ratio and stops with an error if WebGL 2 is unavailable or the context is lost.
 
+## Development overlay
+
+Set `Config.DevOverlay` to a `*platform.DevOverlay` and the host draws a development panel over the game while you press F3 or touch the screen with four fingers at once. The panel starts hidden, so a game that turns it on looks the same until someone asks. It shows:
+
+- the frames per second of the last second, and the number of updates the host has run;
+- the mean and the largest update time and draw time of that second, in microseconds. The draw time is the scene's `Draw`, without the panel;
+- the scene's state hash, only when the scene is an `engine.Hasher`, as `Runtime.StateHash` reports it;
+- the logical size of the view and its pixel scale, the number of framebuffer pixels that one logical pixel covers;
+- the lines that `DevOverlay.Lines` returns, for numbers only the game knows.
+
+```go
+var enemies []enemy // Owned by the scene.
+
+config := platform.Config{
+	Title: "My game", Width: 640, Height: 360,
+	DevOverlay: &platform.DevOverlay{
+		Lines: func() []string { return []string{fmt.Sprintf("ENEMIES %d", len(enemies))} },
+	},
+}
+```
+
+The overlay is a host feature and not a scene. It reads the wall clock only to print a number, draws through the same canvas with the built-in font on the top layer, and never hands a value to the scene, so it cannot change a state hash, a recording, or the game's rules. F3 and the touches still reach the scene like any other input, so a game that uses F3 itself should leave `DevOverlay` out. `Lines` runs while the panel is shown, in the draw phase of a frame, and must not change the game.
+
+With `DevOverlay` nil the host does nothing for it, appends nothing to the launch image, and draws exactly what it drew before the field existed. With it set, the host appends the 96 by 72 pixel font sheet below the launch image, so no source rectangle of the game moves, and it leaves the panel out when a later `SetImage` would make the texture taller than the graphics limit. While the panel is hidden, the host checks the input for F3 and four fingers and counts ticks, and it reads no clock, allocates nothing, and draws nothing. The figures read 0 until the first second has passed. `goje new` turns the overlay on in its game; delete the field to leave it out, for example in a release.
+
 ## Play an animated sprite
 
 A sprite asset is one PNG sheet and one JSON document that names clips as lists of rectangles on the sheet. This is the smallest document, with one clip of two frames:
@@ -106,7 +131,7 @@ Read the result only after `Run` returns. The host does not execute game exporte
 
 ## Show a frame rate while developing
 
-No clock is available to `Update`, and `platform.Diagnostics.Result` is filled only after `Run` returns, so neither gives a live number. A development overlay can make one, under three rules:
+A game that needs more than the [development overlay](#development-overlay) shows, or that draws its own, can build one. No clock is available to `Update`, and `platform.Diagnostics.Result` is filled only after `Run` returns, so neither gives a live number. A development overlay can make one, under three rules:
 
 - Keep its state outside the scene's `StateHash`, its snapshot, and the replay.
 - Never read it from the game rules in `Update`. It may be switched on and off from `Update`, because that does not change the simulation.

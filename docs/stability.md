@@ -36,6 +36,7 @@ The table lists every package. A row with `/...` stands for every package below 
 | --- | --- | --- |
 | `assets` | Stable | Asset manifest, checks, and reloading. |
 | `audio` | Stable | Mixer, cues, and music. |
+| `audio/synth` | Preview | Tones, noise, envelopes, mixing, pitch variants, and melodies for cues and music built in code. |
 | `diagnostics` | Stable | Local diagnostics reports. |
 | `engine` | Stable | The simulation loop and scene host. |
 | `engine/action` | Stable | Rebindable actions. |
@@ -60,6 +61,7 @@ The table lists every package. A row with `/...` stands for every package below 
 | `engine/ode` | Preview | Fixed-point integration and linear solves for mechanical simulations. |
 | `engine/replay` | Stable | Recordings and checkpoints. |
 | `engine/rigid` | Preview | Rotating boxes and circles: contacts, friction, stacking, and sleep. |
+| `engine/ring` | Preview | A fixed-capacity ring buffer for trails and histories. |
 | `engine/rng` | Stable | The deterministic random generator. |
 | `engine/rollback` | Preview | Prediction and replay for action games. |
 | `engine/save` | Stable | Saved games. |

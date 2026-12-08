@@ -154,6 +154,11 @@ func FuzzDecodeScore(f *testing.F) {
 	f.Add(valid)
 	f.Add(
 		[]byte(
+			`{"version":1,"tempo":300,"steps":1,"channels":[{"waveform":"sawtooth","notes":[{"step":0,"pitch":108,"length":1,"level":100}]}]}`,
+		),
+	)
+	f.Add(
+		[]byte(
 			`{"version":1,"tempo":300,"steps":1,"channels":[{"waveform":"sine","notes":[{"step":0,"pitch":24,"length":1,"level":1}]}]}`,
 		),
 	)

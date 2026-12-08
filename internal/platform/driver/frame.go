@@ -28,6 +28,10 @@ type Frame struct {
 	// after the scene draws. While the scene draws, it holds layer 0.
 	Vertices  []byte
 	imageSize image.Point
+	// atlas is the size of the uploaded texture when it is larger than the game's image, because
+	// the development overlay's font follows the image. Zero means the texture is the image. Texture
+	// coordinates divide by it, and imageSize alone limits what the game can draw.
+	atlas image.Point
 
 	// ctm maps the current group's space to the frame, and is the identity when transformed is
 	// false, which is the zero value, so an untransformed frame pays nothing.
@@ -144,6 +148,9 @@ func (f *Frame) ImageTinted(source image.Rectangle, x, y, w, h float32, tint col
 		return
 	}
 	iw, ih := float32(f.imageSize.X), float32(f.imageSize.Y)
+	if f.atlas.X != 0 {
+		iw, ih = float32(f.atlas.X), float32(f.atlas.Y)
+	}
 	du, dv := f.inset(source, w, h)
 	uv := uvRect{
 		left: (float32(source.Min.X) + du) / iw, right: (float32(source.Max.X) - du) / iw,
@@ -226,4 +233,15 @@ func vertex(dst *[]byte, p point, u, v float32, tint color.NRGBA) {
 	b = binary.LittleEndian.AppendUint32(b, math.Float32bits(v))
 	b = append(b, tint.R, tint.G, tint.B, tint.A)
 	*dst = b
+}
+
+// drawOverlay paints the development overlay over what the scene drew, on the top layer and outside
+// any group the scene left open. The overlay's font lies beyond the game's image, so the limit of
+// ImageTinted widens to the whole texture while it draws.
+func (f *Frame) drawOverlay(o *Overlay) {
+	f.stack, f.overflow, f.ctm, f.transformed = f.stack[:0], 0, gmath.Affine{}, false
+	game := f.imageSize
+	f.imageSize = f.atlas
+	o.drawPanel(f)
+	f.imageSize = game
 }

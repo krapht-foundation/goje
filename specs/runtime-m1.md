@@ -42,3 +42,17 @@
 
 - Test counter values, phase ordering, and capture overflow with a controlled clock and a small capacity. Verify that overflow does not change the number of ticks or frames processed. Verify that the disabled path takes no diagnostic timing reads and adds no allocations to steady-state steps.
 - On the same hardware, build configuration, and workload, compare repeated native and browser runs with diagnostics disabled and enabled. Use the same external or benchmark timing in both modes so the disabled baseline does not rely on the tracing code being measured. Report tick and frame time percentiles, dropped simulation ticks, and capture capacity. Enabled diagnostics are not free; report their measured cost and investigate repeatable regressions in frame pacing before accepting the capture design. Do not use cross-machine timing thresholds as a substitute for measurement.
+
+## Development overlay
+
+`platform.Config.DevOverlay` adds an optional panel that the host draws over the scene. It is a host feature, outside the scene contract.
+
+- It is off when the field is nil. Then the host appends nothing to the launch image, reads no extra clock or input, and produces the same vertices, pixels, and state hashes as before the field existed.
+- A host toggles the panel from the input of the tick it is about to run, before the scene sees that input: a press of F3, or the fourth finger landing. The input is passed to the scene unchanged, so recorded and verified runs, which do not go through a host, never contain the overlay.
+- While the panel is hidden, the host adds one input check and one counter increment per tick, no clock read, no allocation, and no draw. While it is shown, the host reads a monotonic clock around each update and each scene draw, to print the figures, and never passes a clock value or any overlay state to the scene.
+- The panel draws on the top layer, outside any group that the scene left open, in a rectangle at the upper-left corner of the view, with the built-in font. The font sheet is appended below the launch image, so the game's source rectangles keep their positions and the game cannot draw the font by accident. A texture too tall for the graphics limit leaves the panel out.
+- The panel lists the frames per second, the number of updates, the mean and the largest update and draw time of the last second in microseconds, the state hash when the scene is an `engine.Hasher`, the logical size and pixel scale, and the lines of the game's `DevOverlay.Lines`, which runs in the draw phase while the panel is shown.
+
+### Development overlay verification
+
+Test the toggling with synthetic input, the figures and their formatting with fixed durations, that the hash line appears only for a hasher, that a hidden overlay allocates nothing and draws nothing, and with a software canvas that a shown panel changes pixels only inside its own rectangle.

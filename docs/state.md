@@ -143,6 +143,8 @@ func TestFieldsAgreeWithHash(t *testing.T) {
 
 [`desync.CheckDescriber`](desync.md#check-the-walker-against-the-hash) fails when two states have equal hashes and different field lists, or the other way round. With one `Fields` method that cannot happen by accident, but the check catches a hash or a field list that someone later replaced with a hand-written one. Add a round-trip test that saves, restores, and compares `StateHash` before and after, a test that loads a snapshot made at every older version, and a pinned hash of a scripted session.
 
+The [Example of `statefields`](../engine/statefields/example_test.go) writes one `Fields` method and prints the field list, round-trips a snapshot to the same hash, and reads a version 1 snapshot into a version 2 state.
+
 ## Cost
 
 Measured on an Apple M-series laptop and under WebAssembly in Node, for a state of the same shape as the example with 64 plots, which has about 200 values:

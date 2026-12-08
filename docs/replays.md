@@ -179,6 +179,8 @@ To pin the hash that a run ends with, step the scene with `engine.Start` and `Ru
 
 To test a single rule without a recording, call the scene's `Update` directly, as [Test your scene](runtime.md#test-your-scene) shows.
 
+[Test a Goje game](testing.md) puts these together, with the golden pin, the fixture, and the commands for WebAssembly and linux/amd64. The [Example of `replay`](../engine/replay/example_test.go) records a session, encodes and decodes it, verifies it, and shows a changed rule failing at the first checkpoint that differs.
+
 ## Save and load
 
 Wrap a snapshot in a save, which adds the game, the content check, and a checksum:
@@ -194,6 +196,8 @@ if err != nil {
 }
 err = store.Put("save", data)
 ```
+
+The [Example of `save`](../engine/save/example_test.go) encodes a save, decodes it, checks its content, and shows a flipped bit refused.
 
 To load, decode it, check it, and restore it:
 

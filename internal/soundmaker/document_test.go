@@ -365,3 +365,25 @@ func TestScoresAcceptNoise(t *testing.T) {
 		t.Fatalf("a score rejected noise: %v", err)
 	}
 }
+
+func TestSawtoothEffectIsBandLimitedAndPinned(t *testing.T) {
+	t.Parallel()
+	s := soundmaker.Settings{
+		Waveform:   soundmaker.Sawtooth,
+		StartHz:    300,
+		EndHz:      1700,
+		DurationMS: 250,
+		AttackMS:   7,
+		ReleaseMS:  40,
+	}
+	pcm, err := soundmaker.Synthesize(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Taken from this release, whose sawtooth subtracts the PolyBLEP step: a plain ramp gives
+	// another hash.
+	const want = "624376a9634a1fea87113165028e9a76f824b2b078e095188f4d36e084abf02c"
+	if sum := sha256.Sum256(pcm); hex.EncodeToString(sum[:]) != want {
+		t.Fatalf("sawtooth effect hash %x changed", sum)
+	}
+}

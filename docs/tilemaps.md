@@ -84,6 +84,8 @@ The Tile Maker does not draw the 47-variant sheet: it makes 32 by 16 tiles and t
 
 For a fence or a wall that needs only edges and no inner corners, `tile.Mask` works on any grid, and a 16-tile sheet is cheaper to draw. Use `autotile` where an inner corner matters: shores, paths, and the edge of a hedge.
 
+The [Example of `autotile`](../engine/autotile/example_test.go) computes the variant of every cell of a small lake with `Variants` and finds a variant's rectangle in a sheet with `Rect`.
+
 ## Follow the hero with a camera
 
 `view.Camera` keeps the world pixel at the middle of the viewport in fixed point. It follows a target with smoothing, an optional dead zone, and a clamp to the map, and converts between the screen and the world. The world's Y runs down, as the canvas does; a side-on game with Y up negates its Y before it calls the camera.
@@ -122,6 +124,8 @@ A pointer press arrives as a float in logical pixels. `view.Pixels` rounds it to
 world := cam.ToWorld(view.Pixels(p.X), view.Pixels(p.Y))
 x, y, ok := grid.CellAt(world) // The cell, and whether it is inside the map.
 ```
+
+The [Example of `view`](../engine/view/example_test.go) puts the camera, the cell under the pointer, the visible range, the draw of a layer, and the draw order of upright things in one short test.
 
 ## Draw only the cells in view
 

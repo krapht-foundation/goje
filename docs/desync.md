@@ -71,6 +71,8 @@ desync.CheckDescriber(t, 600, func(tick int) engine.Scene {
 
 At every tick it compares the dump and the hash with those of every earlier tick, and fails the test when two states have equal hashes and different dumps, or different hashes and equal dumps. `desync.CheckState` is the same check for a simulation that is not a scene. It finds only what your script changes, so make the script exercise every kind of state.
 
+The [Example of `CheckState`](../engine/desync/example_test.go) shows a walker that omits a field of the hash and the failure message, and the Example of `FirstDifference` in the same file traces a refactored scene and finds the tick of its bug.
+
 ## Trace a recording or a window
 
 `desync.Trace(factory, rec, meta, from, to)` plays a [recording](replays.md) with `replay.Play` and returns, for each tick from `from` to `to`, the tick, the scene's hash after it, and its dump. It stops at the first playback error and returns what it has with the error. Trace follows the scene that the factory made first, so a recording that replaces its scene is traced only until then. With one hash for every tick, `desync.FirstDifference(a, b)` gives the index of the first hash that differs between two runs, which is the tick on which they parted.

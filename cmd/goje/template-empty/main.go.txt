@@ -13,7 +13,11 @@ import (
 var background = color.NRGBA{R: 20, G: 28, B: 41, A: 255}
 
 func main() {
-	config := platform.Config{Title: "{{.Name}}", Width: 640, Height: 360}
+	config := platform.Config{
+		Title: "{{.Name}}", Width: 640, Height: 360,
+		// F3 shows frame times and the state hash. Delete this line to leave the overlay out.
+		DevOverlay: &platform.DevOverlay{},
+	}
 	factory := func() engine.Scene { return &scene{} }
 	if err := platform.Run(context.Background(), config, factory); err != nil {
 		log.Fatal(err)
