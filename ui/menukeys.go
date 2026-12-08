@@ -14,19 +14,18 @@ type MenuKeys struct {
 	// Repeat makes a held Up or Down key keep moving the selection, with
 	// engine.Repeater timing from RepeatDelay and RepeatRate ticks, zero for
 	// engine.RepeatDelay and engine.RepeatRate. Accept and Cancel never repeat.
-	// The timing is saved with the Menu's other state.
+	// The counter that times the repeat lives in the Menu, so a game may assign a whole MenuKeys
+	// value to Menu.Keys on every tick without restarting it.
 	Repeat                  bool
 	RepeatDelay, RepeatRate uint16
-
-	repeater engine.Repeater
 }
 
-// step reads one tick of keys and returns the edges the menu acts on.
-func (k *MenuKeys) step(in *engine.Input) (up, down, accept, cancel bool) {
+// step reads one tick of keys, counting repeats in r, and returns the edges the menu acts on.
+func (k *MenuKeys) step(r *engine.Repeater, in *engine.Input) (up, down, accept, cancel bool) {
 	moved := engine.Key{Keys: in.Pressed, More: in.MorePressed}
 	if k.Repeat {
-		k.repeater.Delay, k.repeater.Rate = k.RepeatDelay, k.RepeatRate
-		moved.Keys, moved.More = k.repeater.Step(in)
+		r.Delay, r.Rate = k.RepeatDelay, k.RepeatRate
+		moved.Keys, moved.More = r.Step(in)
 	}
 	return moved.Intersects(orDefault(k.Up, engine.KeyArrowUp)),
 		moved.Intersects(orDefault(k.Down, engine.KeyArrowDown)),

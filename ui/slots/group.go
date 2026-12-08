@@ -77,6 +77,7 @@ func (gr *Group) Dragging() (Ref, bool) {
 func (gr *Group) Draw(canvas engine.Canvas, face font.Face) {
 	for _, g := range gr.Grids {
 		g.drawSlots(canvas, face)
+		g.drawBar(canvas)
 	}
 	for _, g := range gr.Grids {
 		g.drawDragged(canvas)

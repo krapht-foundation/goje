@@ -2,6 +2,7 @@ package slots
 
 import (
 	"image"
+	"image/color"
 	"testing"
 
 	"github.com/krapht-foundation/goje/engine"
@@ -242,7 +243,57 @@ func TestDrawVisitsOnlyTheWindow(t *testing.T) {
 	g.Draw(&all, font.Builtin())
 	g.Rows = 3
 	g.Draw(&window, font.Builtin())
-	if window.Calls*5 != all.Calls*3 {
+	// The window also draws its scroll bar, one call.
+	if (window.Calls-1)*5 != all.Calls*3 {
 		t.Fatalf("a window of 3 of 5 rows made %d calls against %d for all", window.Calls, all.Calls)
+	}
+}
+
+// rectRecorder keeps the rectangles that a draw call paints.
+type rectRecorder struct {
+	enginetest.Counter
+	rects []image.Rectangle
+}
+
+func (r *rectRecorder) Rect(x, y, w, h float32, _ color.NRGBA) {
+	r.rects = append(r.rects, image.Rect(int(x), int(y), int(x+w), int(y+h)))
+}
+
+func TestScrollBarShowsTheWindowAndOnlyWhenTheGridScrolls(t *testing.T) {
+	g := bag30() // Bounds are 10,20 to 80,54: 3 of 5 rows.
+	g.Icon, g.Style.BorderWidth = nil, 1
+	bar := func() []image.Rectangle {
+		var r rectRecorder
+		g.Draw(&r, font.Builtin())
+		return r.rects[len(r.rects)-1:]
+	}
+	// The bar stands right of the slots: 34 pixels of track, a thumb of 3/5 of it.
+	if got, want := bar()[0], image.Rect(81, 20, 83, 40); got != want {
+		t.Fatalf("the bar at the top is %v, want %v", got, want)
+	}
+	g.Offset = 2
+	if got, want := bar()[0], image.Rect(81, 34, 83, 54); got != want {
+		t.Fatalf("the bar at the end is %v, want %v", got, want)
+	}
+	g.Offset = 1
+	if got, want := bar()[0], image.Rect(81, 27, 83, 47); got != want {
+		t.Fatalf("the bar in the middle is %v, want %v", got, want)
+	}
+	g.Rows = 0
+	var r rectRecorder
+	g.Draw(&r, font.Builtin())
+	for _, got := range r.rects {
+		if got.Dx() == 2 {
+			t.Fatalf("a grid that shows every row drew the bar %v", got)
+		}
+	}
+}
+
+func TestGroupDrawsTheScrollBarOfAScrollingGrid(t *testing.T) {
+	g := Group{Grids: []*Grid{bag30()}}
+	var r rectRecorder
+	g.Draw(&r, font.Builtin())
+	if got, want := r.rects[len(r.rects)-1], image.Rect(81, 20, 83, 40); got != want {
+		t.Fatalf("the last rectangle of a group is %v, want the bar %v", got, want)
 	}
 }

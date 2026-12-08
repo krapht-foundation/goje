@@ -1,6 +1,7 @@
 // Package slots is a grid of item slots for a hotbar and a backpack: a highlighted selection, an
 // icon and a stack count in each slot, number labels, hit testing, selection by click or tap,
-// drag and drop between slots, scrolling over a longer list, a Group of grids that share one drag,
+// drag and drop between slots, scrolling over a longer list with a scroll bar, a Group of grids
+// that share one drag,
 // and keyboard and gamepad stepping. The guide is docs/lifesim.md and the contract is
 // specs/slots-v1.md.
 //
@@ -386,7 +387,22 @@ func (g *Grid) finish(in engine.Input) (from int, dropped bool) {
 // Draw paints every visible slot, then the dragged icon at the pointer.
 func (g *Grid) Draw(canvas engine.Canvas, face font.Face) {
 	g.drawSlots(canvas, face)
+	g.drawBar(canvas)
 	g.drawDragged(canvas)
+}
+
+// drawBar paints the scroll bar of a grid that scrolls, as ui.Menu does: 2 pixels wide, in the
+// Border color, with a length and place that show the window over the rows. It stands in the
+// column right of Bounds, which no slot uses, so it covers nothing.
+func (g *Grid) drawBar(canvas engine.Canvas) {
+	n, vis := g.rows(), g.shown()
+	b := g.Bounds()
+	if vis >= n || b.Empty() {
+		return
+	}
+	thumb := max(b.Dy()*vis/n, 1)
+	top := b.Min.Y + (b.Dy()-thumb)*g.offset()/(n-vis)
+	canvas.Rect(float32(b.Max.X+1), float32(top), 2, float32(thumb), g.Style.Border)
 }
 
 func (g *Grid) drawSlots(canvas engine.Canvas, face font.Face) {

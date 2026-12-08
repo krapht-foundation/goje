@@ -150,3 +150,69 @@ func (m *Menu) drawBar(canvas engine.Canvas, off, vis int) {
 	top := inner.Min.Y + (h-thumb)*off/(n-vis)
 	canvas.Rect(float32(inner.Max.X-2), float32(top), 2, float32(thumb), m.Style.Border)
 }
+
+// DragScrollDistance is how far, in logical pixels, a press on a Menu with DragScroll must move up
+// or down before it scrolls the rows and stops being a tap.
+const DragScrollDistance = 6
+
+// menuPress is the pointer gesture in progress: a press inside the menu that has not been
+// released, with the state that drag scrolling needs.
+type menuPress struct {
+	active   bool
+	dragging bool
+	item     int     // The item under the press, or -1.
+	y        float64 // The press position.
+	offset   int     // Offset at the press.
+}
+
+// menuRelease is what the gesture of one tick ended in: the item a release activates, or -1, and
+// whether the gesture was a drag.
+type menuRelease struct {
+	item    int
+	dragged bool
+}
+
+// gesture follows a press from its tick to its release for ActivateOnRelease and DragScroll. A
+// short tap can bring the press and the release in one tick. A second finger or a lost focus
+// (a tick with the button up and no release edge) cancels the gesture.
+func (m *Menu) gesture(in *engine.Input) (r menuRelease) {
+	r.item = -1
+	if !m.ActivateOnRelease && !m.DragScroll {
+		return r
+	}
+	if in.PrimaryPress.Valid {
+		m.press = menuPress{}
+		if contains(m.Bounds, in.PrimaryPress.X, in.PrimaryPress.Y) {
+			m.press = menuPress{
+				active: true, item: m.item(in.PrimaryPress.X, in.PrimaryPress.Y),
+				y: in.PrimaryPress.Y, offset: m.offset(),
+			}
+		}
+	}
+	if !m.press.active {
+		return r
+	}
+	if in.Touches[1].Active || (!in.PrimaryHeld && !in.PrimaryRelease.Valid) {
+		m.press = menuPress{}
+		return r
+	}
+	if m.DragScroll && in.PrimaryHeld && in.Pointer.Inside {
+		dy := in.Pointer.Y - m.press.y
+		if m.press.dragging || math.Abs(dy) >= DragScrollDistance {
+			m.press.dragging = true
+			m.Offset = min(
+				max(m.press.offset-int(dy/float64(m.rowHeight())), 0),
+				len(m.Items)-m.visible(),
+			)
+		}
+	}
+	if in.PrimaryRelease.Valid {
+		r.dragged = m.press.dragging
+		if !r.dragged && m.ActivateOnRelease && m.press.item >= 0 &&
+			m.item(in.PrimaryRelease.X, in.PrimaryRelease.Y) == m.press.item {
+			r.item = m.press.item
+		}
+		m.press = menuPress{}
+	}
+	return r
+}

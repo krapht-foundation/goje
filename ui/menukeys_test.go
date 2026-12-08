@@ -1,6 +1,7 @@
 package ui_test
 
 import (
+	"fmt"
 	"image"
 	"testing"
 
@@ -87,5 +88,25 @@ func TestMenuKeysTakeBindingsOfEitherSet(t *testing.T) {
 	}
 	if got, _ := m.Update(engine.Input{Pressed: engine.KeyEnter}); got != -1 {
 		t.Fatal("Enter activates when Accept is replaced")
+	}
+}
+
+func TestMenuKeysAssignedWholeEveryTickStillRepeat(t *testing.T) {
+	m := keyMenu(ui.MenuKeys{})
+	var moves []int
+	for tick := range 8 {
+		m.Keys = ui.MenuKeys{Repeat: true, RepeatDelay: 3, RepeatRate: 2}
+		before := m.Selected
+		in := engine.Input{Held: engine.KeyArrowDown}
+		if tick == 0 {
+			in.Pressed = engine.KeyArrowDown
+		}
+		m.Update(in)
+		if m.Selected != before {
+			moves = append(moves, tick)
+		}
+	}
+	if want := []int{0, 3, 5, 7}; fmt.Sprint(moves) != fmt.Sprint(want) {
+		t.Fatalf("the selection moved on ticks %v, want %v", moves, want)
 	}
 }

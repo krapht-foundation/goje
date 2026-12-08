@@ -270,3 +270,169 @@ func TestMenuFitUsesRowHeight(t *testing.T) {
 		t.Fatalf("fitted to %d, want %d", m.Bounds.Dy(), 17*15)
 	}
 }
+
+// touchMenu is longMenu with both touch options on, at offset 6 so that it can scroll either way.
+func touchMenu() *ui.Menu {
+	m := longMenu()
+	m.ActivateOnRelease, m.DragScroll, m.Offset = true, true, 6
+	return m
+}
+
+// down, move, and up are the inputs of a finger or button at one position.
+func down(x, y float64) engine.Input {
+	return engine.Input{Pointer: pointer(x, y), PrimaryPress: press(x, y), PrimaryHeld: true}
+}
+
+func move(y float64) engine.Input {
+	return engine.Input{Pointer: pointer(5, y), PrimaryHeld: true}
+}
+
+func up(x, y float64) engine.Input {
+	return engine.Input{Pointer: pointer(x, y), PrimaryRelease: press(x, y)}
+}
+
+func TestMenuActivatesOnReleaseOverThePressedItem(t *testing.T) {
+	t.Parallel()
+	m := touchMenu()
+	if got, _ := m.Update(down(5, 20)); got != -1 || m.Selected != 7 {
+		t.Fatalf("the press activated %d and selected %d, want -1 and 7", got, m.Selected)
+	}
+	if got, _ := m.Update(up(5, 20)); got != 7 {
+		t.Fatalf("the release activated %d, want 7", got)
+	}
+	// A tap whose press and release come in one tick still activates.
+	in := down(5, 35)
+	in.PrimaryHeld, in.PrimaryRelease = false, press(5, 35)
+	if got, _ := m.Update(in); got != 8 {
+		t.Fatalf("a one-tick tap activated %d, want 8", got)
+	}
+}
+
+func TestMenuReleaseElsewhereActivatesNothing(t *testing.T) {
+	t.Parallel()
+	for name, end := range map[string]engine.Input{
+		"another row": up(5, 50),
+		"outside":     up(200, 20),
+		"focus lost":  {Pointer: pointer(5, 20)},
+	} {
+		m := touchMenu()
+		m.Update(down(5, 20))
+		got, _ := m.Update(end)
+		if got != -1 {
+			t.Fatalf("%s: activated %d", name, got)
+		}
+		// The gesture is over, so a stray release later activates nothing either.
+		if got, _ := m.Update(up(5, 20)); got != -1 {
+			t.Fatalf("%s: a later release activated %d", name, got)
+		}
+	}
+	// A press outside the menu that is released over a row activates nothing.
+	m := touchMenu()
+	m.Update(down(200, 20))
+	if got, _ := m.Update(up(5, 20)); got != -1 {
+		t.Fatalf("a press outside activated %d on release", got)
+	}
+}
+
+func TestMenuDragScrollsFromAnItemWithoutActivating(t *testing.T) {
+	t.Parallel()
+	m := touchMenu()
+	m.Update(down(5, 50)) // On row 3 of the window.
+	// A move shorter than the threshold does not scroll.
+	m.Update(move(50 - ui.DragScrollDistance + 1))
+	if m.Offset != 6 {
+		t.Fatalf("Offset %d after a short move, want 6", m.Offset)
+	}
+	// Two rows up shows two later rows.
+	m.Update(move(20))
+	if m.Offset != 8 {
+		t.Fatalf("Offset %d after dragging two rows up, want 8", m.Offset)
+	}
+	// Moving back restores the rows, and the drag is from the press, not from the last tick.
+	m.Update(move(50))
+	if m.Offset != 6 {
+		t.Fatalf("Offset %d after dragging back, want 6", m.Offset)
+	}
+	m.Update(move(20))
+	if got, _ := m.Update(up(5, 20)); got != -1 {
+		t.Fatalf("a drag that scrolled activated %d", got)
+	}
+	if m.Offset != 8 || m.Selected != 9 {
+		t.Fatalf("Offset %d and Selected %d after the release, want 8 and 9", m.Offset, m.Selected)
+	}
+	// Hovering on the release tick must not scroll the selection into view against the drag.
+	if got, _ := m.Update(engine.Input{Pointer: pointer(5, 20)}); got != -1 || m.Offset != 8 {
+		t.Fatalf("a resting pointer changed Offset to %d or activated %d", m.Offset, got)
+	}
+}
+
+func TestMenuDragStopsAtTheEnds(t *testing.T) {
+	t.Parallel()
+	m := touchMenu()
+	m.Update(down(5, 50))
+	m.Update(move(-500))
+	if m.Offset != 13 { // 17 items, 4 visible.
+		t.Fatalf("Offset %d after a long drag up, want 13", m.Offset)
+	}
+	m.Update(move(500))
+	if m.Offset != 0 {
+		t.Fatalf("Offset %d after a long drag down, want 0", m.Offset)
+	}
+	// The finger leaving the viewport keeps the rows where they were.
+	m.Update(move(20))
+	at := m.Offset
+	m.Update(engine.Input{PrimaryHeld: true})
+	if m.Offset != at {
+		t.Fatalf("Offset %d after the pointer left, want %d", m.Offset, at)
+	}
+}
+
+func TestMenuMoreFingersCancelTheGesture(t *testing.T) {
+	t.Parallel()
+	for _, fingers := range []int{2, engine.MaxTouches} {
+		m := touchMenu()
+		m.Update(down(5, 20))
+		in := move(20)
+		for i := range fingers {
+			in.Touches[i] = engine.Touch{ID: uint32(i + 1), X: 5, Y: 20, Active: true}
+		}
+		m.Update(in)
+		m.Update(move(-100))
+		if m.Offset != 6 {
+			t.Fatalf("%d fingers: Offset %d after the gesture was cancelled, want 6", fingers, m.Offset)
+		}
+		if got, _ := m.Update(up(5, 20)); got != -1 {
+			t.Fatalf("%d fingers: a cancelled gesture activated %d", fingers, got)
+		}
+	}
+}
+
+func TestMenuZeroOptionsKeepPressActivationAndNoDrag(t *testing.T) {
+	t.Parallel()
+	m := longMenu()
+	m.Offset = 6
+	if got, _ := m.Update(down(5, 20)); got != 7 {
+		t.Fatalf("the press activated %d, want 7", got)
+	}
+	m.Update(move(-500))
+	if got, _ := m.Update(up(5, 20)); got != -1 || m.Offset != 6 {
+		t.Fatalf("the release activated %d or Offset became %d", got, m.Offset)
+	}
+	// DragScroll alone keeps the press activation.
+	m = longMenu()
+	m.DragScroll, m.Offset = true, 6
+	if got, _ := m.Update(down(5, 20)); got != 7 {
+		t.Fatalf("DragScroll alone: the press activated %d, want 7", got)
+	}
+}
+
+func TestMenuDragAtTheEndKeepsThePressedSelection(t *testing.T) {
+	t.Parallel()
+	m := touchMenu()
+	m.Offset = 12
+	m.Update(down(5, 50)) // Item 15.
+	m.Update(move(20))    // The window stops at 13, so item 14 is under the finger.
+	if m.Offset != 13 || m.Selected != 15 {
+		t.Fatalf("Offset %d and Selected %d, want 13 and 15", m.Offset, m.Selected)
+	}
+}

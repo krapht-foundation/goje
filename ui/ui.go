@@ -236,6 +236,19 @@ type Menu struct {
 	// edge. Update scrolls to show the selection when it changes and by the mouse wheel over the
 	// menu, and Scroll scrolls by hand.
 	Offset int
+	// ActivateOnRelease makes a primary press or a tap only select the item under it, and the
+	// release activate it, when the release is over the item that was pressed. A press that is
+	// released elsewhere, outside the menu, or after a drag that DragScroll took, activates
+	// nothing, and so does a gesture that a second finger joined. The zero value activates on
+	// the press tick. Enter and the gamepad are not affected.
+	ActivateOnRelease bool
+	// DragScroll lets a press inside the menu followed by a move of at least DragScrollDistance
+	// pixels up or down scroll the rows with the pointer or the first finger: the rows follow it
+	// without inertia, and moving it back restores the rows. Drag stops at the first and the
+	// last item. Such a drag is not a tap, so it never activates on release. With DragScroll
+	// but without ActivateOnRelease the press itself still activates, so a menu that scrolls by
+	// touch sets both. A second finger cancels the gesture. The zero value has no drag scrolling.
+	DragScroll bool
 	// Icon, when set, draws the icon of an item into a square at the left of its row, as tall as
 	// the row less the padding on both sides. The label is then centered in the rest of the row.
 	Icon func(canvas engine.Canvas, item int, r image.Rectangle)
@@ -245,6 +258,8 @@ type Menu struct {
 	DrawItem func(canvas engine.Canvas, face font.Face, item int, r image.Rectangle, selected bool)
 	pointer  engine.Pointer
 	pad      padEdges
+	repeater engine.Repeater
+	press    menuPress
 	wheel    int32 // Wheel units that did not yet make a whole notch.
 	seen     int   // The selection that scrolling last followed, plus one.
 }
@@ -262,7 +277,7 @@ func (m *Menu) Contains(x, y float64) bool { return contains(m.Bounds, x, y) }
 // keys and makes a held arrow repeat; its zero value is the keys above.
 func (m *Menu) Update(in engine.Input) (activated int, cancelled bool) {
 	pad, _ := m.pad.next(&in)
-	keyUp, keyDown, keyAccept, keyCancel := m.Keys.step(&in)
+	keyUp, keyDown, keyAccept, keyCancel := m.Keys.step(&m.repeater, &in)
 	activated = -1
 	cancelled = keyCancel || pad&padEast != 0
 	count := len(m.Items)
@@ -277,10 +292,15 @@ func (m *Menu) Update(in engine.Input) (activated int, cancelled bool) {
 	if keyDown || pad&padDown != 0 {
 		m.Selected = (m.Selected + 1) % count
 	}
+	released := m.gesture(&in)
 	// Hover only on movement, so a resting pointer does not undo arrow keys.
 	if in.Pointer != m.pointer {
 		m.pointer = in.Pointer
-		if item := m.item(in.Pointer.X, in.Pointer.Y); in.Pointer.Inside && item >= 0 {
+		if item := m.item(
+			in.Pointer.X,
+			in.Pointer.Y,
+		); in.Pointer.Inside && item >= 0 && !m.press.dragging &&
+			!released.dragged {
 			m.Selected = item
 		}
 	}
@@ -289,8 +309,14 @@ func (m *Menu) Update(in engine.Input) (activated int, cancelled bool) {
 	}
 	if in.PrimaryPress.Valid {
 		if item := m.item(in.PrimaryPress.X, in.PrimaryPress.Y); item >= 0 {
-			m.Selected, activated = item, item
+			m.Selected = item
+			if !m.ActivateOnRelease {
+				activated = item
+			}
 		}
+	}
+	if released.item >= 0 {
+		activated = released.item
 	}
 	m.follow()
 	return activated, cancelled
