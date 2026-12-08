@@ -218,3 +218,94 @@ func TestAssetsForAProjectWithOnlyGojeJSON(t *testing.T) {
 		t.Errorf("checkAssets on a project without assets.json: %v", err)
 	}
 }
+
+func TestAssetsNamesTheFilesThatAProjectBundleLeavesOut(t *testing.T) {
+	t.Parallel()
+	dir := assetDir(t)
+	if err := os.Remove(filepath.Join(dir, "assets.json")); err != nil {
+		t.Fatal(err)
+	}
+	project := `{"version":1,"level":"arena.json","ground":"floor.png"}`
+	if err := os.WriteFile(filepath.Join(dir, "goje.json"), []byte(project), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := assetsCommand([]string{dir}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "note:") {
+		t.Errorf("a directory with only bundle files has a note:\n%s", out.String())
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "sounds"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, ".cache"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"sounds/hit.wav", "hero.png", "hero.json", ".DS_Store", ".cache/x.png"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out.Reset()
+	if err := assetsCommand([]string{dir}, &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"note: 3 files under ", "assets.json to cover", "\n  hero.json\n", "\n  hero.png\n",
+		"\n  sounds/hit.wav\n",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("report lacks %q:\n%s", want, out.String())
+		}
+	}
+	_, listed, _ := strings.Cut(out.String(), "note:")
+	for _, unwanted := range []string{"\n  .DS_Store", "\n  .cache", "\n  arena.json", "\n  goje.json", "\n  floor.png"} {
+		if strings.Contains(listed, unwanted) {
+			t.Errorf("report names %q:\n%s", unwanted, out.String())
+		}
+	}
+}
+
+func TestAssetsCapsTheListOfLeftOutFiles(t *testing.T) {
+	t.Parallel()
+	dir := assetDir(t)
+	if err := os.Remove(filepath.Join(dir, "assets.json")); err != nil {
+		t.Fatal(err)
+	}
+	project := `{"version":1,"level":"arena.json","ground":"floor.png"}`
+	if err := os.WriteFile(filepath.Join(dir, "goje.json"), []byte(project), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for i := range maxListedUncovered + 5 {
+		name := filepath.Join(dir, "s"+strings.Repeat("a", i)+".wav")
+		if err := os.WriteFile(name, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out bytes.Buffer
+	if err := assetsCommand([]string{dir}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "note: 25 files") ||
+		!strings.Contains(out.String(), "  and 5 more\n") ||
+		strings.Count(out.String(), ".wav\n") != maxListedUncovered {
+		t.Errorf("report:\n%s", out.String())
+	}
+}
+
+func TestAssetsWithAManifestReportsNoLeftOutFiles(t *testing.T) {
+	t.Parallel()
+	dir := assetDir(t)
+	if err := os.WriteFile(filepath.Join(dir, "extra.wav"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := assetsCommand(
+		[]string{dir},
+		&out,
+	); err != nil ||
+		strings.Contains(out.String(), "note:") {
+		t.Fatalf("a directory with an assets.json: %v\n%s", err, out.String())
+	}
+}

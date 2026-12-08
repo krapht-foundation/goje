@@ -73,25 +73,36 @@ func TestSingleLevelKeepsMeaning(t *testing.T) {
 func TestRejectLevelsManifest(t *testing.T) {
 	many := strings.TrimSuffix(strings.Repeat(`"a.json",`, 2), ",")
 	for name, tc := range map[string]struct{ manifest, diagnostic string }{
-		"version 2":       {`{"version":2,"levels":["a.json"],"ground":"g.png"}`, `"levels" needs project version 3`},
-		"kinds version 2": {`{"version":2,"level":"a.json","ground":"g.png","zoneKinds":["x"]}`, `"zoneKinds" needs project version 3`},
-		"both":            {`{"version":3,"level":"a.json","levels":["a.json"],"ground":"g.png"}`, `cannot both be set`},
-		"neither":         {`{"version":3,"ground":"g.png"}`, `missing field "level" or "levels"`},
-		"neither v1":      {`{"version":1,"ground":"g.png"}`, `missing field "level"`},
-		"empty":           {`{"version":3,"levels":[],"ground":"g.png"}`, `needs 1 to 16 entries`},
-		"twice":           {`{"version":3,"levels":[` + many + `],"ground":"g.png"}`, `lists "a.json" twice`},
-		"bad path":        {`{"version":3,"levels":["A.json"],"ground":"g.png"}`, `levels entries must each be a portable`},
-		"not a string":    {`{"version":3,"levels":[1],"ground":"g.png"}`, `levels entries must each be`},
-		"not an array":    {`{"version":3,"levels":"a.json","ground":"g.png"}`, `levels: expected "["`},
-		"duplicate field": {`{"version":3,"levels":["a.json"],"levels":["b.json"],"ground":"g.png"}`, `duplicate field "levels"`},
-		"bad kind":        {`{"version":3,"level":"a.json","ground":"g.png","placementKinds":["Spawn"]}`, `placementKinds entries must each be a kind`},
-		"duplicate kinds": {`{"version":3,"level":"a.json","ground":"g.png","zoneKinds":["x"],"zoneKinds":["y"]}`, `duplicate field "zoneKinds"`},
-		"unterminated":    {`{"version":3,"levels":["a.json"`, `goje.json`},
-		"too many":        {fmt.Sprintf(`{"version":3,"levels":[%s],"ground":"g.png"}`, levelNames(17)), `holds at most 16 entries`},
-		"too many kinds":  {fmt.Sprintf(`{"version":3,"level":"a.json","ground":"g.png","zoneKinds":[%s]}`, kindNames(33)), `holds at most 32 entries`},
-		"undeclared":      {threeLevels + `,"placementKinds":["tower"]}`, `levels[0]: "a.json": placement ID 1: kind "spawn" is not one of the declared placement kinds`},
-		"undeclared zone": {threeLevels + `,"zoneKinds":["tree"]}`, `levels[1]: "b.json": zone ID 1: kind "water" is not one of the declared zone kinds`},
-		"bad second":      {`{"version":3,"levels":["a.json","missing.json"],"ground":"g.png"}`, `levels[1]: stat "missing.json"`},
+		"version 2":        {`{"version":2,"levels":["a.json"],"ground":"g.png"}`, `"levels" needs project version 3`},
+		"kinds version 2":  {`{"version":2,"level":"a.json","ground":"g.png","zoneKinds":["x"]}`, `"zoneKinds" needs project version 3`},
+		"both":             {`{"version":3,"level":"a.json","levels":["a.json"],"ground":"g.png"}`, `cannot both be set`},
+		"neither":          {`{"version":3,"ground":"g.png"}`, `missing field "level" or "levels"`},
+		"neither v1":       {`{"version":1,"ground":"g.png"}`, `missing field "level"`},
+		"empty":            {`{"version":3,"levels":[],"ground":"g.png"}`, `needs 1 to 16 entries`},
+		"twice":            {`{"version":3,"levels":[` + many + `],"ground":"g.png"}`, `lists "a.json" twice`},
+		"bad path":         {`{"version":3,"levels":["A.json"],"ground":"g.png"}`, `levels entries must each be a portable`},
+		"not a string":     {`{"version":3,"levels":[1],"ground":"g.png"}`, `levels entries must each be`},
+		"not an array":     {`{"version":3,"levels":"a.json","ground":"g.png"}`, `levels: expected "["`},
+		"duplicate field":  {`{"version":3,"levels":["a.json"],"levels":["b.json"],"ground":"g.png"}`, `duplicate field "levels"`},
+		"bad kind":         {`{"version":3,"level":"a.json","ground":"g.png","placementKinds":["Spawn"]}`, `placementKinds entries must each be a kind`},
+		"duplicate kinds":  {`{"version":3,"level":"a.json","ground":"g.png","zoneKinds":["x"],"zoneKinds":["y"]}`, `duplicate field "zoneKinds"`},
+		"unterminated":     {`{"version":3,"levels":["a.json"`, `goje.json`},
+		"too many":         {fmt.Sprintf(`{"version":3,"levels":[%s],"ground":"g.png"}`, levelNames(17)), `holds at most 16 entries`},
+		"too many kinds":   {fmt.Sprintf(`{"version":3,"level":"a.json","ground":"g.png","zoneKinds":[%s]}`, kindNames(33)), `holds at most 32 entries`},
+		"undeclared":       {threeLevels + `,"placementKinds":["tower"]}`, `levels[0]: "a.json": placement ID 1: kind "spawn" is not one of the declared placement kinds`},
+		"undeclared zone":  {threeLevels + `,"zoneKinds":["tree"]}`, `levels[1]: "b.json": zone ID 1: kind "water" is not one of the declared zone kinds`},
+		"layers version 2": {`{"version":2,"level":"a.json","ground":"g.png","tileLayers":{"t":1}}`, `"tileLayers" needs project version 3`},
+		"layers empty":     {`{"version":3,"level":"a.json","ground":"g.png","tileLayers":{}}`, `tileLayers needs 1 to 8 layers`},
+		"layers bad name":  {`{"version":3,"level":"a.json","ground":"g.png","tileLayers":{"Terrain":1}}`, `tileLayers names must each be a kind identifier`},
+		"layers twice":     {`{"version":3,"level":"a.json","ground":"g.png","tileLayers":{"t":1,"t":2}}`, `tileLayers lists "t" twice`},
+		"layers repeated":  {`{"version":3,"level":"a.json","ground":"g.png","tileLayers":{"t":1},"tileLayers":{"u":1}}`, `duplicate field "tileLayers"`},
+		"layers too big":   {`{"version":3,"level":"a.json","ground":"g.png","tileLayers":{"t":62}}`, `tileLayers t must be a whole number from 0 to 61`},
+		"layers negative":  {`{"version":3,"level":"a.json","ground":"g.png","tileLayers":{"t":-1}}`, `tileLayers t must be a whole number from 0 to 61`},
+		"layers decimal":   {`{"version":3,"level":"a.json","ground":"g.png","tileLayers":{"t":1.5}}`, `tileLayers t must be a whole number from 0 to 61`},
+		"layers string":    {`{"version":3,"level":"a.json","ground":"g.png","tileLayers":{"t":"1"}}`, `tileLayers t must be a whole number from 0 to 61`},
+		"layers array":     {`{"version":3,"level":"a.json","ground":"g.png","tileLayers":[1]}`, `tileLayers: expected "{"`},
+		"layers too many":  {fmt.Sprintf(`{"version":3,"level":"a.json","ground":"g.png","tileLayers":{%s}}`, layerNames(9)), `tileLayers holds at most 8 layers`},
+		"bad second":       {`{"version":3,"levels":["a.json","missing.json"],"ground":"g.png"}`, `levels[1]: stat "missing.json"`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			assertRejected(t, gameFS(t, tc.manifest), tc.diagnostic)
@@ -115,10 +126,44 @@ func kindNames(n int) string {
 	return strings.Join(names, ",")
 }
 
+func layerNames(n int) string {
+	names := make([]string, n)
+	for i := range names {
+		names[i] = fmt.Sprintf(`"k%d":1`, i)
+	}
+	return strings.Join(names, ",")
+}
+
+const tiledLevel = `{"version":5,"rows":["..."],"placements":[],"zones":[],"tiles":[{"name":"terrain","rows":["09a"]}]}`
+
+func TestLoadChecksTileLayers(t *testing.T) {
+	files := func(layers string) fstest.MapFS {
+		fsys := gameFS(t, `{"version":3,"levels":["a.json","t.json"],"ground":"g.png"`+layers+`}`)
+		fsys["t.json"] = &fstest.MapFile{Data: []byte(tiledLevel)}
+		return fsys
+	}
+	loaded, err := project.Load(files(`,"tileLayers":{"terrain":10,"decor":3}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.TileLayers["terrain"] != 10 || loaded.TileLayers["decor"] != 3 ||
+		len(loaded.TileLayers) != 2 {
+		t.Fatalf("TileLayers = %v", loaded.TileLayers)
+	}
+	if loaded, err = project.Load(files("")); err != nil || loaded.TileLayers != nil {
+		t.Fatalf("without the field: %v, %v", loaded.TileLayers, err)
+	}
+	assertRejected(t, files(`,"tileLayers":{"terrain":9}`),
+		`levels[1]: "t.json": tile layer "terrain": cell (2, 0) is 10, above the declared maximum 9`)
+	assertRejected(t, files(`,"tileLayers":{"decor":9}`),
+		`levels[1]: "t.json": tile layer "terrain" is not one of the declared tile layers`)
+}
+
 func FuzzLoad(f *testing.F) {
 	f.Add(`{"version":1,"level":"a.json","ground":"g.png"}`)
 	f.Add(threeLevels + `,"placementKinds":["spawn"],"zoneKinds":["water"]}`)
 	f.Add(`{"version":3,"levels":[],"ground":"g.png"}`)
+	f.Add(`{"version":3,"level":"a.json","ground":"g.png","tileLayers":{"terrain":9,"x":0}}`)
 	f.Fuzz(func(t *testing.T, manifest string) {
 		loaded, err := project.Load(gameFS(t, manifest))
 		if err != nil {
@@ -139,6 +184,12 @@ func FuzzLoad(f *testing.F) {
 		for _, l := range loaded.Levels {
 			if err := l.Board.CheckKinds(loaded.PlacementKinds, loaded.ZoneKinds); err != nil {
 				t.Fatalf("accepted a level that breaks the declared kinds: %v", err)
+			}
+			if err := l.Board.CheckTileLayers(
+				loaded.TileLayers,
+			); err != nil ||
+				len(loaded.TileLayers) > 8 {
+				t.Fatalf("accepted a level that breaks the declared tile layers: %v", err)
 			}
 		}
 	})

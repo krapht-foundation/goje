@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/krapht-foundation/goje/assets"
 )
@@ -83,6 +84,66 @@ func syncAssets(dir string, check bool, log io.Writer) (err error) {
 	size := bundle.Image().Bounds().Size()
 	if _, err = fmt.Fprintf(log, "atlas %d x %d\n", size.X, size.Y); err != nil {
 		return fmt.Errorf("write report: %w", err)
+	}
+	return reportUncovered(root.FS(), dir, bundle, log)
+}
+
+// maxListedUncovered is the number of uncovered files that the report names before it counts the
+// rest.
+const maxListedUncovered = 20
+
+// reportUncovered tells the author which files of a project without an assets.json the derived
+// bundle leaves out. The derivation names only the levels, the ground, and the autotile sheet of
+// goje.json (specs/assets-m47.md); a convention would turn every stray file into an asset and move
+// the lock of every existing project, so the author lists the rest in an assets.json instead.
+// Dot files, goje.json, and the lock are not reported. A directory with an assets.json has no
+// derived bundle and reports nothing.
+func reportUncovered(root fs.FS, dir string, bundle *assets.Bundle, log io.Writer) error {
+	if _, err := fs.Stat(root, assets.ManifestName); err == nil {
+		return nil
+	}
+	covered := map[string]bool{"goje.json": true, assets.LockName: true}
+	for _, entry := range bundle.Entries() {
+		covered[entry.Path] = true // A derived entry has one file, at its path.
+	}
+	var left []string
+	err := fs.WalkDir(root, ".", func(path string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case path != "." && strings.HasPrefix(d.Name(), "."):
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+		case !d.IsDir() && !covered[path]:
+			left = append(left, path)
+		}
+		return nil
+	})
+	if err != nil || len(left) == 0 {
+		return wrapReport(err)
+	}
+	_, err = fmt.Fprintf(
+		log,
+		"note: %d files under %s are not part of this bundle, because it holds "+
+			"only the levels, the ground, and the autotile sheet of goje.json; write an %s to cover "+
+			"sheets, sounds, scores, strings, and other images:\n",
+		len(left),
+		filepath.Clean(dir),
+		assets.ManifestName,
+	)
+	for i := 0; err == nil && i < min(len(left), maxListedUncovered); i++ {
+		_, err = fmt.Fprintf(log, "  %s\n", left[i])
+	}
+	if err == nil && len(left) > maxListedUncovered {
+		_, err = fmt.Fprintf(log, "  and %d more\n", len(left)-maxListedUncovered)
+	}
+	return wrapReport(err)
+}
+
+func wrapReport(err error) error {
+	if err != nil {
+		return fmt.Errorf("report files outside the bundle: %w", err)
 	}
 	return nil
 }

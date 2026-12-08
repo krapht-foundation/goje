@@ -31,7 +31,11 @@ type Project struct {
 	// PlacementKinds and ZoneKinds are the kinds the manifest declares, and nil when it declares
 	// none. Load has already checked every level against them.
 	PlacementKinds, ZoneKinds []string
-	Ground                    image.Image
+	// TileLayers maps each tile layer that a version 3 manifest declares to the largest value its
+	// cells may hold, and is nil when the manifest declares none. Load has already checked every
+	// level against it. The caller owns the map.
+	TileLayers map[string]int
+	Ground     image.Image
 	// GroundSize is the size of Ground in pixels: the manifest's groundSize,
 	// or 32 × 16 when it has none.
 	GroundSize image.Point
@@ -65,6 +69,9 @@ func Load(root fs.FS) (Project, error) {
 		if kindErr := board.CheckKinds(manifest.placementKinds, manifest.zoneKinds); kindErr != nil {
 			return Project{}, fmt.Errorf("%s: %q: %w", prefix, path, kindErr)
 		}
+		if layerErr := board.CheckTileLayers(manifest.tileLayers); layerErr != nil {
+			return Project{}, fmt.Errorf("%s: %q: %w", prefix, path, layerErr)
+		}
 		levels[i] = LoadedLevel{Path: path, Board: board}
 	}
 	ground, err := readRegular(root, manifest.ground, func(r io.Reader) (image.Image, error) {
@@ -76,6 +83,7 @@ func Load(root fs.FS) (Project, error) {
 	loaded := Project{
 		Level: levels[0].Board, Levels: levels, Ground: ground, GroundSize: manifest.groundSize,
 		PlacementKinds: manifest.placementKinds, ZoneKinds: manifest.zoneKinds,
+		TileLayers: manifest.tileLayers,
 	}
 	if manifest.autotile != "" && manifest.autotileLayout != "" {
 		set, err := readRegular(root, manifest.autotile, func(r io.Reader) (tile.SquareSet, error) {

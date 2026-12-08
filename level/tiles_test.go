@@ -174,3 +174,35 @@ func TestLargestLevelWithTileLayers(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCheckTileLayers(t *testing.T) {
+	data, err := level.EncodeDocument(tileDoc())
+	if err != nil {
+		t.Fatal(err)
+	}
+	board, err := level.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		maxima     map[string]int
+		diagnostic string
+	}{
+		"none declared":    {nil, ""},
+		"in range":         {map[string]int{"terrain": 61, "traps": 1}, ""},
+		"unused layer":     {map[string]int{"terrain": 61, "traps": 1, "fog": 3}, ""},
+		"value too large":  {map[string]int{"terrain": 61, "traps": 0}, `tile layer "traps": cell (1, 1) is 1, above the declared maximum 0`},
+		"first bad cell":   {map[string]int{"terrain": 9, "traps": 1}, `tile layer "terrain": cell (2, 0) is 10, above the declared maximum 9`},
+		"layer undeclared": {map[string]int{"terrain": 61}, `tile layer "traps" is not one of the declared tile layers`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := board.CheckTileLayers(tc.maxima)
+			if tc.diagnostic == "" && err != nil {
+				t.Fatal(err)
+			}
+			if tc.diagnostic != "" && (err == nil || !strings.Contains(err.Error(), tc.diagnostic)) {
+				t.Fatalf("error = %v, want %q", err, tc.diagnostic)
+			}
+		})
+	}
+}

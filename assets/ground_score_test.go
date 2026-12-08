@@ -153,10 +153,12 @@ func FuzzLoadManifestAndScore(f *testing.F) {
 		[]byte(`{"version":1}`),
 	)
 	f.Add([]byte(`{"version":1,"assets":[{"name":"g","kind":"ground","path":"t.json"}]}`), []byte{})
+	f.Add([]byte(`{"version":1,"assets":[{"name":"r","kind":"autotile","path":"t.png"}]}`), []byte{})
 	f.Fuzz(func(t *testing.T, manifest, score []byte) {
 		fsys := fstest.MapFS{
 			"assets.json": {Data: manifest},
 			"t.json":      {Data: score},
+			"t.png":       {Data: score},
 			"goje.json":   {Data: []byte(squareProjectText)},
 		}
 		if b, err := Load(fsys); (b == nil) == (err == nil) {

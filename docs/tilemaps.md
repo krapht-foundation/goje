@@ -71,7 +71,7 @@ set := loaded.AutotileSquare
 rect := set.Variant(int(shore[i])) // The tile to draw for cell i, in set.Image().
 ```
 
-Check a sheet before it ships with `go run github.com/krapht-foundation/goje/cmd/tilecheck -size 32x32 -layout square47 art/shore.png`, where the size is that of one tile and the command expects a PNG of 8 by 6 such tiles. A level can hold the terrain that picks the variants: a version 5 [tile layer](levels.md#use-tile-layers) gives each cell a small integer, and a game turns the cells of one value into the `same` function or the flat grid that `autotile.Variants` reads.
+Check a sheet before it ships with `go run github.com/krapht-foundation/goje/cmd/tilecheck -layout square47 art/shore.png`. The command expects a PNG of 8 by 6 tiles and takes the tile size from the sheet, so a 16 × 16 ground needs no flag. Pass `-size 32x32` to require a tile size: the sheet must then be 256 × 192 pixels. A sheet whose size is not a whole number of tiles is refused with a request for `-size`. To make the check part of `goje assets -check`, list the sheet in your `assets.json` with the [`autotile` kind](assets.md#write-the-manifest), which also packs it into the atlas. A level can hold the terrain that picks the variants: a version 5 [tile layer](levels.md#use-tile-layers) gives each cell a small integer, and a game turns the cells of one value into the `same` function or the flat grid that `autotile.Variants` reads.
 
 A project has one sheet, so a game with several terrains, or one that does not use the manifest, adds the sheets to the asset bundle as images, as [the asset guide](assets.md) describes, and asks the bundle where each landed in the launch image:
 

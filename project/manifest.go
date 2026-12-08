@@ -34,8 +34,11 @@ type manifest struct {
 	levels []string
 	// placementKinds and zoneKinds are the declared kinds, or nil when the manifest has none.
 	placementKinds, zoneKinds []string
-	ground                    string
-	autotile                  string
+	// tileLayers maps each declared tile layer to its largest value, or is nil when the manifest
+	// declares none.
+	tileLayers map[string]int
+	ground     string
+	autotile   string
 	// autotileLayout is layoutSquare47, or empty for the 16-tile isometric set.
 	autotileLayout string
 	// groundSize is the declared ground size, or the zero Point when absent.
@@ -93,6 +96,15 @@ func decodeManifest(r io.Reader) (manifest, error) {
 				return manifest{}, listErr
 			}
 			result.levels = paths
+		case "tileLayers":
+			if result.tileLayers != nil {
+				return manifest{}, errors.New(`duplicate field "tileLayers"`)
+			}
+			layers, layersErr := readTileLayers(decoder)
+			if layersErr != nil {
+				return manifest{}, layersErr
+			}
+			result.tileLayers = layers
 		case "placementKinds", "zoneKinds":
 			name, dest := "placementKinds", &result.placementKinds
 			if field == "zoneKinds" {
@@ -160,7 +172,7 @@ func decodeManifest(r io.Reader) (manifest, error) {
 	if version < 3 {
 		for field, set := range map[string]bool{
 			"levels": result.levels != nil, "placementKinds": result.placementKinds != nil,
-			"zoneKinds": result.zoneKinds != nil,
+			"zoneKinds": result.zoneKinds != nil, "tileLayers": result.tileLayers != nil,
 		} {
 			if set {
 				return manifest{}, fmt.Errorf("field %q needs project version 3", field)
@@ -271,6 +283,50 @@ func readVersion(decoder *json.Decoder) (int, error) {
 		return 3, nil
 	}
 	return 0, fmt.Errorf("unsupported project version %.64s (want 1, 2, or 3)", number)
+}
+
+// readTileLayers reads {"NAME": MAX, ...}: 1 to level.MaxTileLayers distinct layer names, each with
+// a whole number from 0 to level.MaxTile, the largest value a cell of that layer may hold.
+func readTileLayers(decoder *json.Decoder) (map[string]int, error) {
+	if err := readDelimiter(decoder, '{'); err != nil {
+		return nil, fmt.Errorf("tileLayers: %w", err)
+	}
+	layers := map[string]int{}
+	for decoder.More() {
+		name, err := decoder.Token()
+		if err != nil {
+			return nil, fmt.Errorf("read tileLayers field: %w", err)
+		}
+		text, isString := name.(string)
+		if !isString || !level.ValidKind(text) {
+			return nil, fmt.Errorf("tileLayers names must each be a kind identifier, got %.64q", text)
+		}
+		if _, dup := layers[text]; dup {
+			return nil, fmt.Errorf("tileLayers lists %q twice", text)
+		}
+		if len(layers) == level.MaxTileLayers {
+			return nil, fmt.Errorf("tileLayers holds at most %d layers", level.MaxTileLayers)
+		}
+		value, err := decoder.Token()
+		if err != nil {
+			return nil, fmt.Errorf("tileLayers %s: %w", text, err)
+		}
+		number, ok := value.(json.Number)
+		n, convErr := strconv.Atoi(string(number))
+		if !ok || convErr != nil || n < 0 || n > level.MaxTile {
+			return nil, fmt.Errorf(
+				"tileLayers %s must be a whole number from 0 to %d", text, level.MaxTile,
+			)
+		}
+		layers[text] = n
+	}
+	if err := readDelimiter(decoder, '}'); err != nil {
+		return nil, fmt.Errorf("tileLayers: %w", err)
+	}
+	if len(layers) == 0 {
+		return nil, fmt.Errorf("tileLayers needs 1 to %d layers", level.MaxTileLayers)
+	}
+	return layers, nil
 }
 
 // readStrings reads a JSON array of 1 to limit distinct strings that all satisfy valid.

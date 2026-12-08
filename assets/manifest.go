@@ -47,12 +47,16 @@ const (
 	KindGround Kind = "ground"
 	// KindScore is a music score JSON file, as [audio.DecodeScore] reads it.
 	KindScore Kind = "score"
+	// KindAutotile is a PNG sheet of the 47 square autotile variants that [tile.DecodeSquareSet]
+	// reads, with tiles of the ground size that goje.json declares. The root must hold a valid
+	// project.
+	KindAutotile Kind = "autotile"
 )
 
 // exts returns the extensions that a kind's path takes and its files have.
 func (k Kind) exts() (pathExt string, fileExts []string, ok bool) {
 	switch k {
-	case KindImage, KindTile, KindGround:
+	case KindImage, KindTile, KindGround, KindAutotile:
 		return ".png", []string{".png"}, true
 	case KindSheet:
 		return "", []string{".png", ".json"}, true

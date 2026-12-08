@@ -101,15 +101,22 @@ func uniqueName(name string, used map[string]bool) string {
 	return unique
 }
 
-// groundSizeOf returns the ground size of the project in root if an entry has the ground kind,
-// and the zero point otherwise. The project must load: a ground asset is the project's ground.
+// groundSizeOf returns the ground size of the project in root if an entry has the ground or
+// autotile kind, and the zero point otherwise. The project must load: a ground asset is the
+// project's ground, and an autotile sheet is made of tiles of its size.
 func groundSizeOf(root fs.FS, entries []Entry) (image.Point, error) {
-	if !slices.ContainsFunc(entries, func(e Entry) bool { return e.Kind == KindGround }) {
+	if !slices.ContainsFunc(entries, func(e Entry) bool {
+		return e.Kind == KindGround || e.Kind == KindAutotile
+	}) {
 		return image.Point{}, nil
 	}
 	loaded, err := project.Load(root)
 	if err != nil {
-		return image.Point{}, fmt.Errorf("a ground asset needs a valid %s: %w", projectName, err)
+		return image.Point{}, fmt.Errorf(
+			"a ground or autotile asset needs a valid %s: %w",
+			projectName,
+			err,
+		)
 	}
 	return loaded.GroundSize, nil
 }

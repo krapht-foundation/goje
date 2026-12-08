@@ -37,14 +37,15 @@ type file struct {
 // asset is one decoded asset. Only the field of its kind is set.
 type asset struct {
 	Entry
-	files   []file
-	at      image.Point
-	rect    image.Rectangle
-	sheet   *sprite.Sheet
-	board   level.Board
-	strings *locale.Table
-	sound   audio.Clip
-	score   audio.Score
+	files    []file
+	at       image.Point
+	rect     image.Rectangle
+	sheet    *sprite.Sheet
+	board    level.Board
+	strings  *locale.Table
+	sound    audio.Clip
+	score    audio.Score
+	autotile tile.SquareSet
 }
 
 // Bundle is a validated, decoded asset set. It is read-only and safe for concurrent reads.
@@ -156,6 +157,11 @@ func (a *asset) decode(groundSize image.Point) (image.Image, error) {
 		return tile.Decode(r)
 	case KindGround:
 		return tile.DecodeSized(r, groundSize.X, groundSize.Y)
+	case KindAutotile:
+		if a.autotile, err = tile.DecodeSquareSet(r, groundSize.X, groundSize.Y); err != nil {
+			return nil, err
+		}
+		return a.autotile.Image(), nil
 	case KindSheet:
 		if a.sheet, err = sprite.Decode(r, bytes.NewReader(a.files[1].data)); err != nil {
 			return nil, err
@@ -240,18 +246,18 @@ func (b *Bundle) lookup(name string, kinds ...Kind) (*asset, bool) {
 	return a, true
 }
 
-// At returns the offset of an image, tile, ground, or sheet asset in the atlas.
+// At returns the offset of an image, tile, ground, autotile, or sheet asset in the atlas.
 func (b *Bundle) At(name string) (image.Point, bool) {
-	a, ok := b.lookup(name, KindImage, KindTile, KindGround, KindSheet)
+	a, ok := b.lookup(name, KindImage, KindTile, KindGround, KindAutotile, KindSheet)
 	if !ok {
 		return image.Point{}, false
 	}
 	return a.at, true
 }
 
-// Rect returns the rectangle of an image, tile, ground, or sheet asset in the atlas.
+// Rect returns the rectangle of an image, tile, ground, autotile, or sheet asset in the atlas.
 func (b *Bundle) Rect(name string) (image.Rectangle, bool) {
-	a, ok := b.lookup(name, KindImage, KindTile, KindGround, KindSheet)
+	a, ok := b.lookup(name, KindImage, KindTile, KindGround, KindAutotile, KindSheet)
 	if !ok {
 		return image.Rectangle{}, false
 	}
@@ -266,6 +272,16 @@ func (b *Bundle) Sheet(name string) (*sprite.Sheet, bool) {
 		return nil, false
 	}
 	return a.sheet, true
+}
+
+// Autotile returns an autotile asset. Its variant rectangles are in the sheet's own coordinates;
+// move them with the offset that [Bundle.At] returns.
+func (b *Bundle) Autotile(name string) (tile.SquareSet, bool) {
+	a, ok := b.lookup(name, KindAutotile)
+	if !ok {
+		return tile.SquareSet{}, false
+	}
+	return a.autotile, true
 }
 
 // Level returns a level asset.

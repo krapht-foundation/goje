@@ -30,8 +30,11 @@ Each asset has a `name`, a `kind`, and a `path`, and nothing else. A name is one
 | `sound` | A `.wav` file | Mono, 48 kHz, signed 16-bit PCM of at most three seconds |
 | `ground` | A `.png` file | A PNG of the `groundSize` that the `goje.json` in the same directory declares, 32 × 16 pixels without one, such as the 16 × 16 ground of a square game. The directory must hold a valid [project](../specs/project-v1.md) |
 | `score` | A `.json` file | A music [score](../specs/music-m17.md), which `Bundle.Score` returns and `audio.RenderScore` plays |
+| `autotile` | A `.png` file | A sheet of the 47 square [autotile](tilemaps.md) variants, 8 columns by 6 rows of tiles of the `groundSize` that the `goje.json` in the same directory declares. The directory must hold a valid project. `Bundle.Autotile` returns it as a `tile.SquareSet`, and `goje assets -check` notices when one pixel of it changes |
 
 A game with a `goje.json` can leave the manifest out. In a directory that has a `goje.json` and no `assets.json`, `assets.Load` and `goje assets` check the project itself: its level, its ground tile at the declared size, and its autotile sheet, which they name `level`, `ground`, and `autotile`. A project that lists several `levels` gets one `level` asset for each, named after the file's stem in lowercase with `-` written as `_` and an `l` in front of a stem that starts with a digit, and made unique with a suffix such as `_2`. The lock then records `goje.json` as its manifest. Write an `assets.json` as well when the game also has sheets, sounds, scores, or other images, and name the project's ground there with the `ground` kind, which keeps one tool and one lock for the whole directory. A directory that has an `assets.json` is read as before.
+
+A project without an `assets.json` gets only those files. `goje assets` does not look for sheets, sounds, scores, or strings by their names, because a stray file would then become an asset and the lock of every existing project would change. Instead it ends its report with a note such as `note: 26 files under assets are not part of this bundle`, lists the first 20 of them, and tells you to write an `assets.json`, which is where those files belong. The note does not change the exit status.
 
 Two assets cannot name the same file. An unknown field, a repeated field, a `null`, or data after the closing brace makes the manifest invalid.
 
@@ -66,6 +69,8 @@ arena, _ := bundle.Level("arena")
 text, _ := bundle.Strings("text")
 swing, _ := bundle.Sound("swing")
 title, _ := bundle.Score("title")     // Render it with audio.RenderScore.
+road, _ := bundle.Autotile("road")    // Variant rectangles are in the sheet's own coordinates.
+roadAt, _ := bundle.At("road")        // Add this offset to move them into the atlas.
 ```
 
 `Bundle.File(name, ext)` returns the bytes of a file, such as `File("hero", ".json")`. An unknown name or a name of the wrong kind gives a `false` second result and never a panic. `Bundle.Version()` is a 64-bit hash of the files and the manifest: it is equal for equal sets and changes when any file changes. A bundle is read-only and safe to read from several goroutines.

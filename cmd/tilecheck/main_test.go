@@ -72,3 +72,34 @@ func TestCheckSquareSheet(t *testing.T) {
 		t.Fatal("a sheet of other tiles passed")
 	}
 }
+
+func TestSquareTileSizeIsReadFromTheSheet(t *testing.T) {
+	write := func(w, h int) string {
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, w, h))); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(t.TempDir(), "sheet.png")
+		if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	if w, h, err := squareTileSize(write(8*16, 6*12)); err != nil || w != 16 || h != 12 {
+		t.Fatalf("a 16 × 12 tile sheet: %d × %d, %v", w, h, err)
+	}
+	for name, size := range map[string][2]int{
+		"not a multiple of the columns": {8*16 + 1, 6 * 16},
+		"not a multiple of the rows":    {8 * 16, 6*16 + 1},
+		"smaller than a pixel a tile":   {7, 6},
+		"tiles over 256":                {8 * 257, 6 * 16},
+	} {
+		if _, _, err := squareTileSize(write(size[0], size[1])); err == nil ||
+			!strings.Contains(err.Error(), "pass -size") {
+			t.Errorf("%s: error = %v", name, err)
+		}
+	}
+	if _, _, err := squareTileSize(filepath.Join(t.TempDir(), "missing.png")); err == nil {
+		t.Error("a missing file was read")
+	}
+}
