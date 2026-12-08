@@ -1,6 +1,6 @@
 # ADR 0011: Put the helpers of a top-down life sim in the framework
 
-**Status:** Accepted after the farm game. See the [registry](../gaps.md) entry G53.
+**Status:** Accepted after the farm game. See the [registry](../gaps.md) entry G53. [ADR 0012](0012-close-the-gaps-that-work-can-close.md) later added the slot widget, the second looping channel, the mouse wheel, and the manifest extension that the list of what was not added names.
 
 ## Context
 
