@@ -154,7 +154,7 @@ Each file or wire format has its own versioned specification. A reader of a newe
 Require an exact version in your game's `go.mod`, and move it on purpose:
 
 ```sh
-go get github.com/krapht-foundation/goje@v0.1.1
+go get github.com/krapht-foundation/goje@v0.2.0
 ```
 
 Before you move to a newer release, read its notes. They list the changes, every incompatible change, every moved hash, a raised Go version, and what is signed. Run your own tests, including any hashes you pin, after the move. `goje new -replace DIR` points a new game at a checkout instead of a release, which is for work on Goje itself, as [Start your first game](first-game.md) shows.
