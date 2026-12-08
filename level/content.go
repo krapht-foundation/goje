@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/krapht-foundation/goje/engine/vision"
 )
@@ -148,7 +149,7 @@ func (b Board) checkPlacements() error {
 		if err := p.Check(width, height); err != nil {
 			return err
 		}
-		if !b.Walkable(p.X, p.Y) {
+		if !b.Walkable(p.X, p.Y) && !slices.Contains(b.anywhere, p.Kind) {
 			return fmt.Errorf(
 				"placement ID %d: cell (%d, %d) is blocked: it is a wall ('#') and a placement needs a walkable cell ('.')",
 				p.ID,

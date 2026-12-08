@@ -15,7 +15,7 @@ The smoke test reports edit and export timings separately for a 128 × 128 level
 
 ## Draw zones
 
-A zone is a tile-aligned rectangle with a game-defined kind, a role, and a vertical extent. A **solid** zone blocks bodies whose height overlaps its own, such as a raised deck that characters walk beneath. A **trigger** zone blocks nothing and reports when a body enters or leaves, such as a doorway or an alarm line. A level that has zones is a [version 2 level](../specs/level-v2.md). The Level Builder reads versions 1 to 4, keeps zones you do not touch, and writes the lowest version that holds what the level has, so a level you only paint on keeps its version and its bytes.
+A zone is a tile-aligned rectangle with a game-defined kind, a role, and a vertical extent. A **solid** zone blocks bodies whose height overlaps its own, such as a raised deck that characters walk beneath. A **trigger** zone blocks nothing and reports when a body enters or leaves, such as a doorway or an alarm line. A level that has zones is a [version 2 level](../specs/level-v2.md). The Level Builder reads versions 1 to 5, keeps zones you do not touch, and writes the lowest version that holds what the level has, so a level you only paint on keeps its version and its bytes.
 
 1. Open a level, such as the [courtyard](../cmd/playground/levels/courtyard.json) or the [yard](../cmd/playground/levels/yard.json).
 2. In the **Zones** panel, set the kind, the role, and the **Bottom** and **Top** heights in projected pixels. A deck that characters walk under might be `deck`, solid, 24 to 32. A doorway is `door`, trigger, 0 to 32.
@@ -89,14 +89,37 @@ The courtyard still needs exactly one `scout` and one `lookout`, and `levelcheck
 
 After `make setup-web`, run `make build-level-editor` and then `PLAYWRIGHT_BROWSERS_PATH=.build/playwright node scripts/smoke-placement-editor.mjs` to add scouts and guards with the pointer, the keyboard, and typed cells in Chromium, change a kind, delete a placement, undo and redo, and export and reopen the level.
 
+## Use tile layers
+
+A tile layer is a named grid of small integers, one per ground cell, that a game reads as the terrain of a map: water, trees, rocks, traps, or a floor type. The level stores the numbers and the game decides what each means, as it does for a placement kind. A level with a tile layer is a [version 5 level](../specs/level-v5.md). The Level Builder opens such a level and writes its tile layers back unchanged, but it does not draw them yet, so author a tile layer from code or by hand.
+
+```go
+terrain := make([]string, height)
+for y := range terrain {
+	values := make([]uint8, width)
+	for x := range values {
+		values[x] = cellKind(x, y) // 0 to level.MaxTile, which is 61
+	}
+	terrain[y] = level.TileRow(values)
+}
+data, err := level.EncodeDocument(level.Document{
+	Rows:  rows, // a generated map can be all '.', and a game can still keep its walls in the tile layer
+	Tiles: []level.TileLayer{{Name: "terrain", Rows: terrain}},
+})
+```
+
+A row is as wide as the board and a character holds one value: `0` to `9` are 0 to 9, `a` to `z` are 10 to 35, and `A` to `Z` are 36 to 61, so the file stays readable in a diff. A level holds at most 8 tile layers, each as large as the board. `board.Tiles("terrain")` returns the layer, `board.TileLayers()` lists the names, and `Tiles.At(x, y)` returns a cell's value, with `false` outside the board. A layer that the board does not match, with a missing row, a short row, or a byte that is not a tile value, is rejected with the layer's name and the cell.
+
+A level that has `rows` of walls and a placement that must stand on one, such as stairs set into a wall, lists the kind in `anywhere`: `level.Document{Anywhere: []string{"stairs"}}`. A placement of a listed kind may stand on any cell, and every other kind still needs a floor cell. `board.Anywhere()` returns the list.
+
 ## Cell rules and what a level cannot say
 
-A level cell is `.`, a walkable floor cell, or `#`, a wall. Nothing else is a cell, so a level has no tile art, no terrain type, and no tile layer: a game that needs a lake, a path, or a hedge keeps that in its own data, or in [zones](#draw-zones) and [ground surfaces](#draw-ground), and computes its tiles from it, as [the tile map guide](tilemaps.md#join-terrains-with-an-autotile) does for edges and corners. A level format with a tile layer would be a new version of the format, and that is a decision that has not been made; it is not in the current versions 1 to 4.
+A level cell is `.`, a walkable floor cell, or `#`, a wall. Nothing else is a cell, so rows carry no tile art and no terrain type. A game that needs a lake, a path, or a hedge keeps that in a [tile layer](#use-tile-layers), a version 5 addition that holds one small integer for each cell, or in [zones](#draw-zones) and [ground surfaces](#draw-ground), and computes its tiles from it, as [the tile map guide](tilemaps.md#join-terrains-with-an-autotile) does for edges and corners. Versions 1 to 4 have no tile layer.
 
 The decoder, `level.Encode`, `level.EncodeDocument`, and `Prefab.Check` apply the same rules, and each message names the rule and the cell:
 
 - **A row holds only `.` and `#`.** Any other byte is rejected as `cell (x, y): byte 0x78 is not a cell; a row holds '.' for a walkable cell and '#' for a wall`. The byte is in hexadecimal because the format is ASCII and an accented letter is two bytes.
-- **A placement stands on a walkable cell.** A placement on a wall is rejected as `placement ID 7: cell (1, 0) is blocked: it is a wall ('#') and a placement needs a walkable cell ('.')`. Open the cell or move the placement. A zone and a surface may cover wall cells; only a placement may not.
+- **A placement stands on a walkable cell.** A placement on a wall is rejected as `placement ID 7: cell (1, 0) is blocked: it is a wall ('#') and a placement needs a walkable cell ('.')`. Open the cell or move the placement, or, in a version 5 level, list the placement's kind in [`anywhere`](#use-tile-layers). A zone and a surface may cover wall cells; only a placement may not.
 - **A cell holds at most one placement.** A second placement in a cell is rejected as `placement ID 9: cell (1, 0) is occupied by placement ID 3 and a cell holds at most one placement`. Two things that share a cell, such as a unit and the item it stands on, are two kinds of data in a game: make one a placement and the other a zone, or a placement of a kind that the game reads as both.
 - **A placement is inside the board**, and its ID is unique in the level. A prefab follows the same rules with the one-based position of an object standing in for the ID.
 
@@ -154,13 +177,15 @@ A Goje level is a JSON document with walkable cells, walls, named placements, fr
 go run ./cmd/levelcheck cmd/playground/levels/courtyard.json
 ```
 
-`levelcheck` is the courtyard's checker and not a general one. Besides the level format, it enforces the courtyard's placements: exactly one `scout` and one `lookout`, and nothing else. It rejects any other level that decodes, including the skirmish level, which lists several scouts and guards, and a level for a new game, with an error such as `kind "player" is not one the reference courtyard uses (scout or lookout)`. To check the level of your own game, use [`projectcheck`](#validate-a-project-from-the-command-line).
+`levelcheck` with no flag is the courtyard's checker and not a general one. Besides the level format, it enforces the courtyard's placements: exactly one `scout` and one `lookout`, and nothing else. It rejects any other level that decodes, including the skirmish level, which lists several scouts and guards, and a level for a new game, with an error such as `kind "player" is not one the reference courtyard uses (scout or lookout)`.
 
-Replace a `#` with `.` in one of the courtyard rows to open that ground cell. `levelcheck` reports the version, the board size, the placement count, and the zone, surface, and layer counts, or points to a malformed field or invalid cell. It never rewrites the file.
+To check a level of your own game, give the command your kinds. `levelcheck -placements spawn,tower -zones water,tree LEVEL.json` checks the level format and that every placement and zone has one of those kinds, and a list that you leave out is not checked. `levelcheck -project PROJECT_DIR` checks every level that the project's `goje.json` lists against the kinds that it [declares](../specs/project-v1.md#version-3), and `levelcheck -project PROJECT_DIR LEVEL.json` checks one level, such as a fresh Level Builder export that the manifest does not list yet, against the same kinds. [`projectcheck`](#validate-a-project-from-the-command-line) checks the whole project.
 
-Other games can use `level.Decode` with a reader they supply. The decoder validates geometry and identifier syntax; the game must decide which placement kinds it can instantiate. See the [v1](../specs/level-v1.md), [v2](../specs/level-v2.md), [v3](../specs/level-v3.md), and [v4](../specs/level-v4.md) format specifications for coordinates, bounds, and compatibility.
+Replace a `#` with `.` in one of the courtyard rows to open that ground cell. `levelcheck` reports the version, the board size, the placement count, and the zone, surface, layer, and tile layer counts, or points to a malformed field or invalid cell. It never rewrites the file.
 
-A game with several levels reads each with `level.Decode` and keeps the project for the shared ground tile. `project.Load` reads one level, the one that `goje.json` names, so embed the others beside it and decode them by name:
+Other games can use `level.Decode` with a reader they supply. The decoder validates geometry and identifier syntax; the game must decide which placement kinds it can instantiate, or declare them in its manifest with `placementKinds` and `zoneKinds` and let `project.Load` check them. A game that decodes levels itself calls `board.CheckKinds(placementKinds, zoneKinds)` for the same check. See the [v1](../specs/level-v1.md), [v2](../specs/level-v2.md), [v3](../specs/level-v3.md), [v4](../specs/level-v4.md), and [v5](../specs/level-v5.md) format specifications for coordinates, bounds, and compatibility.
+
+A game with several levels lists them in a version 3 manifest, `"levels": ["levels/meadow.json", "levels/river.json"]`, and `project.Load` decodes every one and returns them as `Project.Levels` in that order, each with its path. `Project.Level` is the first. A game that keeps a version 1 or 2 manifest, or whose levels are not known when it is built, embeds them beside the project and decodes them by name:
 
 ```go
 //go:embed assets
@@ -176,9 +201,9 @@ func loadLevel(name string) (level.Board, error) {
 }
 ```
 
-Nothing checks the extra levels before the game runs, so decode them all in a test. A manifest that lists several levels is not part of the project format.
+Nothing checks a level that is outside the manifest before the game runs, so decode each in a test.
 
-Tools that already hold terrain rows, placements, and zones can call `level.Encode`. It validates the same constraints as `Decode`, preserves row, placement, and zone order, writes version 1 when there are no zones and version 2 otherwise, and returns deterministic JSON bytes. `level.EncodeSight` takes a sight radius as well and writes version 3 when it is not 0. `level.EncodeDocument` takes a `level.Document` that also holds surfaces and layers, and writes the lowest version that holds it, which is version 4 when it has any surface, layer, or layer on an object. None of them opens or overwrites a file. The [Level Builder RFC](../rfcs/0005-m4-level-builder.md) describes the browser editor workflow.
+Tools that already hold terrain rows, placements, and zones can call `level.Encode`. It validates the same constraints as `Decode`, preserves row, placement, and zone order, writes version 1 when there are no zones and version 2 otherwise, and returns deterministic JSON bytes. `level.EncodeSight` takes a sight radius as well and writes version 3 when it is not 0. `level.EncodeDocument` takes a `level.Document` that also holds surfaces, layers, tile layers, and `anywhere` kinds, and writes the lowest version that holds it, which is version 4 when it has any surface, layer, or layer on an object, and version 5 when it has a tile layer or an `anywhere` kind. None of them opens or overwrites a file. The [Level Builder RFC](../rfcs/0005-m4-level-builder.md) describes the browser editor workflow.
 
 ## Validate a project from the command line
 
@@ -189,6 +214,8 @@ go run ./cmd/projectcheck path/to/project
 ```
 
 `projectcheck` validates the paths and both assets without rewriting them, and reports the level's version, its size, its surface and layer counts, and the ground tile's size, and says when a `groundSize` declares it. Unlike `levelcheck`, it does not enforce the courtyard's placement rules, so use it for the level and ground tile of a new game. For example, from the game that `goje new` creates, after `go mod tidy`, run `go run github.com/krapht-foundation/goje/cmd/projectcheck assets`, which prints `assets: valid project (level version 1, 10 × 7 cells, 0 surfaces, 0 layers, ground 32 × 16 pixels, no autotile set)`. It does not read sprite or sound files: check a sprite with `go run github.com/krapht-foundation/goje/cmd/spritecheck SHEET.png CLIPS.json`, and a sound by decoding it with `audio.DecodeWAV` in a test. A Go game can call `project.Load` with a filesystem rooted at its `goje.json` and then validate the placement kinds it supports.
+
+A version 3 manifest may list several levels and the placement and zone kinds that the game uses, and `projectcheck` then validates every level and reports each on its own line after the first, such as `  levels/river.json: level version 5, 40 × 30 cells, 0 surfaces, 0 layers, 2 tile layers`. A level that breaks a declared kind is reported with its position in the list and its path, as `levels[1]: "levels/river.json": placement ID 3: kind "twoer" is not one of the declared placement kinds`. Check a square 47-variant sheet with `go run ./cmd/tilecheck -size 16x16 -layout square47 art/road.png`, where the size is that of one tile.
 
 ## Route a unit on the ground grid
 

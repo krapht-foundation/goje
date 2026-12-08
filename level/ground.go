@@ -220,7 +220,10 @@ func (b Board) check() error {
 	if err := b.checkGround(); err != nil {
 		return err
 	}
-	return b.checkLayers()
+	if err := b.checkLayers(); err != nil {
+		return err
+	}
+	return b.checkTiles()
 }
 
 func (b Board) checkGround() error {

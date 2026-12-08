@@ -15,6 +15,8 @@ type Document struct {
 	Sight      int // Sight radius in cells; zero means the level sets none.
 	Ground     []Surface
 	Layers     []string
+	Tiles      []TileLayer // Named per-cell integer grids; each is as large as Rows.
+	Anywhere   []string    // Placement kinds allowed on any cell, walls included.
 }
 
 // Check reports the first rule that a reader would reject the document for.
@@ -48,7 +50,7 @@ func (doc Document) Check() error {
 func (doc Document) board() Board {
 	return Board{
 		rows: doc.Rows, placements: doc.Placements, zones: doc.Zones, sight: doc.Sight,
-		ground: doc.Ground, layers: doc.Layers,
+		ground: doc.Ground, layers: doc.Layers, tiles: doc.Tiles, anywhere: doc.Anywhere,
 	}
 }
 
@@ -81,14 +83,19 @@ func EncodeDocument(doc Document) ([]byte, error) {
 	}
 	rows, placements, zones, sight := doc.Rows, doc.Placements, doc.Zones, doc.Sight
 	width := len(rows[0])
-	v4 := len(doc.Ground) != 0 || len(doc.Layers) != 0 || doc.board().hasLayerField()
+	v5 := len(doc.Tiles) != 0 || len(doc.Anywhere) != 0
+	v4 := v5 || len(doc.Ground) != 0 || len(doc.Layers) != 0 || doc.board().hasLayerField()
 
 	// Validation limits rows, kinds, roles, and layers to ASCII that needs no JSON
 	// escaping. Reserve the maximum per entry so emission never grows the buffer.
 	data := make([]byte, 0, 128+len(rows)*(width+8)+len(placements)*128+len(zones)*200+
-		len(doc.Ground)*200+len(doc.Layers)*36)
+		len(
+			doc.Ground,
+		)*200+len(doc.Layers)*36+len(doc.Tiles)*(len(rows)*(width+8)+64)+len(doc.Anywhere)*36)
 	version := byte('1')
 	switch {
+	case v5:
+		version = '5'
 	case v4:
 		version = '4'
 	case sight != 0:
@@ -188,6 +195,12 @@ func EncodeDocument(doc Document) ([]byte, error) {
 			data = append(data, '"')
 		}
 		data = append(data, ']')
+	}
+	if len(doc.Tiles) != 0 {
+		data = appendTiles(data, doc.Tiles)
+	}
+	if len(doc.Anywhere) != 0 {
+		data = appendAnywhere(data, doc.Anywhere)
 	}
 	data = append(data, "\n}\n"...)
 	if len(data) > MaxBytes {

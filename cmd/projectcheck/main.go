@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 
+	"github.com/krapht-foundation/goje/level"
 	"github.com/krapht-foundation/goje/project"
 	"github.com/krapht-foundation/goje/tile"
 )
@@ -48,7 +49,6 @@ func check(directory string, out io.Writer) (err error) {
 	if err != nil {
 		return fmt.Errorf("%s: %w", directory, err)
 	}
-	width, height := loaded.Level.Size()
 	bounds := loaded.Ground.Bounds()
 	autotile := "no autotile set"
 	if loaded.Autotile != nil {
@@ -61,24 +61,44 @@ func check(directory string, out io.Writer) (err error) {
 	if loaded.GroundSize != image.Pt(tile.Width, tile.Height) {
 		ground += " (declared by groundSize)"
 	}
-	surfaces := 0
-	for range loaded.Level.Surfaces() {
-		surfaces++
+	levels := levelSummary(loaded.Level)
+	if len(loaded.Levels) > 1 {
+		levels = fmt.Sprintf("%d levels", len(loaded.Levels))
+	}
+	kinds := ""
+	if loaded.PlacementKinds != nil || loaded.ZoneKinds != nil {
+		kinds = ", every level uses only the declared kinds"
 	}
 	if _, err := fmt.Fprintf(
 		out,
-		"%s: valid project (level version %d, %d × %d cells, %d surfaces, %d layers, "+ground+", %s)\n",
-		directory,
-		loaded.Level.Version(),
-		width,
-		height,
-		surfaces,
-		len(loaded.Level.Layers()),
-		bounds.Dx(),
-		bounds.Dy(),
-		autotile,
+		"%s: valid project (%s, "+ground+", %s%s)\n",
+		directory, levels, bounds.Dx(), bounds.Dy(), autotile, kinds,
 	); err != nil {
 		return fmt.Errorf("write validation result: %w", err)
 	}
+	if len(loaded.Levels) > 1 {
+		for _, l := range loaded.Levels {
+			if _, err := fmt.Fprintf(out, "  %s: %s\n", l.Path, levelSummary(l.Board)); err != nil {
+				return fmt.Errorf("write validation result: %w", err)
+			}
+		}
+	}
 	return nil
+}
+
+// levelSummary describes a level as the report of a project with one level always has.
+func levelSummary(board level.Board) string {
+	width, height := board.Size()
+	surfaces := 0
+	for range board.Surfaces() {
+		surfaces++
+	}
+	summary := fmt.Sprintf(
+		"level version %d, %d × %d cells, %d surfaces, %d layers",
+		board.Version(), width, height, surfaces, len(board.Layers()),
+	)
+	if n := len(board.TileLayers()); n != 0 {
+		summary += fmt.Sprintf(", %d tile layers", n)
+	}
+	return summary
 }

@@ -62,7 +62,7 @@ func TestRejectManifest(t *testing.T) {
 		"unknown nested":    {`{"extra":{"version":1}}`, `unknown field "extra"`},
 		"null path":         {`{"ground":null}`, "ground must be"},
 		"nested path":       {`{"ground":[]}`, "ground must be"},
-		"unknown version":   {`{"version":3}`, "unsupported project version 3"},
+		"unknown version":   {`{"version":4}`, "unsupported project version 4 (want 1, 2, or 3)"},
 		"v1 autotile":       {`{"version":1,"level":"a.json","ground":"g.png","autotile":"s.png"}`, `"autotile" needs project version 2`},
 		"autotile first":    {`{"autotile":"s.png","level":"a.json","ground":"g.png","version":1}`, `"autotile" needs project version 2`},
 		"dup autotile":      {`{"autotile":"s.png","autotile":"s.png"}`, `duplicate field "autotile"`},

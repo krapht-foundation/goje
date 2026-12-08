@@ -38,7 +38,7 @@ The 16-tile set is for isometric diamonds. A game on a square grid needs corner-
 - Variant `v`, from 0 to 46, is the rectangle at `(width × (v mod 8), height × (v div 8))`, as [`autotile.Rect`](autotile-v1.md#the-sheet) gives it. The last place of the sixth row is not read.
 - The PNG is at most 64 KiB encoded, including ancillary chunks, has no data after its last chunk, and keeps its color model and alpha, as for the 16-tile set. The header is checked before pixels are allocated, so a file that declares another size is refused without decoding it. The largest sheet, of 256 × 256 tiles, is 2048 × 1536 pixels and decodes to at most 12 MiB.
 - `tile.DecodeSquareSet(r, width, height)` reads it, and `SquareSet.Image()` and `SquareSet.Variant(v)` are the counterparts of `Set.Image()` and `Set.Variant(mask)`. `project.Load` returns it as `Project.AutotileSquare` and leaves `Project.Autotile` nil, and it returns no partial project on failure. `projectcheck` reports a square set.
-- The Tile Maker does not author this sheet. Its set mode makes the 16-tile diamond set and its single tile mode makes 32 × 16 tiles. A square sheet is drawn in another editor, and `tilecheck -size WIDTHxHEIGHT` does not check a sheet.
+- The Tile Maker does not author this sheet. Its set mode makes the 16-tile diamond set and its single tile mode makes 32 × 16 tiles. A square sheet is drawn in another editor, and `tilecheck -size WIDTHxHEIGHT -layout square47 SHEET.png` checks it with `tile.DecodeSquareSet`, where the size is that of one tile and `square47` is the only layout. Without `-layout` the command checks one tile, as before.
 
 ## The Tile Maker's set mode
 

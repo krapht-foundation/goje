@@ -68,7 +68,7 @@ type Zone struct {
 // level. Such a zone must be a trigger, so it blocks sight but not movement.
 const SightBlockKind = "sight_block"
 
-// Board is a read-only level of version 1, 2, 3, or 4. A zero Board is empty.
+// Board is a read-only level of version 1 to 5. A zero Board is empty.
 type Board struct {
 	rows       []string
 	placements []Placement
@@ -76,7 +76,9 @@ type Board struct {
 	sight      int // Sight radius in cells; zero means the level sets none.
 	ground     []Surface
 	layers     []string
-	version    int // The version field of a decoded document; zero for a board not decoded.
+	tiles      []TileLayer
+	anywhere   []string // Placement kinds allowed on a wall cell.
+	version    int      // The version field of a decoded document; zero for a board not decoded.
 }
 
 // Version returns the version field of the document that Decode read.
@@ -132,7 +134,7 @@ func (b Board) SightBlocked(x, y int) bool {
 	return false
 }
 
-// Decode reads exactly one version 1, 2, 3, or 4 JSON document, including any
+// Decode reads exactly one version 1 to 5 JSON document, including any
 // trailing whitespace. It does not close r. On error the returned board is empty.
 func Decode(r io.Reader) (Board, error) {
 	data, err := io.ReadAll(io.LimitReader(r, MaxBytes+1))
@@ -150,17 +152,28 @@ func Decode(r io.Reader) (Board, error) {
 	var b Board
 	var version uint64
 	zonesSeen, sightSeen, groundSeen, layersSeen := false, false, false, false
+	tilesSeen, anywhereSeen := false, false
 	if err := readObject(
 		d,
-		[]string{"version", "rows", "placements", "zones", "sight", "ground", "layers"},
+		[]string{
+			"version",
+			"rows",
+			"placements",
+			"zones",
+			"sight",
+			"ground",
+			"layers",
+			"tiles",
+			"anywhere",
+		},
 		3,
 		func(field string) error {
 			var err error
 			switch field {
 			case "version":
 				version, err = readUint(d, 32)
-				if err == nil && (version < 1 || version > 4) {
-					err = fmt.Errorf("unsupported level version %d (want 1, 2, 3, or 4)", version)
+				if err == nil && (version < 1 || version > 5) {
+					err = fmt.Errorf("unsupported level version %d (want 1 to 5)", version)
 				}
 			case "rows":
 				b.rows, err = readRows(d)
@@ -178,6 +191,12 @@ func Decode(r io.Reader) (Board, error) {
 			case "layers":
 				layersSeen = true
 				b.layers, err = readLayers(d)
+			case "tiles":
+				tilesSeen = true
+				b.tiles, err = readTiles(d)
+			case "anywhere":
+				anywhereSeen = true
+				b.anywhere, err = readAnywhere(d)
 			}
 			return err
 		},
@@ -206,6 +225,14 @@ func Decode(r io.Reader) (Board, error) {
 			return Board{}, errors.New("level: layer needs version 4")
 		}
 	}
+	if version < 5 {
+		switch {
+		case tilesSeen:
+			return Board{}, errors.New("level: tiles need version 5")
+		case anywhereSeen:
+			return Board{}, errors.New("level: anywhere needs version 5")
+		}
+	}
 	if _, err := d.Token(); !errors.Is(err, io.EOF) {
 		if err != nil {
 			return Board{}, fmt.Errorf("level trailing data: %w", err)
@@ -215,7 +242,7 @@ func Decode(r io.Reader) (Board, error) {
 	if err := b.check(); err != nil {
 		return Board{}, err
 	}
-	b.version = int(version) // #nosec G115 -- The version is 1 to 4.
+	b.version = int(version) // #nosec G115 -- The version is 1 to 5.
 	return b, nil
 }
 

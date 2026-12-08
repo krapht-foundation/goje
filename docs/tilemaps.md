@@ -71,6 +71,8 @@ set := loaded.AutotileSquare
 rect := set.Variant(int(shore[i])) // The tile to draw for cell i, in set.Image().
 ```
 
+Check a sheet before it ships with `go run github.com/krapht-foundation/goje/cmd/tilecheck -size 32x32 -layout square47 art/shore.png`, where the size is that of one tile and the command expects a PNG of 8 by 6 such tiles. A level can hold the terrain that picks the variants: a version 5 [tile layer](levels.md#use-tile-layers) gives each cell a small integer, and a game turns the cells of one value into the `same` function or the flat grid that `autotile.Variants` reads.
+
 A project has one sheet, so a game with several terrains, or one that does not use the manifest, adds the sheets to the asset bundle as images, as [the asset guide](assets.md) describes, and asks the bundle where each landed in the launch image:
 
 ```go

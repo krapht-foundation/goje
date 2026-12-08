@@ -34,6 +34,8 @@ The ground tile is 32 by 16 pixels unless the project says otherwise, which suit
 
 `project.Load` then requires the ground PNG to be exactly that size and returns it as `Project.GroundSize`. Check a PNG alone with `go run github.com/krapht-foundation/goje/cmd/tilecheck -size 32x32 assets/floor.png`. Draw a 32 by 32 tile in any pixel art editor, because the Tile Maker only makes 32 by 16 tiles. A manifest without `groundSize` is unchanged, so an isometric game keeps the default. The manifest's `autotile` set is made of 32 by 16 diamonds by default, so a manifest cannot have both an `autotile` and another size unless it adds `"autotileLayout": "square47"`. That declares the 47-variant sheet of [`engine/autotile`](tilemaps.md#join-terrains-with-an-autotile) for edges and corners, made of tiles of the declared size in 8 columns and 6 rows, and `project.Load` returns it as `Project.AutotileSquare`. The [tile map guide](tilemaps.md#square-maps-and-the-isometric-tile-set) shows the manifest.
 
+To check a square 47-variant sheet, add `-layout square47` and give the size of one tile: `go run github.com/krapht-foundation/goje/cmd/tilecheck -size 32x32 -layout square47 assets/shore.png` expects a PNG of 8 by 6 tiles, 256 by 192 pixels.
+
 ## Scroll with a camera
 
 `view.Camera` in [`engine/view`](../engine/view) follows a point in level pixels, eases toward it, and stays inside the level. It does its arithmetic in fixed point, so a replay reproduces it. At zoom 1 with a whole-pixel offset, `Engine()` returns an `engine.Camera` whose `Affine` moves everything drawn inside a `Push` by the scroll, so a flat world draws in level pixels. The [tile map guide](tilemaps.md#follow-the-hero-with-a-camera) explains the options and how the two cameras work together.

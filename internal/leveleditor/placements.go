@@ -36,7 +36,7 @@ func (d *Document) AddPlacement(p level.Placement) (uint32, error) {
 		return 0, fmt.Errorf("add placement: %w", err)
 	}
 	i, _ := d.index(p.X, p.Y)
-	if d.terrain[i] == Wall {
+	if d.terrain[i] == Wall && !d.wallAllowed(p.Kind) {
 		return 0, fmt.Errorf("add placement at (%d, %d): the cell is a wall", p.X, p.Y)
 	}
 	if d.occupancy[i] != 0 {
@@ -63,12 +63,18 @@ func (d *Document) SetPlacementKind(id uint32, kind string) error {
 	if err := after.Check(d.width, d.height); err != nil {
 		return fmt.Errorf("change placement: %w", err)
 	}
+	if cell, _ := d.index(after.X, after.Y); d.terrain[cell] == Wall && !d.wallAllowed(kind) {
+		return fmt.Errorf("change placement: the cell is a wall and %q is not an anywhere kind", kind)
+	}
 	if after == before {
 		return nil
 	}
 	d.commitPlacement(&placementEdit{index: i, before: &before, after: &after})
 	return nil
 }
+
+// wallAllowed reports whether the level lets a placement of the kind stand on a wall cell.
+func (d *Document) wallAllowed(kind string) bool { return slices.Contains(d.anywhere, kind) }
 
 // DeletePlacement removes the placement with the given ID as one undoable action.
 func (d *Document) DeletePlacement(id uint32) error {

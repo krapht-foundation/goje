@@ -37,7 +37,7 @@ func TestDecodeBoard(t *testing.T) {
 
 func TestDecodeRejectsInvalidLevels(t *testing.T) {
 	for _, tc := range []struct{ name, old, replacement, diagnostic string }{
-		{"version", `"version":1`, `"version":5`, "unsupported level version 5 (want 1, 2, 3, or 4)"},
+		{"version", `"version":1`, `"version":6`, "unsupported level version 6 (want 1 to 5)"},
 		{"duplicate root", `"version":1`, `"version":1,"vers\u0069on":1`, `duplicate field "version"`},
 		{"missing field", `,"version":1`, ``, `missing field "version"`},
 		{"unknown field", `"version":1`, `"version":1,"path":"file"`, `unknown field "path"`},
@@ -96,6 +96,8 @@ func FuzzDecode(f *testing.F) {
 	f.Add(valid)
 	f.Add(`{"version":1,"rows":["."],"placements":[]}`)
 	f.Add(`{"version":1,"rows":[[[null]]],"placements":[]}`)
+	f.Add(`{"version":5,"rows":[".#"],"placements":[{"id":1,"kind":"a","x":1,"y":0}],"zones":[],` +
+		`"tiles":[{"name":"t","rows":["0Z"]}],"anywhere":["a"]}`)
 	f.Fuzz(func(t *testing.T, input string) {
 		board, err := level.Decode(strings.NewReader(input))
 		if err != nil {
@@ -105,11 +107,22 @@ func FuzzDecode(f *testing.F) {
 		if w < 1 || w > 128 || h < 1 || h > 128 || len(input) > 256<<10 {
 			t.Fatalf("accepted board with invalid bounds: %d×%d, %d bytes", w, h, len(input))
 		}
+		for _, name := range board.TileLayers() {
+			tiles, _ := board.Tiles(name)
+			for y := range h {
+				for x := range w {
+					if v, ok := tiles.At(x, y); !ok || v < 0 || v > level.MaxTile {
+						t.Fatalf("accepted tile %q (%d, %d) = %d, %v", name, x, y, v, ok)
+					}
+				}
+			}
+		}
 		ids := make(map[uint32]bool)
 		cells := make(map[[2]int]bool)
 		for p := range board.Placements() {
 			cell := [2]int{p.X, p.Y}
-			if p.ID == 0 || ids[p.ID] || cells[cell] || !board.Walkable(p.X, p.Y) {
+			onWall := !board.Walkable(p.X, p.Y) && !slices.Contains(board.Anywhere(), p.Kind)
+			if p.ID == 0 || ids[p.ID] || cells[cell] || onWall {
 				t.Fatalf("accepted invalid placement: %+v", p)
 			}
 			ids[p.ID], cells[cell] = true, true

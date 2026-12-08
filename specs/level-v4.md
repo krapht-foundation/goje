@@ -6,7 +6,7 @@ Version 4 is the [version 2 format](level-v2.md) with a required `zones` array a
 
 ## Versions and compatibility
 
-- `level.Decode` accepts versions 1 to 4.
+- `level.Decode` accepts versions 1 to 4. [Version 5](level-v5.md) adds tile layers and placements on any cell.
 - A document that has a `ground` array, a `layers` array, or a `layer` field on any object is a version 4 document. A document of version 1, 2, or 3 with any of them is rejected with "NAME needs version 4", where NAME is `ground`, `layers`, or `layer`, wherever its `version` field sits in the object.
 - A version 4 document requires `version`, `rows`, `placements`, and `zones`. `sight`, `ground`, and `layers` are optional. A version 4 document may have a `sight` object, which has the meaning that version 3 gives it, including the rule that a `sight_block` zone is a trigger.
 - A writer writes the lowest version that holds the data: version 4 if the level has any surface, any layer, or any object with a layer; otherwise version 3 if it has a sight radius; otherwise version 2 if it has a zone; otherwise version 1. A level that uses none of the new data is byte-identical to what earlier releases wrote.

@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/krapht-foundation/goje/level"
 	"github.com/krapht-foundation/goje/tile"
 )
 
@@ -20,12 +22,20 @@ const (
 	maxGroundSize    = 256
 	// layoutSquare47 is the only value of "autotileLayout": the 47-variant sheet of engine/autotile.
 	layoutSquare47 = "square47"
+	// maxLevels and maxKinds bound the arrays of a version 3 manifest, which stay within the size
+	// limit of the file: 16 paths of 128 bytes fit in 4 KiB.
+	maxLevels = 16
+	maxKinds  = 32
 )
 
 type manifest struct {
-	level    string
-	ground   string
-	autotile string
+	level string
+	// levels is every level path in file order: the single level, or the "levels" array.
+	levels []string
+	// placementKinds and zoneKinds are the declared kinds, or nil when the manifest has none.
+	placementKinds, zoneKinds []string
+	ground                    string
+	autotile                  string
 	// autotileLayout is layoutSquare47, or empty for the 16-tile isometric set.
 	autotileLayout string
 	// groundSize is the declared ground size, or the zero Point when absent.
@@ -72,6 +82,30 @@ func decodeManifest(r io.Reader) (manifest, error) {
 			if err := readAssetPath(decoder, "level", ".json", &result.level); err != nil {
 				return manifest{}, err
 			}
+		case "levels":
+			if result.levels != nil {
+				return manifest{}, errors.New(`duplicate field "levels"`)
+			}
+			paths, listErr := readStrings(decoder, "levels", maxLevels, func(path string) bool {
+				return ValidPath(path, ".json")
+			}, "a portable relative .json path of at most 128 bytes")
+			if listErr != nil {
+				return manifest{}, listErr
+			}
+			result.levels = paths
+		case "placementKinds", "zoneKinds":
+			name, dest := "placementKinds", &result.placementKinds
+			if field == "zoneKinds" {
+				name, dest = "zoneKinds", &result.zoneKinds
+			}
+			if *dest != nil {
+				return manifest{}, fmt.Errorf("duplicate field %q", name)
+			}
+			kinds, listErr := readStrings(decoder, name, maxKinds, level.ValidKind, "a kind identifier")
+			if listErr != nil {
+				return manifest{}, listErr
+			}
+			*dest = kinds
 		case "ground":
 			if err := readAssetPath(decoder, "ground", ".png", &result.ground); err != nil {
 				return manifest{}, err
@@ -114,8 +148,27 @@ func decodeManifest(r io.Reader) (manifest, error) {
 	if !seenVersion {
 		return manifest{}, errors.New(`missing field "version"`)
 	}
-	if result.level == "" {
+	if result.level != "" && result.levels != nil {
+		return manifest{}, errors.New(`fields "level" and "levels" cannot both be set`)
+	}
+	if result.level == "" && result.levels == nil {
+		if version == 3 {
+			return manifest{}, errors.New(`missing field "level" or "levels"`)
+		}
 		return manifest{}, errors.New(`missing field "level"`)
+	}
+	if version < 3 {
+		for field, set := range map[string]bool{
+			"levels": result.levels != nil, "placementKinds": result.placementKinds != nil,
+			"zoneKinds": result.zoneKinds != nil,
+		} {
+			if set {
+				return manifest{}, fmt.Errorf("field %q needs project version 3", field)
+			}
+		}
+	}
+	if result.level != "" {
+		result.levels = []string{result.level}
 	}
 	if result.ground == "" {
 		return manifest{}, errors.New(`missing field "ground"`)
@@ -214,8 +267,48 @@ func readVersion(decoder *json.Decoder) (int, error) {
 		return 1, nil
 	case "2":
 		return 2, nil
+	case "3":
+		return 3, nil
 	}
-	return 0, fmt.Errorf("unsupported project version %.64s (want 1 or 2)", number)
+	return 0, fmt.Errorf("unsupported project version %.64s (want 1, 2, or 3)", number)
+}
+
+// readStrings reads a JSON array of 1 to limit distinct strings that all satisfy valid.
+func readStrings(
+	decoder *json.Decoder,
+	field string,
+	limit int,
+	valid func(string) bool,
+	shape string,
+) ([]string, error) {
+	if err := readDelimiter(decoder, '['); err != nil {
+		return nil, fmt.Errorf("%s: %w", field, err)
+	}
+	var values []string
+	for decoder.More() {
+		value, err := decoder.Token()
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", field, err)
+		}
+		text, ok := value.(string)
+		if !ok || !valid(text) {
+			return nil, fmt.Errorf("%s entries must each be %s", field, shape)
+		}
+		if slices.Contains(values, text) {
+			return nil, fmt.Errorf("%s lists %.64q twice", field, text)
+		}
+		if len(values) == limit {
+			return nil, fmt.Errorf("%s holds at most %d entries", field, limit)
+		}
+		values = append(values, text)
+	}
+	if err := readDelimiter(decoder, ']'); err != nil {
+		return nil, fmt.Errorf("%s: %w", field, err)
+	}
+	if len(values) == 0 {
+		return nil, fmt.Errorf("%s needs 1 to %d entries", field, limit)
+	}
+	return values, nil
 }
 
 func readAssetPath(decoder *json.Decoder, field, ext string, dest *string) error {

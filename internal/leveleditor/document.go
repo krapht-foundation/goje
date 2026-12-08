@@ -28,15 +28,19 @@ type Document struct {
 	sight         int // Sight radius in cells; zero means the level sets none.
 	ground        []level.Surface
 	layers        []string
-	library       libraryState
-	brush         byte
-	stroke        []int
-	history       []transaction
-	cursor        int // Entries before cursor can be undone; those after it can be redone.
-	entries       int
-	revision      uint64
-	serial        uint64
-	exported      uint64
+	// tiles and anywhere are version 5 data that the editor keeps and exports without editing.
+	// The tile layers are as large as the board, which an edit never resizes.
+	tiles    []level.TileLayer
+	anywhere []string
+	library  libraryState
+	brush    byte
+	stroke   []int
+	history  []transaction
+	cursor   int // Entries before cursor can be undone; those after it can be redone.
+	entries  int
+	revision uint64
+	serial   uint64
+	exported uint64
 }
 
 // Open leaves the active board, pending edits, and history intact on failure.
@@ -55,7 +59,12 @@ func (d *Document) Open(r io.Reader) error {
 		sight:      sight,
 		ground:     slices.Collect(board.Surfaces()),
 		layers:     board.Layers(),
+		anywhere:   board.Anywhere(),
 		library:    d.library, // The library belongs to the session, not to the level.
+	}
+	for _, name := range board.TileLayers() {
+		layer, _ := board.Tiles(name)
+		next.tiles = append(next.tiles, level.TileLayer{Name: name, Rows: layer.Rows()})
 	}
 	for y := range h {
 		for x := range w {
@@ -167,7 +176,7 @@ func (d *Document) Move(fromX, fromY, toX, toY int) error {
 		return fmt.Errorf("move from (%d, %d): no placement", fromX, fromY)
 	}
 	to, ok := d.index(toX, toY)
-	if !ok || d.terrain[to] == Wall {
+	if !ok || (d.terrain[to] == Wall && !d.wallAllowed(d.placements[d.occupancy[from]-1].Kind)) {
 		return fmt.Errorf("move to (%d, %d): target is not a floor cell", toX, toY)
 	}
 	if from == to {
@@ -197,6 +206,6 @@ func (d *Document) document() level.Document {
 	}
 	return level.Document{
 		Rows: rows, Placements: d.placements, Zones: d.zones, Sight: d.sight,
-		Ground: d.ground, Layers: d.layers,
+		Ground: d.ground, Layers: d.layers, Tiles: d.tiles, Anywhere: d.anywhere,
 	}
 }

@@ -1,4 +1,5 @@
-// Command tilecheck validates a ground tile PNG for the reference playground.
+// Command tilecheck validates a ground tile PNG, or with -layout square47 a 47-variant square
+// tile sheet, for the reference playground or a game with its own tile size.
 package main
 
 import (
@@ -12,6 +13,9 @@ import (
 	"github.com/krapht-foundation/goje/tile"
 )
 
+// layoutSquare47 is the value of -layout that the autotileLayout field of goje.json also uses.
+const layoutSquare47 = "square47"
+
 func main() {
 	flags := flag.NewFlagSet("tilecheck", flag.ContinueOnError)
 	size := flags.String(
@@ -19,7 +23,14 @@ func main() {
 		"32x16",
 		"expected size in pixels, WIDTHxHEIGHT, as the groundSize of goje.json declares it",
 	)
-	flags.Usage = func() { fmt.Fprintln(os.Stderr, "usage: tilecheck [-size WIDTHxHEIGHT] TILE.png") }
+	layout := flags.String(
+		"layout",
+		"",
+		`"square47" checks a sheet of 47 square-autotile variants of the -size tile size; the default checks one tile`,
+	)
+	flags.Usage = func() {
+		fmt.Fprintln(os.Stderr, "usage: tilecheck [-size WIDTHxHEIGHT] [-layout square47] TILE.png")
+	}
 	if err := flags.Parse(os.Args[1:]); err != nil || flags.NArg() != 1 {
 		flags.Usage()
 		os.Exit(2)
@@ -28,6 +39,14 @@ func main() {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "tilecheck: %v\n", err)
 		os.Exit(2)
+	}
+	if *layout != "" && *layout != layoutSquare47 {
+		fmt.Fprintf(os.Stderr, "tilecheck: layout must be %q or omitted\n", layoutSquare47)
+		os.Exit(2)
+	}
+	check := check
+	if *layout == layoutSquare47 {
+		check = checkSquare
 	}
 	if err := check(flags.Arg(0), width, height); err != nil {
 		fmt.Fprintf(os.Stderr, "tilecheck: %v\n", err)
@@ -58,6 +77,28 @@ func check(path string, width, height int) (err error) {
 	}
 	bounds := pixels.Bounds()
 	_, err = fmt.Printf("%s: valid ground tile (%d × %d pixels)\n", path, bounds.Dx(), bounds.Dy())
+	if err != nil {
+		return fmt.Errorf("write validation result: %w", err)
+	}
+	return nil
+}
+
+// checkSquare checks a square47 sheet, which is made of tiles of width × height pixels.
+func checkSquare(path string, width, height int) (err error) {
+	file, err := os.Open(path) // #nosec G304 G703 -- User-selected file.
+	if err != nil {
+		return fmt.Errorf("open tile set: %w", err)
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	set, err := tile.DecodeSquareSet(file, width, height)
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	bounds := set.Image().Bounds()
+	_, err = fmt.Printf(
+		"%s: valid square tile set (47 variants of %d × %d pixels, sheet %d × %d pixels)\n",
+		path, width, height, bounds.Dx(), bounds.Dy(),
+	)
 	if err != nil {
 		return fmt.Errorf("write validation result: %w", err)
 	}

@@ -1,6 +1,6 @@
 # Goje project manifest, version 1
 
-A project is a directory containing `goje.json`, one [v1](level-v1.md) or [v2](level-v2.md) level, and one [ground tile PNG](../docs/playground.md#validate-custom-ground-art). The [M7 RFC](../rfcs/0008-m7-game-projects.md) defines how games use these files together.
+A project is a directory containing `goje.json`, one or, from [version 3](#version-3), several [level](level-v1.md) [documents](level-v5.md), and one [ground tile PNG](../docs/playground.md#validate-custom-ground-art). The [M7 RFC](../rfcs/0008-m7-game-projects.md) defines how games use these files together.
 
 ```json
 {
@@ -50,3 +50,20 @@ The supplied filesystem must enforce its own root boundary. An embedded filesyst
 ## Version 2
 
 Version 2 adds an optional `autotile` path to a [tile set](tile-set-v1.md), and a reader of version 2 reads this version too. See [the tile set specification](tile-set-v1.md#manifest-version-2).
+
+## Version 3
+
+Version 3 adds three optional fields, and a reader of version 3 reads versions 1 and 2 too. A reader of version 2 or earlier rejects a version 3 manifest by its version number. A manifest that does not use them stays version 1 or 2 and is unchanged.
+
+| Field | Value |
+| --- | --- |
+| `levels` | An array of 1 to 16 distinct relative paths to level JSON documents, each as a `level` path is, in the order a game lists them. |
+| `placementKinds` | An array of 1 to 32 distinct placement kinds that the game uses, each with the shape of a kind. |
+| `zoneKinds` | An array of 1 to 32 distinct zone kinds that the game uses. |
+
+- A version 3 manifest has `level` or `levels`, not both, and requires `ground` as before. With neither it is rejected as `missing field "level" or "levels"`. `level` keeps its meaning in every version, so a manifest with one `level` loads and reports errors exactly as before, and a version 1 or 2 manifest with `levels`, `placementKinds`, or `zoneKinds` is rejected as `field "NAME" needs project version 3`.
+- An empty array, a repeated or malformed entry, a non-string entry, a repeated field, and more entries than the limit are invalid, wherever each sits in the object. The 4 KiB limit of the file applies, and 16 paths of 128 bytes fit in it.
+- `project.Load` decodes every level, in order, and returns them as `Project.Levels`, each a `project.LoadedLevel` with its `Path` and `Board`. `Project.Level` is the first. A manifest with `level` has one entry. A level that fails is reported as `levels[i]: ...`, or as `level: ...` for a manifest with `level`, and `Load` returns no partial project.
+- When `placementKinds` or `zoneKinds` is present, `Load` checks every level with `Board.CheckKinds`: a placement or zone of another kind is reported as `levels[i]: "PATH": placement ID N: kind "KIND" is not one of the declared placement kinds`. A list that is absent is not checked. `Project.PlacementKinds` and `Project.ZoneKinds` return the lists, nil when absent. The decoder itself stays free of a game's kinds, as [ADR 0004](../decisions/0004-level-data-and-game-rules.md) says, so a level outside a project is checked with `levelcheck -placements KIND,... -zones KIND,...`.
+- `projectcheck` validates every level and reports each. `levelcheck -project PROJECT_DIR` checks the levels, and `levelcheck -project PROJECT_DIR LEVEL.json` checks one file, against the declared kinds.
+- The tests cover each rejection above, the order and paths of the levels, that a single `level` manifest of every version loads as before, and a fuzz test of `project.Load` with arbitrary manifests that checks it never accepts more than 16 levels or a level that breaks a declared kind.

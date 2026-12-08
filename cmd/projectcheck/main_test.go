@@ -175,3 +175,48 @@ func TestCheckWithoutManifestSaysSo(t *testing.T) {
 		t.Errorf("output = %q, want it to say that there is no goje.json", out.String())
 	}
 }
+
+func TestCheckReportsEveryLevel(t *testing.T) {
+	root := t.TempDir()
+	ground, err := tile.EncodePNG(image.NewNRGBA(image.Rect(0, 0, 32, 16)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"ground.png": string(ground),
+		"a.json":     `{"version":1,"rows":["."],"placements":[{"id":1,"kind":"spawn","x":0,"y":0}]}`,
+		"b.json":     `{"version":1,"rows":["..","#."],"placements":[]}`,
+		"goje.json": `{"version":3,"levels":["a.json","b.json"],"ground":"ground.png",` +
+			`"placementKinds":["spawn"]}`,
+	}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out bytes.Buffer
+	if err := check(root, &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"valid project (2 levels, ground 32 × 16 pixels, no autotile set, every level uses only the declared kinds)",
+		"  a.json: level version 1, 1 × 1 cells, 0 surfaces, 0 layers",
+		"  b.json: level version 1, 2 × 2 cells, 0 surfaces, 0 layers",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output %q lacks %q", out.String(), want)
+		}
+	}
+	// The second level is the one that breaks the declared kinds.
+	files["b.json"] = `{"version":1,"rows":["."],"placements":[{"id":1,"kind":"tower","x":0,"y":0}]}`
+	if err := os.WriteFile(
+		filepath.Join(root, "b.json"),
+		[]byte(files["b.json"]),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(root, &out); err == nil || !strings.Contains(err.Error(), `levels[1]: "b.json"`) {
+		t.Fatalf("check = %v, want the second level named", err)
+	}
+}
