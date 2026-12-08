@@ -51,7 +51,7 @@ lint: $(GOLANGCI) ## Run the Go lint policy in .golangci.yml
 test: ## Run headless Go tests
 	$(GO) test ./...
 
-WASM_PACKAGES := ./assets ./internal/atlas ./tile ./project ./internal/tilemaker ./engine/fixed ./engine/ode ./engine/rigid ./engine/curve ./engine/rng ./engine/gmath ./locale ./engine/effects ./engine/collide ./internal/collidebench ./engine/dynamics ./internal/dynamicsbench ./examples/skirmish ./examples/hero/arena ./examples/hero ./examples/hero/control ./internal/skirmishbench ./font ./ui ./engine/flow ./engine/action ./engine/replay ./engine/desync ./engine/save ./engine ./engine/vision ./engine/lockstep ./engine/rollback ./engine/matchlog ./netlink/... ./audio ./internal/sound ./internal/soundmaker ./level ./internal/leveleditor ./internal/fonteditor ./internal/pixelproject ./cmd/playground
+WASM_PACKAGES := ./assets ./internal/atlas ./tile ./project ./internal/tilemaker ./engine/fixed ./engine/ode ./engine/rigid ./engine/curve ./engine/autotile ./engine/view ./sprite/anim ./engine/rng ./engine/statefields ./engine/critter ./engine/flutter ./engine/gmath ./locale ./engine/effects ./engine/collide ./internal/collidebench ./engine/dynamics ./internal/dynamicsbench ./examples/skirmish ./examples/hero/arena ./examples/hero ./examples/hero/control ./internal/skirmishbench ./font ./ui ./ui/toast ./ui/touchpad ./engine/daycycle ./engine/inventory ./engine/gfx ./engine/enginetest ./engine/flow ./engine/action ./engine/replay ./engine/desync ./engine/save ./engine ./engine/vision ./engine/lockstep ./engine/rollback ./engine/matchlog ./netlink/... ./audio ./internal/sound ./internal/soundmaker ./level ./internal/leveleditor ./internal/fonteditor ./internal/pixelproject ./cmd/playground
 WASM_TEST = GOOS=js GOARCH=wasm $(GO) test -exec="$$($(GO) env GOROOT)/lib/wasm/go_js_wasm_exec"
 
 LINUX_AMD64_PACKAGES := ./engine/... ./examples/... ./level/... ./internal/collidebench ./internal/navbench ./internal/dynamicsbench
@@ -151,11 +151,15 @@ setup-web: ## Install pinned browser smoke dependencies and Chromium
 smoke-web: build-web ## Drive the Wasm playground in Chromium and check canvas pixels
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-web.mjs
 
+.PHONY: smoke-font-atlas
+smoke-font-atlas: ## Check in Chromium that transparent cells of a packed image stay clear at fractional canvas scales
+	GO="$(GO)" PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-font-atlas.mjs
+
 .PHONY: setup-browsers smoke-browsers
 setup-browsers: ## Install Firefox and WebKit into the Playwright cache, after make setup-web
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NPM) exec -- playwright install $(PLAYWRIGHT_INSTALL_FLAGS) firefox webkit
 
-# BROWSER selects the browser of smoke-web, smoke-input, smoke-hero, and smoke-pwa; a check that a browser cannot do is skipped with its name printed.
+# BROWSER selects the browser of smoke-web, smoke-font-atlas, smoke-input, smoke-hero, and smoke-pwa; a check that a browser cannot do is skipped with its name printed.
 smoke-browsers: build-web ## Run the web, input, Hero, and offline web app smokes in Firefox and WebKit (needs make setup-browsers)
 	@tmp=$$(mktemp -d "$(BUILD_DIR)/browsers.XXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
 		$(GO) build -o "$$tmp/goje" ./cmd/goje; \
@@ -164,6 +168,7 @@ smoke-browsers: build-web ## Run the web, input, Hero, and offline web app smoke
 		for browser in firefox webkit; do \
 			export BROWSER=$$browser PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" GO="$(GO)" NODE="$(NODE)" PYTHON="$(PYTHON)"; \
 			$(NODE) scripts/smoke-web.mjs || exit 1; \
+			$(NODE) scripts/smoke-font-atlas.mjs || exit 1; \
 			$(NODE) scripts/smoke-input.mjs || exit 1; \
 			$(NODE) scripts/smoke-pwa.mjs "$$tmp/app/web" "$$tmp/next/web" || exit 1; \
 			scripts/smoke-hero.sh || exit 1; \

@@ -39,15 +39,22 @@ The table lists every package. A row with `/...` stands for every package below 
 | `diagnostics` | Stable | Local diagnostics reports. |
 | `engine` | Stable | The simulation loop and scene host. |
 | `engine/action` | Stable | Rebindable actions. |
+| `engine/autotile` | Preview | Neighbor-mask tile variants for square grids: the 47-variant blob set. |
 | `engine/collide` | Stable | Bodies, walls, and triggers. |
+| `engine/critter` | Preview | A state machine for animals: random durations and weighted transitions. |
 | `engine/curve` | Preview | Paths that an object follows by distance: curves, headings, and nearest points. |
+| `engine/daycycle` | Preview | A deterministic clock and light curve for a day and night. |
 | `engine/desync` | Preview | State naming, traces, and report comparison. |
 | `engine/dynamics` | Preview | Velocity, mass, friction, and sleep. |
 | `engine/effects` | Stable | Particles, shake, and flash. |
+| `engine/enginetest` | Preview | Test support: a canvas that counts and hashes draw calls. |
 | `engine/fixed` | Stable | Fixed-point numbers. |
 | `engine/flow` | Stable | Screen stack and settings. |
+| `engine/flutter` | Preview | Cosmetic swarms of butterflies and fireflies. |
+| `engine/gfx` | Preview | A canvas wrapper that lights every image with a tint. |
 | `engine/gmath` | Stable | Vectors and trigonometry. |
 | `engine/grid` | Stable | Grids and routes. |
+| `engine/inventory` | Preview | A bag of item slots with a hotbar. |
 | `engine/lockstep` | Stable | The lockstep protocol. |
 | `engine/matchlog` | Preview | Match logs. |
 | `engine/ode` | Preview | Fixed-point integration and linear solves for mechanical simulations. |
@@ -56,8 +63,10 @@ The table lists every package. A row with `/...` stands for every package below 
 | `engine/rng` | Stable | The deterministic random generator. |
 | `engine/rollback` | Preview | Prediction and replay for action games. |
 | `engine/save` | Stable | Saved games. |
+| `engine/statefields` | Preview | One description of state for the hash, desync fields, and saves. |
 | `engine/steer` | Preview | Steering behaviors. |
 | `engine/vision` | Preview | Line of sight and fog. |
+| `engine/view` | Preview | A follow camera, visible cells, tile grid drawing, and draw order for flat worlds. |
 | `font` | Stable | Bitmap fonts. |
 | `level` | Stable | Level data. |
 | `locale` | Stable | String tables. |
@@ -66,8 +75,11 @@ The table lists every package. A row with `/...` stands for every package below 
 | `platform` | Stable | Desktop and web hosts. |
 | `project` | Stable | Project files. |
 | `sprite` | Stable | Sprite sheets and clips. |
+| `sprite/anim` | Preview | Clips by action and facing for a character: a set and an animator. |
 | `tile` | Stable | Tile sets. |
 | `ui` | Stable | Text and HUD. |
+| `ui/toast` | Preview | Timed, fading messages. |
+| `ui/touchpad` | Preview | An on-screen pad that several fingers can press. |
 | `update` | Stable | Signed update checks and installs. |
 | `cmd/goje` | Stable | The `goje` command, its subcommands and flags. |
 | `cmd/collidebench` | Preview | Benchmark command. |

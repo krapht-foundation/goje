@@ -151,6 +151,8 @@ Keep a reusable slice of `engine.WorldItem` separate from simulation storage. Ca
 
 In `Scene.Update`, check `tick.Input.PrimaryPress.Valid` and `tick.Input.SecondaryPress.Valid` before reading their logical coordinates. The desktop and browser hosts buffer the first press for each mouse button independently and ignore presses in letterbox bars. Resolve picking and ground commands against the tick-start camera before applying movement or camera controls. The [M3 command specification](../specs/unit-commands-m3.md) defines how the reference playground uses both edges.
 
+A game with on-screen buttons reads the fingers of `Input.Touches` as well, up to five at once. The Preview package `ui/touchpad` turns them into held, pressed, and released buttons, including a tap that is over before the tick samples the fingers, and the [life-sim guide](lifesim.md#control-by-touch) shows it with synthetic input.
+
 ## How a host drives the runtime
 
 The shared [host loop](../internal/platform/loop/loop.go) takes a timestamp relative to a fixed origin, buffers input events, and returns a budget of fixed steps before each presentation. The host takes one snapshot per step, not once per frame: that preserves quick presses when no update ran yet and prevents them from firing again during catch-up. The host combines its focus and visibility state before suspending or resuming the loop. Suspension clears pending input and accumulated time, so neither stale presses nor inactive time affect the resumed scene.

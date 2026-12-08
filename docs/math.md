@@ -36,6 +36,8 @@ A unit is whatever your game decides. The [collision guide](collision.md) measur
 
 A `Num` has 1/256 of a unit of resolution. That suits a position, where a tile is 256 units. It is too coarse for a number that is multiplied every tick. A speed damped by 0.95 each tick stops shrinking once the product rounds back to the same `Num`, so the body never comes to rest. In a test with a speed of 24/256 tile per tick, a `Num` stalls at about 0.035 tile per tick, which is two tiles a second, while a `Fine` reaches zero. Use a `Fine` for the velocity and convert to a `Num` when the motion changes a position.
 
+The two types convert at the edges. `n.Fine()` and `v.Fine()` on a `Num` or a `Vec2` are exact. `f.Num()` and `v.Vec2()` on a `Fine` or a `FineVec2` round to the nearest unit, with ties away from zero, and saturate. A game with `Num` positions and a `Fine` camera or curve converts once per use with these, and does not write the conversion by hand.
+
 ### Fine in radians and lengths
 
 Physics is written in radians and in lengths, and a `Fine` keeps both at 2⁻³² resolution, which is 2.3×10⁻¹⁰. Each function below rounds once, to the nearest unit with ties away from zero, and saturates beyond the range of a `Fine`, about ±2.1×10⁹ whole units.

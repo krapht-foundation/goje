@@ -21,7 +21,7 @@ face = face.InAtlas(offset)
 config := platform.Config{Title: "My game", Width: 320, Height: 180, Image: atlas}
 ```
 
-A `Face` is a small read-only value. Pass it to your scenes; copies share the same sheet.
+A `Face` is a small read-only value. Pass it to your scenes; copies share the same sheet. The row between the art and the font is tidiness, not a need: the host samples a glyph cell only inside its own rectangle, so a blank cell such as the space draws nothing at any window size, even when the window scales the game by a fraction such as 2.5. Neither the cells of a sheet nor the images that `platform.Pack` stacks need padding.
 
 ## Draw text
 
@@ -152,6 +152,7 @@ if p := tick.Input.PrimaryPress; p.Valid && !s.hud.Contains(p.X, p.Y) && !s.menu
 - Set `Style.Wrap` to wrap a widget's text inside its padding and center it vertically, and `Style.TextSize` for a scale that is not a whole number. `Menu.Fit(face)` sets the menu's height to hold its tallest item, so rebuild it after the language changes.
 - `ui.Column` and `ui.Row` divide a rectangle into parts with `ui.Fixed(n)` and `ui.Flex(weight)` and a gap, for panels and menus whose children share the space.
 - Widget updates and drawing allocate nothing. There is no scrolling, text entry, theme, or keyboard focus beyond the menu.
+- Two Preview packages add to this set. `ui/toast` is a queue of timed messages that fade, and `ui/touchpad` is a set of on-screen buttons that several fingers can press. [Build the clock, bag and controls of a life sim](lifesim.md) shows both. A slot widget for a bag of items is not part of `ui`: draw the slots with `Panel` and your own icons.
 
 ## Cost
 
