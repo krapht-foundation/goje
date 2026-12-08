@@ -200,8 +200,11 @@ func TestPrintArtifactsListsExactlyWhatWasWritten(t *testing.T) {
 			if err := printArtifacts(&out, g, test.release); err != nil {
 				t.Fatal(err)
 			}
-			if out.String() != test.want {
-				t.Errorf("artifacts =\n%s\nwant\n%s", out.String(), test.want)
+			// The tool prints paths as the system writes them, so the expected text follows its
+			// separator.
+			want := strings.ReplaceAll(test.want, "/", string(filepath.Separator))
+			if out.String() != want {
+				t.Errorf("artifacts =\n%s\nwant\n%s", out.String(), want)
 			}
 		})
 	}
