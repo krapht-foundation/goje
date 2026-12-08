@@ -7,9 +7,9 @@ import (
 	"image/draw"
 )
 
-// gap is the transparent rows between packed images. A quad drawn at a fractional
-// scale can sample the texel just outside its source, so without a gap it would pick up
-// the edge of the image above or below.
+// gap is the transparent rows between packed images. The hosts keep a quad inside its source
+// rectangle, so images need no gap for sampling; it keeps the layout that locks and games already
+// record, and a tool that samples with its own filter still finds a clear border.
 const gap = 2
 
 // Pack stacks images top to bottom in one image and returns where each image starts, in

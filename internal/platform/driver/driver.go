@@ -98,6 +98,12 @@ func (s *Session) TakeImage() *image.NRGBA {
 	return img
 }
 
+// SetPixelScale tells the session how many framebuffer pixels one logical pixel covers, which a
+// host updates whenever its viewport changes. The next frame uses it to keep textured quads
+// inside their source rectangles by a fixed fraction of a pixel. A scale that is not positive
+// counts as 1.
+func (s *Session) SetPixelScale(scale float64) { s.frame.SetPixelScale(scale) }
+
 // SetActive applies focus and visibility changes, logging only on a transition.
 func (s *Session) SetActive(active bool) {
 	if !s.Loop.SetActive(active) {

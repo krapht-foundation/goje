@@ -318,6 +318,9 @@ func runLoop(
 			pending = js.Undefined()
 			measured := driver.BenchFrameStart()
 			pads.poll(&session.Loop)
+			// The scale of the last presented frame, which is the best a frame can know before it is
+			// drawn.
+			session.SetPixelScale(graphics.pixelScale())
 			batch, err := session.Advance(stamp)
 			if err != nil {
 				return fmt.Errorf("browser: %w", err)

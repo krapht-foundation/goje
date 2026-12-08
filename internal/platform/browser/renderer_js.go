@@ -275,6 +275,12 @@ func (r *renderer) present(window, canvas js.Value, frame *driver.Frame) error {
 	return nil
 }
 
+// pixelScale is how many drawing buffer pixels one logical pixel covers in the last presented
+// frame, or 0 before there is one.
+func (r *renderer) pixelScale() float64 {
+	return float64(r.viewport.Dx()) / float64(r.logicalW)
+}
+
 func pinIntrinsicSize(canvas js.Value) {
 	if canvas.Get("computedStyleMap").Type() != js.TypeFunction {
 		return

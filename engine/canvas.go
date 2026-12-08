@@ -19,6 +19,8 @@ type Canvas interface {
 	// Image draws a region of the launch image with nearest-neighbor scaling.
 	// Source coordinates are relative to the upper-left texel, with exclusive
 	// maximum edges. Missing images and empty or out-of-bounds regions do not draw.
+	// A quad shows no texel from beside its region, at any scale, so a transparent
+	// glyph cell stays clear next to an opaque one without padding in the image.
 	Image(source image.Rectangle, x, y, width, height float32)
 	// ImageTinted is Image with every texel multiplied by the tint, so one white
 	// glyph sheet can be drawn in any color. Opaque white draws the texels unchanged.

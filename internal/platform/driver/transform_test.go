@@ -88,8 +88,8 @@ func TestAFlipMirrorsTheImageAndKeepsItsTexels(t *testing.T) {
 	wantCorners(t, c, [4][2]float32{{-7, 9}, {-23, 9}, {-23, 21}, {-7, 21}})
 	// The first vertex still samples the upper-left texel, so the picture reads right to left.
 	u := math.Float32frombits(binary.LittleEndian.Uint32(f.Vertices[8:]))
-	if u != 0.25 {
-		t.Errorf("u of the first vertex = %v, want the left edge of the source", u)
+	if u < 0.25 || u > 0.26 {
+		t.Errorf("u of the first vertex = %v, want just inside the left edge of the source", u)
 	}
 }
 

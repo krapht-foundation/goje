@@ -117,6 +117,7 @@ func runWindow(
 ) error {
 	width, height := window.GetFramebufferSize()
 	viewport := driver.Viewport(width, height, config.Width, config.Height)
+	session.SetPixelScale(float64(viewport.Dx()) / float64(config.Width))
 	needsDraw := true
 	keepActive := driver.BenchKeepActive() || probeKeepsActive()
 	focused := keepActive || window.GetAttrib(glfw.Focused) == glfw.True
@@ -129,6 +130,7 @@ func runWindow(
 		needsDraw = true
 		width, height = w, h
 		viewport = driver.Viewport(width, height, config.Width, config.Height)
+		session.SetPixelScale(float64(viewport.Dx()) / float64(config.Width))
 		session.SetActive(focused && !viewport.Empty())
 	})
 	window.SetRefreshCallback(func(_ *glfw.Window) { needsDraw = true })

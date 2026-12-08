@@ -41,6 +41,9 @@ type Frame struct {
 	upper [maxLayer + 1][]byte
 	// behind is 1 − Alpha, so that the zero value of a Frame draws the latest state.
 	behind float64
+	// pixelScale is how many framebuffer pixels one logical pixel covers, as the host last
+	// reported it, and 0 until then.
+	pixelScale float64
 }
 
 // state is what Push saves for Pop.
@@ -141,11 +144,46 @@ func (f *Frame) ImageTinted(source image.Rectangle, x, y, w, h float32, tint col
 		return
 	}
 	iw, ih := float32(f.imageSize.X), float32(f.imageSize.Y)
+	du, dv := f.inset(source, w, h)
 	uv := uvRect{
-		left: float32(source.Min.X) / iw, right: float32(source.Max.X) / iw,
-		top: float32(source.Min.Y) / ih, bottom: float32(source.Max.Y) / ih,
+		left: (float32(source.Min.X) + du) / iw, right: (float32(source.Max.X) - du) / iw,
+		top: (float32(source.Min.Y) + dv) / ih, bottom: (float32(source.Max.Y) - dv) / ih,
 	}
 	f.quad(point{x, y}, point{x + w, y}, point{x + w, y + h}, point{x, y + h}, tint, uv)
+}
+
+// SetPixelScale sets how many framebuffer pixels one logical pixel covers, which Image and
+// ImageTinted use to keep a quad inside its source by a fixed fraction of a pixel. A scale that is
+// not positive counts as 1.
+func (f *Frame) SetPixelScale(scale float64) { f.pixelScale = scale }
+
+// edgeInset is how far inside its source rectangle a textured quad starts and stops sampling,
+// in framebuffer pixels. A rasterizer decides which pixels a quad covers from its corners
+// snapped to a coarse subpixel grid, but interpolates the texture coordinates from the exact
+// corners. A pixel center that lies a hair inside the snapped edge can therefore be given a
+// coordinate a hair outside the source rectangle, and nearest-neighbor sampling then returns the
+// texel of whatever lies beside the rectangle: the next glyph of a font sheet, or the next image
+// of the launch image. Chromium's software rasterizer does this by up to 1/32 of a pixel. The
+// inset is several times that, and far below the half pixel by which every pixel center of a
+// quad at a whole scale clears a texel boundary, so those pixels sample what they always did.
+const edgeInset = 0.125
+
+// inset converts edgeInset to texels along each axis of a source rectangle drawn into a w by h
+// quad, in the units of the quad's group, using the pixel scale the host last reported. It is at
+// most a quarter of the source, so that a quad drawn very small still samples across its source.
+func (f *Frame) inset(source image.Rectangle, w, h float32) (du, dv float32) {
+	scale := f.pixelScale
+	if !(scale > 0) {
+		scale = 1
+	}
+	pixels := float32(edgeInset / scale)
+	sx, sy := float32(1), float32(1)
+	if f.transformed {
+		sx, sy = float32(math.Hypot(f.ctm.XX, f.ctm.YX)), float32(math.Hypot(f.ctm.XY, f.ctm.YY))
+	}
+	sw, sh := float32(source.Dx()), float32(source.Dy())
+	// A zero or huge divisor gives an infinity or zero, which min bounds.
+	return min(pixels*sw/(w*sx), sw/4), min(pixels*sh/(h*sy), sh/4)
 }
 
 type point struct{ x, y float32 }

@@ -12,6 +12,8 @@ import (
 // clips and font to the returned offsets with their InAtlas methods.
 //
 // Pack copies pixels and nothing else: it does not scale, rotate, or reorder.
+// Images need no padding of their own: the host never samples outside the source rectangle of a
+// quad, so a transparent edge or cell does not show its neighbor at any window scale.
 func Pack(images ...image.Image) (*image.NRGBA, []image.Point) {
 	return atlas.Pack(images...)
 }
