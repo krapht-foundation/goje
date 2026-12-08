@@ -93,10 +93,10 @@ space, err := dynamics.NewSpace(world, ground, dynamics.Config{
 
 - **Step height.** `StepHeight` is zero by default, which turns off ramps and stairs. With a step height, a body walks onto a surface or a solid whose top is within a step above its bottom, and follows the ground down by up to a step. A stair is a row of ordinary solids whose tops rise by no more than the step height.
 - **Ramps.** A body on a ramp stands on the highest height anywhere under its footprint, so it never sinks into an upward slope and hovers a little over a downward one. A ramp steeper than a body's friction pulls the body downhill. A controller that holds a body in place, or walks it, sets its velocity every tick.
-- **Cliffs.** A surface that is taller than a step, and shorter than the body, stops the move on the axis that reaches it, and the body slides along its foot. There is no sweep against surfaces, so a fast body stops short of one by up to a substep of its motion. Raise `Substeps` if that shows.
+- **Cliffs.** A surface that is taller than a step, and shorter than the body, stops the move on the axis that reaches it, and the body slides along its foot. A move that a surface refuses is shortened to where it stops being refused, found by halving the move 16 times, so a fast body ends within one unit of the foot, at any speed, as tests of speeds up to 3 tiles per tick check. A solid on the way still stops the body first.
 - **One-way ledges.** A one-way surface holds a body up only from above. A body rises through it from below and lands on it, and never walks into it. `space.DropThrough(id, ticks)` makes a body fall through for that many ticks.
 - **Thick platforms.** A surface never blocks, so a platform that is only a surface can be stood on from above and walked through from below or from the side. A slab that stops a body at its side and from below is a solid, which in a level is a zone with the role `solid` and a `bottom` and a `top`. A body stands on the top of a solid, so a solid zone gives a platform its thickness. In a test, a solid zone from 0 to 64 stopped a walking body at its side.
-- **Moving platforms.** A body of infinite mass that you move with `SetVelocity` each tick carries the bodies standing on it, and the bodies standing on those. A rider keeps its own velocity, so it does not inherit the platform's momentum when it steps off, and a platform that is stopped by a wall stops its riders with it. A rider that would be carried into a wall stays behind.
+- **Moving platforms.** A body of infinite mass that you move with `SetVelocity` each tick carries the bodies standing on it, and the bodies standing on those. A rider keeps its own velocity, so it does not inherit the platform's momentum when it steps off or jumps: a rider that jumps straight up from a platform moving at 0.05 tile per tick falls behind by 0.05 tile per tick, 1.5 tiles over a jump of 30 ticks, and a game that wants the rider to keep up adds the platform's velocity to the velocity of the jump, and a platform that is stopped by a wall stops its riders with it. A rider that would be carried into a wall stays behind.
 
 Probe the ground with `ground.Support(rect, atMost, skipOneWay)`. It returns the surface with the greatest height under a footprint that is at most `atMost`, and false when there is none, which makes it the tool for an enemy that turns at a ledge. A `Ground` knows only surfaces, and the implicit floor of `Config.Floor` is not a surface: a body stands on the floor, and `Support` still returns false there. A level whose floor must be probed therefore has a flat surface at height 0 under it. `collide.LevelGround` returns nil for a level with no surface, and `Support` on a nil ground returns false. This turns a walker around when the ground a few pixels past its leading edge is missing, or lower than a step:
 
@@ -155,28 +155,18 @@ A contact is reported only when its total impulse reaches `Config.EventImpulse`,
 
 ### Know when a body stands
 
-`Body.Supported` is true when the last substep ended with the body standing on a surface, on the top of a solid, or on the floor. It is false when the body stands on another body: a crate, another character, or a moving lift, which is a body. The engine keeps it so that a body does not follow the ground down into what carries it. A sleeping body keeps the value it had and reports no contacts. A jump or coyote-time check therefore asks for `Supported` or for a contact that holds the body up, which has a downward normal when the body is `A`, and an upward one when it is `B` of a contact between bodies:
+`Body.Supported` is true when the last substep ended with the body standing on a surface, on the top of a solid, or on the floor. It is false when the body stands on another body: a crate, another character, or a moving lift, which is a body. The engine keeps it so that a body does not follow the ground down into what carries it. A sleeping body keeps the value it had and reports no contacts. To ask what a body stands on, including another body, call `Space.Support(id)`. It returns a `SupportKind`, which is `OnSolid`, `OnSurface`, `OnFloor`, `OnBody`, or `NoSupport` for a body in the air or on its way up, and the ID of the solid, surface, or body, which is zero for the floor:
 
 ```go
-// standing reports whether a contact of the last step holds body id up.
-func standing(events []dynamics.Contact, id uint64) bool {
-	for _, c := range events {
-		if (c.A == id && c.Normal.Z < -half) || (c.B == id && !c.Static && c.Normal.Z > half) {
-			return true
-		}
-	}
-	return false
-}
-
-b, _ := space.Body(playerID)
-if b.Supported || standing(space.Events(), playerID) {
+// A jump or coyote-time check: any kind of support counts, and a rising body has none.
+if kind, _ := space.Support(playerID); kind != dynamics.NoSupport {
 	coyote = coyoteTicks // The ticks that a jump still works after walking off an edge.
 } else if coyote > 0 {
 	coyote--
 }
 ```
 
-Jump when a press is buffered and `coyote > 0`, and set `coyote` to zero. A body that the game gives a velocity every tick stays awake, so its resting contacts are reported every tick; in a test, a body that stood on a crate for 200 ticks reported its contact on every tick while `Supported` stayed false. The check was run for a crate with a lower and a higher ID than the player. A lift is a body like a crate, so it follows by the same rule, but it was not run.
+A body stands on something when its bottom is the top of it to within 1/256 pixel, the footprints overlap, and the layers and masks let the two interact. When more than one thing qualifies, a solid wins over a surface, a surface over the floor, and the floor over a body, and the lowest ID breaks a tie. `Support` reads the state at the time of the call and changes nothing, so a game can call it for any body at any point of its tick. It is not part of a snapshot or a hash, and it allocates nothing. Tests check it for a body on the floor, a solid, a surface, a crate, a stack of crates, and a lift that carries a character and a crate along a path, on every tick of the ride, and against `Supported` for 256 bodies of all kinds in random scenes. A body that a lift or a crate carries has its `Support` as long as it stands on it, and a body that is given an upward velocity has none from that moment.
 
 ### Walk and push
 
@@ -202,9 +192,10 @@ Keep the vertical velocity in the call, as here, or the body stops falling: `Set
 ## What to expect
 
 - **Substeps.** `Substeps` of 2, 4, or 8 runs the step that many times per tick with a smaller time. Raise it for fast bodies or tall bounces. A body cannot tunnel through a wall at any speed, but it can pass through another body thinner than its step.
-- **Stacks.** A column of bodies stays standing at any height the tests tried, 12 bodies at 2, 4, 8, and 16 iterations, because support is carried up the stack in one pass. Bodies of very different mass in one stack are not given special treatment.
-- **Sleep.** A body that stays slower than `SleepSpeed` for `SleepTicks` ticks, and so does everything it touches, sleeps and costs almost nothing. It wakes on a force, an impulse, a new velocity, a position change, a moving body that touches it, or the removal of what it rested on.
-- **Friction.** A walking or sliding body slows by `Damping` in the plane and by `Friction` against the surface it lands on. A body sliding down a wall has no friction along the wall.
+- **Stacks.** A column of bodies stays standing at any height the tests tried, 12 bodies at 2, 4, 8, and 16 iterations, because support is carried up the stack in one pass. Stacks of very different masses were tested too, from a body 10,000 times lighter under one heavier, to bodies of the least and the greatest mass, dropped from 6 and from 40 pixels: they come to rest at their heights and sleep. While they land, a body can sink into the one below it by up to 13 pixels, which a stack of nine light bodies under a heavy one reached, and it comes out again.
+- **Sleep.** A body that stays slower than `SleepSpeed` for `SleepTicks` ticks, and so does everything it touches, sleeps and costs almost nothing. A calm body that rests on a sleeper does not wake it. It wakes on a force, an impulse, a new velocity, a position change, a moving body that touches it, or the removal of what it rested on.
+- **Friction.** A walking or sliding body slows by `Damping` in the plane and by `Friction` against the surface it lands on. Two bodies that touch from the side have friction along Z too, so a body with friction that is pressed against another holds, or falls more slowly, as the Coulomb rule gives. A solid wall is met by a sweep and has no friction along Z: a body slides down it freely.
+- **Collisions.** An elastic head-on collision gives the speeds that the formulas for the masses give, to 1e-6 tile per tick for masses from 1/256 to 65,536. A body that another body pushes against a solid wall keeps a velocity into the wall until its next move, because the wall is not a contact of the solver: for a pusher of a quarter to four times the body's mass it is under 1/64 tile per tick after 40 ticks, and the pusher sinks by at most 0.65 tile. A pusher 16 or more times heavier sinks a whole tile into the body and stays there, since the body cannot move and the pusher gets only its share of the correction. A game that pushes heavy bodies against walls should not let them reach one, or should use bodies of infinite mass for what the heavy body pushes.
 - **Reproducibility.** `Hash` summarizes the whole state, and `AppendState` and `Restore` save and load it. Adding the same bodies in another order, or restoring a snapshot and stepping on, reaches the same hash. A replay, a save, or a desync check works with no extra code in the game.
 
 ## Cost

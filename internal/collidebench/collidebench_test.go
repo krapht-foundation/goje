@@ -73,3 +73,42 @@ func TestCastsAreDeterministicAndDoNotAllocate(t *testing.T) {
 		t.Errorf("cast hashes %#x and %#x, want equal and nonzero", first, second)
 	}
 }
+
+// TestRoundScenesAreDeterministicAndPinned pins the state of the round scene and of its
+// box twin after 100 ticks. The hashes hold on every target, so a change to the rules for
+// round shapes shows here and not only in a benchmark that nobody compares by hand.
+func TestRoundScenesAreDeterministicAndPinned(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		round        bool
+		hash, casted uint64
+	}{
+		{"round", true, 7189893850249636387, 13094578293569001895},
+		{"boxes", false, 10881503074226782087, 12689983604232401734},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scene, err := collidebench.NewRound(tc.round)
+			if err != nil {
+				t.Fatal(err)
+			}
+			step := func() {
+				if _, _, err := scene.Step(); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := scene.Cast(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for range 100 {
+				step()
+			}
+			if scene.Hash() != tc.hash || scene.CastHash() != tc.casted {
+				t.Errorf("hashes %d and %d, want %d and %d",
+					scene.Hash(), scene.CastHash(), tc.hash, tc.casted)
+			}
+			if allocs := testing.AllocsPerRun(10, step); allocs != 0 {
+				t.Errorf("a warm tick allocated %v times, want 0", allocs)
+			}
+		})
+	}
+}

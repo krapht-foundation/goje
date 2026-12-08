@@ -40,14 +40,46 @@ type Scene struct {
 	events  []collide.Event
 	hits    uint64
 	casts   uint64
+	// circleCast makes Cast sweep a circle of each body's size, whatever the body is.
+	circleCast bool
 	// Solids is the number of solid pillars in the scene.
 	Solids int
 }
 
 // New builds the benchmark scene from a fixed seed.
 func New() (*Scene, error) {
+	scene, err := build(
+		12,
+		func(_, x, y int) collide.Shape {
+			return collide.Shape{Footprint: tileRect(x, y, x+1, y+1)}
+		},
+		func(_ int, x, y fixed.Num) collide.Shape {
+			return collide.Shape{Footprint: bodyAt(x, y, bodySize, bodySize)}
+		},
+	)
+	if scene != nil {
+		scene.circleCast = true
+	}
+	return scene, err
+}
+
+// bodyAt returns a footprint of size w by h with its lower corner at (x, y).
+func bodyAt(x, y, w, h fixed.Num) fixed.Rect {
+	return fixed.Rect{Min: fixed.Vec2{X: x, Y: y}, Max: fixed.Vec2{X: x + w, Y: y + h}}
+}
+
+// build makes a scene from a fixed seed: pillars on about one tile in six, as the shape
+// that pillar returns for the tile, Triggers trigger zones, and Bodies bodies of the
+// shape that body returns for the body's number and its lower corner, centered in a
+// free tile. The footprints that body returns must fit a tile. Both shapes get their
+// ID and height here.
+func build(
+	stream uint64,
+	pillar func(cell, x, y int) collide.Shape,
+	body func(n int, x, y fixed.Num) collide.Shape,
+) (*Scene, error) {
 	// A fixed seed makes the scene repeatable; this is not a security use.
-	rng := rand.New(rand.NewPCG(2026, 12)) //nolint:gosec // see above
+	rng := rand.New(rand.NewPCG(2026, stream)) //nolint:gosec // see above
 	height := collide.Interval{Bottom: 0, Top: 32}
 	var solids []collide.Shape
 	blocked := make([]bool, Side*Side)
@@ -57,11 +89,9 @@ func New() (*Scene, error) {
 		}
 		blocked[cell] = true
 		x, y := cell%Side, cell/Side
-		solids = append(solids, collide.Shape{
-			ID:        uint64(cell) + 1,
-			Footprint: tileRect(x, y, x+1, y+1),
-			Vertical:  height,
-		})
+		shape := pillar(cell, x, y)
+		shape.ID, shape.Vertical = uint64(cell)+1, height
+		solids = append(solids, shape)
 	}
 	triggers := make([]collide.Shape, Triggers)
 	for i := range triggers {
@@ -88,19 +118,11 @@ func New() (*Scene, error) {
 			continue
 		}
 		// Center the body in a free tile so it never starts inside a pillar.
-		x, y := fixed.FromInt(
-			cell%Side,
-		)+(fixed.One-bodySize)/2, fixed.FromInt(
-			cell/Side,
-		)+(fixed.One-bodySize)/2
-		scene.bodies = append(scene.bodies, collide.Shape{
-			ID: uint64(len(scene.bodies)) + 1,
-			Footprint: fixed.Rect{
-				Min: fixed.Vec2{X: x, Y: y},
-				Max: fixed.Vec2{X: x + bodySize, Y: y + bodySize},
-			},
-			Vertical: collide.Interval{Bottom: 0, Top: 20},
-		})
+		x, y := fixed.FromInt(cell%Side)+(fixed.One-bodySize)/2,
+			fixed.FromInt(cell/Side)+(fixed.One-bodySize)/2
+		shape := body(len(scene.bodies), x, y)
+		shape.ID, shape.Vertical = uint64(len(scene.bodies))+1, collide.Interval{Bottom: 0, Top: 20}
+		scene.bodies = append(scene.bodies, shape)
 		scene.speeds = append(scene.speeds, fixed.Vec2{
 			X: fixed.Num(rng.Int32N(2*maxSpeed+1) - maxSpeed),
 			Y: fixed.Num(rng.Int32N(2*maxSpeed+1) - maxSpeed),
@@ -148,8 +170,9 @@ func (s *Scene) Step() (move, trigger time.Duration, err error) {
 // castReach is how many ticks of its own speed each body looks ahead.
 const castReach = 16
 
-// Cast looks ahead of every body twice: a ray from its center, and a sweep of a
-// circle of its size, each along its own velocity for castReach ticks, against
+// Cast looks ahead of every body twice: a ray from its center, and a sweep of the body
+// itself, or in the first scene a circle of its size, each along its own velocity for castReach
+// ticks, against
 // the pillars. It folds what each finds into CastHash and returns the time spent.
 // It reads the bodies and never moves them, so it does not change Hash.
 func (s *Scene) Cast() (time.Duration, error) {
@@ -164,7 +187,9 @@ func (s *Scene) Cast() (time.Duration, error) {
 		if err != nil {
 			return 0, fmt.Errorf("cast from body %d: %w", body.ID, err)
 		}
-		body.Kind = collide.Circle
+		if s.circleCast {
+			body.Kind = collide.Circle
+		}
 		sweep, sweepHit, err := s.world.Sweep(nil, body, delta)
 		if err != nil {
 			return 0, fmt.Errorf("sweep body %d: %w", body.ID, err)
@@ -215,6 +240,8 @@ type Report struct {
 	Hash uint64 `json:",string"`
 	// CastHash is Scene.CastHash after the same ticks, in the same form.
 	CastHash uint64 `json:",string"`
+	// Round is the round scene of NewRound, and Boxes its twin of boxes.
+	Round, Boxes RoundReport
 }
 
 // Run warms the scene up for warmup ticks and then measures ticks ticks.
@@ -224,11 +251,11 @@ func Run(warmup, ticks int) (Report, error) {
 		return Report{}, err
 	}
 	for range warmup {
-		if _, _, err := scene.Step(); err != nil {
-			return Report{}, err
+		if _, _, stepErr := scene.Step(); stepErr != nil {
+			return Report{}, stepErr
 		}
-		if _, err := scene.Cast(); err != nil {
-			return Report{}, err
+		if _, castErr := scene.Cast(); castErr != nil {
+			return Report{}, castErr
 		}
 	}
 	moves, triggers, totals := make([]float64, ticks), make([]float64, ticks), make([]float64, ticks)
@@ -236,18 +263,26 @@ func Run(warmup, ticks int) (Report, error) {
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 	for i := range ticks {
-		move, trigger, err := scene.Step()
-		if err != nil {
-			return Report{}, err
+		move, trigger, stepErr := scene.Step()
+		if stepErr != nil {
+			return Report{}, stepErr
 		}
 		moves[i], triggers[i], totals[i] = micros(move), micros(trigger), micros(move+trigger)
-		cast, err := scene.Cast()
-		if err != nil {
-			return Report{}, err
+		cast, castErr := scene.Cast()
+		if castErr != nil {
+			return Report{}, castErr
 		}
 		casts[i] = micros(cast)
 	}
 	runtime.ReadMemStats(&after)
+	round, err := runRound(true, warmup, ticks)
+	if err != nil {
+		return Report{}, err
+	}
+	boxes, err := runRound(false, warmup, ticks)
+	if err != nil {
+		return Report{}, err
+	}
 	return Report{
 		Bodies:   Bodies,
 		Solids:   scene.Solids,
@@ -262,6 +297,8 @@ func Run(warmup, ticks int) (Report, error) {
 		Mallocs:  after.Mallocs - before.Mallocs,
 		Hash:     scene.Hash(),
 		CastHash: scene.CastHash(),
+		Round:    round,
+		Boxes:    boxes,
 	}, nil
 }
 

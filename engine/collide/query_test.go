@@ -397,7 +397,7 @@ func TestSweepAgreesWithSamplingTheMove(t *testing.T) {
 			continue
 		}
 		delta := fixed.Vec2{X: fixed.Num(rng.IntN(1000) - 500), Y: fixed.Num(rng.IntN(1000) - 500)}
-		if !inside(boardSide, mover.Footprint.Translate(delta)) {
+		if !inside(mover.Footprint.Translate(delta)) {
 			// The reference moves whole, so keep the destination on the board.
 			continue
 		}
@@ -467,7 +467,7 @@ func TestMoveAgreesWithAUnitStepReference(t *testing.T) {
 			for range max(dx, -dx, dy, -dy) {
 				next := want
 				next.Footprint = want.Footprint.Translate(unit)
-				if !inside(boardSide, next.Footprint) {
+				if !inside(next.Footprint) {
 					return
 				}
 				if h, _ := world.Query(nil, nil, next); len(h) > 0 {
@@ -491,8 +491,8 @@ func TestMoveAgreesWithAUnitStepReference(t *testing.T) {
 	}
 }
 
-func inside(side int, r fixed.Rect) bool {
-	limit := fixed.FromInt(side)
+func inside(r fixed.Rect) bool {
+	limit := fixed.FromInt(boardSide)
 	return r.Min.X >= 0 && r.Min.Y >= 0 && r.Max.X <= limit && r.Max.Y <= limit
 }
 

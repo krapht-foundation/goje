@@ -324,10 +324,10 @@ func TestATallSurfaceStopsABodyAndLetsItSlideAlongItsFoot(t *testing.T) {
 		slid += b.Position.X - before
 	}
 	b := body(t, s, 1)
-	// It stops at the foot with a gap of less than one tick of its motion, 0.1 tile, and slides.
+	// It stops at the foot of the cliff, within a unit of it, and slides.
 	if gap := cliff.Footprint.Min.Y - b.Shape.Footprint.Max.Y; gap < 0 ||
-		gap > fixed.FromInt(1)/10+1 {
-		t.Errorf("the gap to the cliff is %d units, want at most a tenth of a tile", gap)
+		gap > 1 {
+		t.Errorf("the gap to the cliff is %d units, want at most 1", gap)
 	}
 	if slid <= 0 || b.Velocity.Y != 0 || b.Velocity.X == 0 {
 		t.Errorf(

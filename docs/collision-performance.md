@@ -37,7 +37,20 @@ Measured on the same machine, with three runs per target:
 | Native arm64 | 167.8 / 179.2 / 189.2 | about 41 | 0 |
 | Chromium WebAssembly | 500.2 / 600.3 / 699.9 | about 122 | 0 |
 
-All six runs gave the cast hash `7257618160111814955`, so native and Chromium found the same hits at the same fractions, and the movement hash stayed `2488111921216595907`. The boxes-only movement did not change in behavior, and it costs a little more: measured side by side on the same machine on the same day, the median of the movement phase was about 82 µs before M34 and about 90 µs after, because a shape is larger and each candidate asks for its kind and layers. Chromium's median movement phase was 300 µs as before. The cast phase is a scene with boxes as obstacles, so it measures the ray and the sweep arithmetic and not the 128-bit square root of a disc entry. The unit tests check that, against floating-point sampling, but no benchmark prices a scene of many discs.
+All six runs gave the cast hash `7257618160111814955`, so native and Chromium found the same hits at the same fractions, and the movement hash stayed `2488111921216595907`. The boxes-only movement did not change in behavior, and it costs a little more: measured side by side on the same machine on the same day, the median of the movement phase was about 82 µs before M34 and about 90 µs after, because a shape is larger and each candidate asks for its kind and layers. Chromium's median movement phase was 300 µs as before. The cast phase of that scene has boxes as obstacles, so it measures the ray and the sweep arithmetic and not the 128-bit square root of a disc entry. The next section prices that.
+
+### Round pillars and capsule bodies
+
+The same program then runs a second scene, from `collidebench.NewRound`, with the layout of pillars of the first and 2,048 bodies of its own. A pillar is a disc as wide as its tile, a capsule three quarters of a tile wide and a tile long, or a box, by tile number, and a body is a disc or a capsule of the same width and a third longer, by number. Each tick moves every body with `World.Move` and reports trigger events, and then casts a ray from each body's center and sweeps the body itself, with its own outline, 16 ticks ahead, as the first scene does with a circle. A third scene is the twin of the second: the same layout, bodies, and velocities with every shape replaced by the box with the same footprint. The difference between the two is what the outlines cost.
+
+Measured on the same machine, native and in Node's WebAssembly, with the median of 600 ticks, each tick being the movement, the events, and the 4,096 casts:
+
+| Target | Round scene, tick (µs) | Box twin, tick (µs) | Round scene, casts only (µs) | Box twin, casts only (µs) | Allocations |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Native arm64 | 395 | 245 | 255 | 130 | 0 |
+| Node WebAssembly | 1,437 | 1,042 | 879 | 569 | 0 |
+
+A disc or a capsule entry therefore costs about twice a box entry in a cast natively, 1.5 times in WebAssembly, and a whole tick of this mix, in which two thirds of the pillars and all the bodies are round, costs about 1.6 times natively and 1.4 times in WebAssembly. That is the price of the square root and of four corner discs for each rounded obstacle in reach: about 62 ns a cast against 32 ns for boxes natively, 215 ns against 139 ns in WebAssembly. At 60 ticks per second the round scene uses under 3% of a frame natively. The hashes are `17071860782117902507` for the round scene and `9051548660274581617` for its twin, and the cast hashes are `17453168819988659911` and `5375476499109130201`, the same natively, under Node, and on linux/amd64, and the hashes of the first scene are unchanged. A test pins the state of both scenes after 100 ticks.
 
 ## Measure a crowd and a fight
 

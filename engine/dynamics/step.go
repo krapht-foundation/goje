@@ -25,6 +25,7 @@ type contact struct {
 	bias     fixed.Fine // The separating speed that a bounce asks for.
 	acc      fixed.Fine // Accumulated normal impulse.
 	accT     fixed.FineVec2
+	accZ     fixed.Fine // Accumulated friction along Z of a planar contact, in tiles.
 	ia, ib   fixed.Fine // Inverse masses, zero for a body that does not move.
 	friction fixed.Fine
 	// zeroA and zeroB make a body's velocity count as zero in the contact: a platform that
@@ -215,14 +216,21 @@ func (s *Space) movePlanar(b *Body) error {
 			onY := fixed.FineVec2{X: b.Position.X, Y: target.Y}
 			switch {
 			case step.X != 0 && step.Y != 0 && s.walkable(b, onX):
-				step.Y, target = 0, onX
+				if err := s.creep(b, fixed.FineVec2{Y: step.Y}); err != nil {
+					return err
+				}
+				step.Y, target = 0, fixed.FineVec2{X: onX.X, Y: b.Position.Y}
 				b.stop(false, true)
 			case step.X != 0 && step.Y != 0 && s.walkable(b, onY):
-				step.X, target = 0, onY
+				if err := s.creep(b, fixed.FineVec2{X: step.X}); err != nil {
+					return err
+				}
+				step.X, target = 0, fixed.FineVec2{X: b.Position.X, Y: onY.Y}
 				b.stop(true, false)
 			default:
+				err := s.creep(b, step)
 				b.stop(true, true)
-				return nil
+				return err
 			}
 		}
 		delta := b.footprintAt(target).Min.Sub(b.Shape.Footprint.Min)
@@ -254,6 +262,36 @@ func (s *Space) movePlanar(b *Body) error {
 			fractionOne-h.fraction,
 		)
 	}
+}
+
+// creep moves a body as far along step as it stays walkable, found by bisection on the
+// fraction of the move, so that it ends against a tall surface and not up to a substep
+// short of it. It does nothing if a solid is on the way: the first hit is for the regular
+// move to find.
+func (s *Space) creep(b *Body, step fixed.FineVec2) error {
+	lo, hi := uint32(0), uint32(fractionOne)
+	for hi-lo > 1 {
+		mid := (lo + hi) / 2
+		if s.walkable(b, b.Position.Add(scaleFraction(step, mid))) {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	if lo == 0 {
+		return nil
+	}
+	target := b.Position.Add(scaleFraction(step, lo))
+	delta := b.footprintAt(target).Min.Sub(b.Shape.Footprint.Min)
+	if delta == (fixed.Vec2{}) {
+		return nil
+	}
+	if _, ok, err := s.planarHit(b, delta); ok || err != nil {
+		return err
+	}
+	b.Position = target
+	b.sync()
+	return nil
 }
 
 func (s *Space) planarHit(b *Body, delta fixed.Vec2) (best hit, found bool, err error) {
@@ -634,7 +672,9 @@ func (s *Space) solveContacts() error {
 				(a.InverseMass == 0 && b.InverseMass == 0) {
 				continue
 			}
-			if b.Asleep && !s.calm(a) {
+			// A calm body that rests on a sleeper does not wake it, though its speed before the
+			// solver holds this substep's gravity: that would wake the sleeper every few ticks.
+			if b.Asleep && a.Calm == 0 && !s.calm(a) {
 				s.wake(b)
 			}
 			if c, ok := s.newContact(min(i, j), max(i, j)); ok {
@@ -820,6 +860,15 @@ func (s *Space) solve(c *contact) {
 	jt := next.Sub(c.accT.X)
 	c.accT.X = next
 	s.push(c, Vec3{X: tx.Mul(jt), Y: ty.Mul(jt)})
+
+	// The tangent plane of a planar contact also holds Z, which has its own clamp. The
+	// impulse is in tiles like the limit, so it is scaled to pixels for the velocity.
+	va, vb, _ = s.velocities(c)
+	ppt := fixed.Fine(s.cfg.PixelsPerTile)
+	nextZ := c.accZ.Sub(vb.Z.Sub(va.Z).Div(inv)/ppt).Clamp(limit.Neg(), limit)
+	jz := nextZ.Sub(c.accZ)
+	c.accZ = nextZ
+	s.push(c, Vec3{Z: jz * ppt})
 }
 
 // correct pulls the bodies of a contact apart by the penetration beyond the slop, in

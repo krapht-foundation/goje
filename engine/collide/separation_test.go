@@ -147,7 +147,7 @@ func TestSeparationPullsApartWhatQueryFound(t *testing.T) {
 			X: fixed.Num(int64(normal.X) * int64(depth+1) / 256),
 			Y: fixed.Num(int64(normal.Y) * int64(depth+1) / 256),
 		})
-		if inside(boardSide, moved.Footprint) && queryOverlaps(t, a, moved) && a.Kind == collide.Box &&
+		if inside(moved.Footprint) && queryOverlaps(t, a, moved) && a.Kind == collide.Box &&
 			b.Kind == collide.Box {
 			t.Fatalf(
 				"boxes %v and %v still overlap after moving b by %d along %v",
