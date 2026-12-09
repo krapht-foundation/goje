@@ -87,7 +87,8 @@ func (d *Document) applyPrefab(edit *prefabEdit, forward bool) {
 // Capture adds a prefab with a new name to the library from the rectangle of w
 // × h cells with its upper-left cell at (x, y), as one undoable action. It takes
 // the placements whose cell is inside and the zones and surfaces that lie wholly
-// inside, with their layers. The rectangle must lie on the board, be at most
+// inside, with their layers. A prefab does not carry placement props. The rectangle must lie on the
+// board, be at most
 // level.MaxPrefabSide cells on each side, and hold an object.
 func (d *Document) Capture(name string, x, y, w, h int) error {
 	if d.width == 0 || d.brush != 0 {
@@ -106,7 +107,7 @@ func (d *Document) Capture(name string, x, y, w, h int) error {
 	p := level.Prefab{Name: name, Width: w, Height: h}
 	for _, e := range d.placements {
 		if inside(e.X, e.Y, 1, 1) {
-			e.ID, e.X, e.Y = 0, e.X-x, e.Y-y
+			e.ID, e.X, e.Y, e.Props = 0, e.X-x, e.Y-y, level.Props{} // A prefab keeps no props.
 			p.Placements = append(p.Placements, e)
 		}
 	}

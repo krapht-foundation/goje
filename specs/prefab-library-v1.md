@@ -28,6 +28,7 @@ A prefab library is one UTF-8 JSON file of named groups of placements, zones, an
 - `placements`, `zones`, and `ground` each hold 0 to 256 objects in file order, with the fields of [version 4](level-v4.md) except that there is no `id` and that `x` and `y` are relative to the prefab's upper-left cell. A placement has `kind`, `x`, and `y`. A zone has `kind`, `role`, `x`, `y`, `w`, `h`, `bottom`, and `top`. A surface has `kind`, `x`, `y`, `w`, `h`, `low`, `high`, and `one_way`. Each may have `layer`, a layer name of the shape that version 4 gives.
 - Every object lies inside `[0, width) × [0, height)`: a placement's cell, and the whole rectangle of a zone or surface. The other rules of an object are those of version 4: kinds, roles, heights, ramp and flat rules. Two placements of a prefab do not share a cell.
 - A prefab has at least one object.
+- A prefab placement has no `props`, the field that [version 6](level-v6.md) gives a level's placement, and `Prefab.Check` rejects a placement that has them.
 
 A reader returns no partial library on failure. `level.DecodePrefabs` reads a library, `level.EncodePrefabs` writes it, and `Prefab.Check` and `level.CheckPrefabs` apply these rules to typed data. The encoder writes each object on its own line and an empty array as `[]`, so the same content gives the same bytes.
 

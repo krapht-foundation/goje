@@ -171,3 +171,27 @@ func TestProjectChecksDeclaredTileLayersAndResolvesTheFile(t *testing.T) {
 		t.Fatalf("the project's own x.json: %v", err)
 	}
 }
+
+func TestPropsAreReportedWithThePlacementID(t *testing.T) {
+	dir := t.TempDir()
+	const head = `{"version":6,"rows":["..","#."],"placements":[{"id":7,"kind":"spawn","x":0,"y":0,"props":`
+	var out bytes.Buffer
+	if err := checkKinds(
+		write(t, dir, "ok.json", head+`{"hp":3,"name":"a"}}],"zones":[]}`),
+		[]string{"spawn"}, nil, nil, &out,
+	); err != nil || !strings.Contains(out.String(), "valid level (version 6,") {
+		t.Fatalf("a level with props: %v, %q", err, out.String())
+	}
+	err := checkKinds(
+		write(t, dir, "bad.json", head+`{"hp":1.5}}],"zones":[]}`),
+		[]string{"spawn"}, nil, nil, &out,
+	)
+	if err == nil || !strings.Contains(err.Error(), `placement ID 7: props: prop "hp"`) {
+		t.Fatalf("a float prop: %v", err)
+	}
+	old := strings.Replace(head, `"version":6`, `"version":5`, 1) + `{"hp":3}}],"zones":[]}`
+	if err := checkKinds(write(t, dir, "old.json", old), nil, nil, nil, &out); err == nil ||
+		!strings.Contains(err.Error(), "props need version 6") {
+		t.Fatalf("props in a version 5 file: %v", err)
+	}
+}

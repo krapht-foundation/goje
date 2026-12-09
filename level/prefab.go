@@ -71,6 +71,9 @@ func (p Prefab) checkObjects() error {
 		if err := errors.Join(pl.Check(p.Width, p.Height), layer(pl.Layer)); err != nil {
 			return err
 		}
+		if pl.Props != (Props{}) {
+			return fmt.Errorf("placement ID %d: a prefab does not carry props", pl.ID)
+		}
 		cell := [2]int{pl.X, pl.Y}
 		if first, ok := occupied[cell]; ok {
 			return fmt.Errorf(

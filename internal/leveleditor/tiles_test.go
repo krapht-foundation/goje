@@ -87,3 +87,50 @@ func TestAnywhereKindsMayStandOnWalls(t *testing.T) {
 		t.Fatalf("the export is not a valid level: %v", err)
 	}
 }
+
+// The editor does not edit placement props, so it must write back what it read through every
+// edit that keeps the placement, and a prefab captured from the level carries none.
+func TestPlacementPropsSurviveEditing(t *testing.T) {
+	props, err := level.NewProps(map[string]any{"material": "wood", "hp": 4, "heavy": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := level.EncodeDocument(level.Document{
+		Rows: []string{"...."},
+		Placements: []level.Placement{
+			{ID: 1, Kind: "block", X: 1, Y: 0, Props: props}, {ID: 2, Kind: "pig", X: 3, Y: 0},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc leveleditor.Document
+	if err = doc.Open(bytes.NewReader(source)); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(export(t, &doc), source) {
+		t.Fatal("opening and exporting changed a version 6 level")
+	}
+	if err = doc.Move(1, 0, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err = doc.SetPlacementKind(1, "crate"); err != nil {
+		t.Fatal(err)
+	}
+	board, err := level.Decode(bytes.NewReader(export(t, &doc)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for p := range board.Placements() {
+		if p.ID == 1 && (p.Props != props || p.Kind != "crate" || p.X != 0) {
+			t.Fatalf("an edit changed the placement: %+v", p)
+		}
+	}
+	first, second := doc.Undo(), doc.Undo() // The kind change, then the move.
+	if !first || !second || !bytes.Equal(export(t, &doc), source) {
+		t.Fatal("undo did not restore the version 6 level")
+	}
+	if err = doc.Capture("post", 0, 0, 4, 1); err != nil {
+		t.Fatalf("a capture of placements with props: %v", err)
+	}
+}

@@ -37,7 +37,7 @@ func TestDecodeBoard(t *testing.T) {
 
 func TestDecodeRejectsInvalidLevels(t *testing.T) {
 	for _, tc := range []struct{ name, old, replacement, diagnostic string }{
-		{"version", `"version":1`, `"version":6`, "unsupported level version 6 (want 1 to 5)"},
+		{"version", `"version":1`, `"version":7`, "unsupported level version 7 (want 1 to 6)"},
 		{"duplicate root", `"version":1`, `"version":1,"vers\u0069on":1`, `duplicate field "version"`},
 		{"missing field", `,"version":1`, ``, `missing field "version"`},
 		{"unknown field", `"version":1`, `"version":1,"path":"file"`, `unknown field "path"`},
@@ -98,10 +98,17 @@ func FuzzDecode(f *testing.F) {
 	f.Add(`{"version":1,"rows":[[[null]]],"placements":[]}`)
 	f.Add(`{"version":5,"rows":[".#"],"placements":[{"id":1,"kind":"a","x":1,"y":0}],"zones":[],` +
 		`"tiles":[{"name":"t","rows":["0Z"]}],"anywhere":["a"]}`)
+	f.Add(`{"version":6,"rows":["."],"placements":[{"id":1,"kind":"a","x":0,"y":0,` +
+		`"props":{"hp":-2147483648,"name":"x y","on":true}}],"zones":[]}`)
 	f.Fuzz(func(t *testing.T, input string) {
 		board, err := level.Decode(strings.NewReader(input))
 		if err != nil {
 			return
+		}
+		for p := range board.Placements() {
+			if n := p.Props.Len(); n > level.MaxProps || (n != 0 && board.Version() < 6) {
+				t.Fatalf("accepted %d props on a version %d level", n, board.Version())
+			}
 		}
 		w, h := board.Size()
 		if w < 1 || w > 128 || h < 1 || h > 128 || len(input) > 256<<10 {

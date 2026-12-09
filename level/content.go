@@ -68,6 +68,9 @@ func readPlacements(d *json.Decoder) ([]Placement, error) {
 		}
 		p, err := readPlacement(d)
 		if err != nil {
+			if p.ID != 0 && errors.As(err, new(propsError)) {
+				return nil, fmt.Errorf("placement ID %d: %w", p.ID, err)
+			}
 			return nil, fmt.Errorf("placement %d: %w", len(placements), err)
 		}
 		placements = append(placements, p)
@@ -77,7 +80,16 @@ func readPlacements(d *json.Decoder) ([]Placement, error) {
 
 func readPlacement(d *json.Decoder) (Placement, error) {
 	var p Placement
-	err := readObject(d, []string{"id", "kind", "x", "y", "layer"}, 4, func(field string) error {
+	fields := []string{"id", "kind", "x", "y", "layer", "props"}
+	err := readObject(d, fields, 4, func(field string) error {
+		if field == "props" {
+			props, err := readProps(d)
+			if err != nil {
+				return propsError{err}
+			}
+			p.Props = props
+			return nil
+		}
 		if field == "layer" {
 			layer, err := readLayerName(d)
 			p.Layer = layer
@@ -111,6 +123,12 @@ func readPlacement(d *json.Decoder) (Placement, error) {
 	})
 	return p, err
 }
+
+// propsError marks a problem with a placement's props, which the report names by the placement's ID
+// when the object has read it first, as every writer orders it, and by its index otherwise.
+type propsError struct{ error }
+
+func (e propsError) Unwrap() error { return e.error }
 
 func validKind(kind string) bool {
 	if kind == "" || len(kind) > 32 || kind[0] < 'a' || kind[0] > 'z' {

@@ -6,7 +6,10 @@
  * bytes, then edits it with one panel and checks the exact version 4 export and that undoing everything restores the
  * shipped bytes.
  *
- * Usage: node scripts/smoke-level-v4.mjs [ground | layers | prefabs | all]
+ * The props phase opens a version 6 level whose placements have props and checks that an unchanged export, an export
+ * after adding a placement, and an export after undo keep them byte for byte.
+ *
+ * Usage: node scripts/smoke-level-v4.mjs [ground | layers | prefabs | props | all]
  */
 
 import assert from "node:assert/strict";
@@ -494,9 +497,46 @@ async function smokePrefabs(browser, url, directory) {
   await p.close();
 }
 
+/** A canonical version 6 level: one placement with props, one without. */
+const propsLevel = `{
+  "version": 6,
+  "rows": [
+    "....",
+    "...."
+  ],
+  "placements": [
+    {"id": 1, "kind": "block", "x": 1, "y": 0, "props": {"heavy": true, "hp": 4, "material": "wood"}},
+    {"id": 2, "kind": "pig", "x": 3, "y": 1}
+  ],
+  "zones": []
+}
+`;
+
+/**
+ * Open a version 6 level, add a placement, and check that every export keeps the props byte for byte.
+ * @param {import("playwright").Page} page - Editor page.
+ * @param {string} directory - Scratch directory for the level file.
+ * @returns {Promise<void>} Resolves when every check passes.
+ */
+async function smokeProps(page, directory) {
+  const path = join(directory, "props.json");
+  await writeFile(path, propsLevel);
+  await choose(page, "open", path);
+  assert.equal(await downloadFrom(page, "#export"), propsLevel, "an unchanged version 6 level must export its own bytes");
+  await page.locator("#placement-kind").fill("crate");
+  await page.locator("#placement-x").fill("0");
+  await page.locator("#placement-y").fill("1");
+  await page.locator("#placement-add").click();
+  assert.equal((await view(page)).error, false, "adding a placement to a version 6 level was refused");
+  const added = propsLevel.replace('\n  ],\n  "zones"', ',\n    {"id": 3, "kind": "crate", "x": 0, "y": 1}\n  ],\n  "zones"');
+  assert.equal(await downloadFrom(page, "#export"), added, "an edit must keep the props and the version");
+  await page.locator("#undo").click();
+  assert.equal(await downloadFrom(page, "#export"), propsLevel, "undo must restore the version 6 level");
+}
+
 const phases = process.argv[2] ?? "all";
-if (process.argv.length > 3 || !["ground", "layers", "prefabs", "all"].includes(phases)) {
-  throw new Error("Usage: node scripts/smoke-level-v4.mjs [ground | layers | prefabs | all]");
+if (process.argv.length > 3 || !["ground", "layers", "prefabs", "props", "all"].includes(phases)) {
+  throw new Error("Usage: node scripts/smoke-level-v4.mjs [ground | layers | prefabs | props | all]");
 }
 
 const server = await serveLevelEditor(0);
@@ -514,6 +554,13 @@ try {
       assert.deepEqual(errors, []);
       await page.close();
       console.log(`Level builder ${name} smoke passed`);
+    }
+    if (phases === "all" || phases === "props") {
+      const { page, errors } = await openPage(browser, url);
+      await smokeProps(page, directory);
+      assert.deepEqual(errors, []);
+      await page.close();
+      console.log("Level builder props smoke passed");
     }
     if (phases === "all" || phases === "prefabs") {
       await smokePrefabs(browser, url, directory);

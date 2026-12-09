@@ -46,7 +46,7 @@ func TestDecodeRejectsInvalidZones(t *testing.T) {
 		{"version 1 with zones", `"version":2`, `"version":1`, "zones need version 2"},
 		{"misspelled zones field", `"zones":[`, `"xzones":[`, `unknown field "xzones"`},
 		{"missing zones", validV2, head + `}`, `missing field "zones"`},
-		{"version 5", `"version":2`, `"version":6`, "unsupported level version 6 (want 1 to 5)"},
+		{"version 5", `"version":2`, `"version":7`, "unsupported level version 7 (want 1 to 6)"},
 		{"duplicate zones field", `"zones":[`, `"zones":[],"zones":[`, `duplicate field "zones"`},
 		{"null zones", validV2, head + `,"zones":null}`, "expected"},
 		{"missing zone field", `"role":"solid",`, ``, `missing field "role"`},
@@ -223,6 +223,9 @@ func FuzzDecodeZones(f *testing.F) {
 	)
 	f.Add(validV3)
 	f.Add(validV4)
+	f.Add(
+		`{"version":6,"rows":["."],"placements":[{"id":1,"kind":"a","x":0,"y":0,"props":{"b":"c","a":1}}],"zones":[]}`,
+	)
 	f.Add(`{"version":3,"rows":["."],"placements":[],"zones":[],"sight":{"radius":181}}`)
 	f.Fuzz(func(t *testing.T, input string) {
 		board, err := level.Decode(strings.NewReader(input))
@@ -257,6 +260,9 @@ func FuzzDecodeZones(f *testing.F) {
 		if !slices.Equal(slices.Collect(again.Surfaces()), slices.Collect(board.Surfaces())) ||
 			!slices.Equal(again.Layers(), board.Layers()) {
 			t.Fatal("round trip changed ground or layers")
+		}
+		if !slices.Equal(slices.Collect(again.Placements()), slices.Collect(board.Placements())) {
+			t.Fatal("round trip changed placements or their props")
 		}
 		if r, ok := again.Sight(); r != radius || ok != (radius != 0) {
 			t.Fatalf("round trip changed sight %d to %d", radius, r)

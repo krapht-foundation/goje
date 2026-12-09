@@ -40,6 +40,7 @@ type Placement struct {
 	ID    uint32
 	X, Y  int
 	Layer string // A name from the level's layers; empty means none.
+	Props Props  // Free-form properties for the game; only a version 6 level has any.
 }
 
 // Role says whether a zone blocks movement or only reports overlaps.
@@ -68,7 +69,7 @@ type Zone struct {
 // level. Such a zone must be a trigger, so it blocks sight but not movement.
 const SightBlockKind = "sight_block"
 
-// Board is a read-only level of version 1 to 5. A zero Board is empty.
+// Board is a read-only level of version 1 to 6. A zero Board is empty.
 type Board struct {
 	rows       []string
 	placements []Placement
@@ -134,7 +135,7 @@ func (b Board) SightBlocked(x, y int) bool {
 	return false
 }
 
-// Decode reads exactly one version 1 to 5 JSON document, including any
+// Decode reads exactly one version 1 to 6 JSON document, including any
 // trailing whitespace. It does not close r. On error the returned board is empty.
 func Decode(r io.Reader) (Board, error) {
 	data, err := io.ReadAll(io.LimitReader(r, MaxBytes+1))
@@ -172,8 +173,8 @@ func Decode(r io.Reader) (Board, error) {
 			switch field {
 			case "version":
 				version, err = readUint(d, 32)
-				if err == nil && (version < 1 || version > 5) {
-					err = fmt.Errorf("unsupported level version %d (want 1 to 5)", version)
+				if err == nil && (version < 1 || version > 6) {
+					err = fmt.Errorf("unsupported level version %d (want 1 to 6)", version)
 				}
 			case "rows":
 				b.rows, err = readRows(d)
@@ -233,6 +234,9 @@ func Decode(r io.Reader) (Board, error) {
 			return Board{}, errors.New("level: anywhere needs version 5")
 		}
 	}
+	if version < 6 && b.hasProps() {
+		return Board{}, errors.New("level: props need version 6")
+	}
 	if _, err := d.Token(); !errors.Is(err, io.EOF) {
 		if err != nil {
 			return Board{}, fmt.Errorf("level trailing data: %w", err)
@@ -242,7 +246,7 @@ func Decode(r io.Reader) (Board, error) {
 	if err := b.check(); err != nil {
 		return Board{}, err
 	}
-	b.version = int(version) // #nosec G115 -- The version is 1 to 5.
+	b.version = int(version) // #nosec G115 -- The version is 1 to 6.
 	return b, nil
 }
 

@@ -194,3 +194,23 @@ func FuzzLoad(f *testing.F) {
 		}
 	})
 }
+
+func TestLoadKeepsPlacementProps(t *testing.T) {
+	const props = `{"version":6,"rows":["..."],"placements":[{"id":1,"kind":"spawn","x":0,"y":0,` +
+		`"props":{"hp":3}}],"zones":[]}`
+	fsys := gameFS(t, `{"version":3,"level":"p.json","ground":"g.png","placementKinds":["spawn"]}`)
+	fsys["p.json"] = &fstest.MapFile{Data: []byte(props)}
+	loaded, err := project.Load(fsys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for p := range loaded.Level.Placements() {
+		if hp, ok := p.Props.Int("hp"); !ok || hp != 3 {
+			t.Fatalf("hp = %d, %v", hp, ok)
+		}
+	}
+	fsys["p.json"] = &fstest.MapFile{
+		Data: []byte(strings.Replace(props, `"hp":3`, `"hp":"x","hp":1`, 1)),
+	}
+	assertRejected(t, fsys, `placement ID 1: props: duplicate prop "hp"`)
+}

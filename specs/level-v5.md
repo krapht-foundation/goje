@@ -6,11 +6,12 @@ Version 5 is the [version 4 format](level-v4.md) with two optional additions: a 
 
 ## Versions and compatibility
 
-- `level.Decode` accepts versions 1 to 5.
+- `level.Decode` accepts versions 1 to 5. [Version 6](level-v6.md) adds free-form properties on placements.
 - A document that has a `tiles` or an `anywhere` field is a version 5 document. A document of version 1 to 4 with either is rejected with "tiles need version 5" or "anywhere needs version 5", wherever its `version` field sits in the object.
 - A version 5 document requires `version`, `rows`, `placements`, and `zones`, as version 4 does. `sight`, `ground`, `layers`, `tiles`, and `anywhere` are optional, and `sight` has the meaning that version 3 gives it.
 - A writer writes the lowest version that holds the data: version 5 if the level has a tile layer or an `anywhere` kind, and otherwise what version 4 specifies. A level that uses neither is byte-identical to what earlier releases wrote.
 - A reader of version 4 or earlier rejects a version 5 file by its version number and does not misread it.
+- A writer that has placement props writes [version 6](level-v6.md) instead, and a version 5 document with a `props` field is rejected with "props need version 6".
 
 ## Tile layers
 
@@ -52,4 +53,4 @@ The [Level Builder](../docs/levels.md) opens a version 5 level and keeps its til
 
 ## References
 
-[Version 4](level-v4.md), [ADR 0004](../decisions/0004-level-data-and-game-rules.md), the [`level` package](../level/tiles.go), and the [project manifest](project-v1.md).
+[Version 4](level-v4.md), [version 6](level-v6.md), [ADR 0004](../decisions/0004-level-data-and-game-rules.md), the [`level` package](../level/tiles.go), and the [project manifest](project-v1.md).
