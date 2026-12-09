@@ -15,9 +15,10 @@ import (
 )
 
 // The screens are scenes of an engine/flow stack, as docs/game-flow.md describes. The title is
-// the root. Play replaces it, the pause menu is pushed over play, and the settings screen is
-// pushed over the title or the pause menu. Only the top screen updates, so the game does not
-// tick while a menu is open, and a recording of a session that pauses still replays.
+// the root. Play replaces it, the pause menu is pushed over play, and the settings screen and the
+// save slots are pushed over the title or the pause menu. Loading a slot resets the stack to the
+// loaded game. Only the top screen updates, so the game does not tick while a menu is open, and a
+// recording of a session that pauses still replays.
 
 // newGame returns the factory of the game's stack, which platform.Run, engine.Start, and
 // replay.Record take as they take any scene.
@@ -73,7 +74,7 @@ type title struct {
 }
 
 func (s *session) newTitle() flow.Scene {
-	return &title{s: s, menu: s.menu(100, 120, "Play", "Settings")}
+	return &title{s: s, menu: s.menu(100, 120, "Play", "Load game", "Settings")}
 }
 
 func (t *title) Update(tick engine.Tick) (flow.Result, error) {
@@ -83,6 +84,8 @@ func (t *title) Update(tick engine.Tick) (flow.Result, error) {
 	case 0:
 		return flow.Replace(t.s.newPlay), nil
 	case 1:
+		return flow.Push(func() flow.Scene { return t.s.newSlots(nil) }), nil // No game yet to save.
+	case 2:
 		return flow.Push(t.s.newSettings), nil
 	}
 	return flow.Result{}, nil
@@ -99,11 +102,13 @@ func (t *title) Draw(canvas engine.Canvas) {
 type pause struct {
 	base
 	s    *session
+	game *play // The paused game, which the slots save.
 	menu ui.Menu
 }
 
-func (s *session) newPause() flow.Scene {
-	return &pause{s: s, menu: s.menu(70, 160, "Resume", "Settings", "Quit to title")}
+// newPause is a method of the game, so that the menu it opens can save that game.
+func (p *play) newPause() flow.Scene {
+	return &pause{s: p.s, game: p, menu: p.s.menu(60, 160, "Resume", "Save / load", "Settings", "Quit to title")}
 }
 
 func (*pause) Transparent() bool { return true }
@@ -115,8 +120,10 @@ func (p *pause) Update(tick engine.Tick) (flow.Result, error) {
 	case cancelled || item == 0:
 		return flow.Pop(), nil
 	case item == 1:
-		return flow.Push(p.s.newSettings), nil
+		return flow.Push(func() flow.Scene { return p.s.newSlots(p.game) }), nil
 	case item == 2:
+		return flow.Push(p.s.newSettings), nil
+	case item == 3:
 		// Reset leaves one screen whatever the depth: the title, as the new root.
 		return flow.Reset(p.s.newTitle), nil
 	}

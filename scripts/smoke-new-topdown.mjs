@@ -1,4 +1,4 @@
-/** @file Play the web build of a fresh `goje new -template topdown` game in Chromium: title, walk, wall, pause, and a rebound key. */
+/** @file Play the web build of a fresh `goje new -template topdown` game in Chromium: title, walk, wall, pause, a rebound key, and a save and a load that survive a reload. */
 
 import assert from "node:assert/strict";
 import { promisify } from "node:util";
@@ -121,7 +121,8 @@ async function play(page) {
 
   // Rebind Up to I in the settings screen: Settings, Enter, the key, and back to the game.
   await tap("Escape");
-  await tap("ArrowDown");
+  await tap("ArrowDown"); // Save / load.
+  await tap("ArrowDown"); // Settings.
   await tap("Enter");
   await tap("Enter"); // The first item is Up.
   await page.waitForTimeout(300);
@@ -132,6 +133,38 @@ async function play(page) {
   await hold("ArrowDown", 400);
   const low = await playerAt("moved down", at => at.y > resumed.y);
   await hold("KeyI", 400);
-  await playerAt("moved up by the rebound key", at => at.y < low.y);
-  console.log("Goje new topdown smoke passed: title, walk, wall stop, pause, and a rebound key");
+  const saved = await playerAt("moved up by the rebound key", at => at.y < low.y);
+
+  // Save to the first slot from the pause menu: Save / load, slot 1, Save. Then walk away and
+  // load it: the player is back where it was saved.
+  await tap("Escape");
+  await tap("ArrowDown");
+  await tap("Enter");
+  await tap("Enter"); // Slot 1.
+  await tap("Enter"); // The first action of an empty slot is Save.
+  await page.waitForTimeout(200);
+  await tap("Escape"); // Back to the pause menu.
+  await tap("Escape"); // Resume.
+  await hold("ArrowDown", 400);
+  await playerAt("moved away from the save", at => at.y > saved.y);
+  await tap("Escape");
+  await tap("ArrowDown");
+  await tap("Enter");
+  await tap("Enter"); // Slot 1 now offers save, load, delete.
+  await tap("ArrowDown");
+  await tap("Enter"); // Load.
+  assert.deepEqual(await playerAt("back at the saved place", at => at.y === saved.y), saved, "Load did not restore the player");
+
+  // A reload keeps the slot and the rebound key: Load game on the title, slot 1, Load.
+  await page.reload();
+  await canvas.focus();
+  await page.waitForTimeout(500);
+  await tap("ArrowDown");
+  await tap("Enter");
+  await tap("Enter");
+  await tap("Enter"); // The title has no game to save, so the first action is Load.
+  assert.deepEqual(await playerAt("restored after a reload", () => true, 10_000), saved, "the save did not survive a reload");
+  await hold("KeyI", 300);
+  await playerAt("moved up by the rebound key after a reload", at => at.y < saved.y);
+  console.log("Goje new topdown smoke passed: title, walk, wall stop, pause, a rebound key, and a save and load across a reload");
 }

@@ -1,11 +1,16 @@
 package main
 
 import (
+	"errors"
+	"slices"
 	"testing"
 
 	"github.com/krapht-foundation/goje/engine"
+	"github.com/krapht-foundation/goje/engine/action"
 	"github.com/krapht-foundation/goje/engine/fixed"
 	"github.com/krapht-foundation/goje/engine/flow"
+	"github.com/krapht-foundation/goje/engine/replay"
+	"github.com/krapht-foundation/goje/engine/save"
 	"github.com/krapht-foundation/goje/font"
 	"github.com/krapht-foundation/goje/platform"
 )
@@ -162,7 +167,7 @@ func TestADiagonalIsNoFasterThanAStraightLine(t *testing.T) {
 func TestRebindMovesThePlayerAndIsSaved(t *testing.T) {
 	store := platform.NewMemoryStore()
 	scene := start(t, store)
-	step(t, scene, tap(engine.Key{Keys: engine.KeyArrowDown}), 1) // Settings.
+	step(t, scene, tap(engine.Key{Keys: engine.KeyArrowDown}), 2) // Settings, after Load game.
 	step(t, scene, tap(engine.Key{Keys: engine.KeyEnter}), 1)
 	if _, ok := flow.Top(scene).(*settings); !ok {
 		t.Fatalf("top = %T, want the settings screen", flow.Top(scene))
@@ -171,7 +176,9 @@ func TestRebindMovesThePlayerAndIsSaved(t *testing.T) {
 	step(t, scene, engine.Input{}, 1)                         // The capture waits for every key to be up.
 	step(t, scene, tap(engine.KeyFor('i')), 1)
 	step(t, scene, tap(engine.Key{Keys: engine.KeyEscape}), 1) // Back to the title.
-	// The title's cursor follows the bindings, so Up is now I, and the arrow key does nothing.
+	// The title's cursor follows the bindings, so Up is now I, and the arrow key does nothing. The
+	// cursor stays on Settings, so two presses reach Play.
+	step(t, scene, tap(engine.KeyFor('i')), 1)
 	step(t, scene, tap(engine.KeyFor('i')), 1)
 	step(t, scene, tap(engine.Key{Keys: engine.KeyEnter}), 1) // Play.
 	game, ok := flow.Top(scene).(*play)
@@ -189,5 +196,204 @@ func TestRebindMovesThePlayerAndIsSaved(t *testing.T) {
 	}
 	if !again.controls.Keys("up").Intersects(engine.KeyFor('i')) {
 		t.Error("a new session did not load the saved binding")
+	}
+}
+
+// press taps one key for one tick, which is a keypress in a menu.
+func press(t *testing.T, scene engine.Scene, keys ...engine.Keys) {
+	t.Helper()
+	for _, k := range keys {
+		step(t, scene, tap(engine.Key{Keys: k}), 1)
+	}
+}
+
+// Menu paths used below, from the game: Escape opens the pause menu, whose second item is the
+// slots; Enter then chooses the first slot and Enter its first action.
+const (
+	up, down, enter, escape = engine.KeyArrowUp, engine.KeyArrowDown, engine.KeyEnter, engine.KeyEscape
+)
+
+func topSlots(t *testing.T, scene engine.Scene) *slotScreen {
+	t.Helper()
+	screen, ok := flow.Top(scene).(*slotScreen)
+	if !ok {
+		t.Fatalf("top = %T, want the slot screen", flow.Top(scene))
+	}
+	return screen
+}
+
+// TestSaveLoadAndDeleteInASlot saves a game from the pause menu, plays on, loads the slot back,
+// and deletes it with the confirm step. The saved summary is exact: it counts the coins and the
+// seconds of the saved state, so it is the same on every machine.
+func TestSaveLoadAndDeleteInASlot(t *testing.T) {
+	store := platform.NewMemoryStore()
+	scene, game := startPlay(t, store)
+	first := game.coins[0]
+	game.pos = fixed.Vec2{X: fixed.FromInt(first.X) + fixed.One/2, Y: fixed.FromInt(first.Y) + fixed.One/2}
+	step(t, scene, engine.Input{}, 120) // Picks up a coin, then waits two seconds.
+	saved := game.StateHash()
+
+	press(t, scene, escape, down, enter, enter) // Pause, Save / load, slot 1.
+	if got := topSlots(t, scene).menu.Items; !slices.Equal(got, []string{"save", "back"}) {
+		t.Fatalf("an empty slot offers %q, want save and back, because there is nothing to load", got)
+	}
+	press(t, scene, enter) // Save.
+	want := "1: 1/5 coins, 0:02"
+	if got := topSlots(t, scene).menu.Items[0]; got != want {
+		t.Errorf("slot 1 reads %q, want %q", got, want)
+	}
+	if got := topSlots(t, scene).menu.Items[1]; got != "2: empty" {
+		t.Errorf("slot 2 reads %q, want empty", got)
+	}
+	press(t, scene, escape, escape) // Back to the pause menu, and then to the game.
+	if flow.Top(scene) != flow.Scene(game) {
+		t.Fatalf("top = %T, want the same game", flow.Top(scene))
+	}
+
+	step(t, scene, held(engine.Key{Keys: engine.KeyArrowDown}), 30)
+	if game.StateHash() == saved {
+		t.Fatal("walking did not change the game, so the load below proves nothing")
+	}
+	press(t, scene, escape, down, enter, enter, down, enter) // Pause, slots, slot 1, load.
+	loaded, ok := flow.Top(scene).(*play)
+	if !ok || loaded == game {
+		t.Fatalf("Load left %T on top, want the loaded game as a new screen", flow.Top(scene))
+	}
+	if got := loaded.StateHash(); got != saved {
+		t.Errorf("the loaded game hashes to %#x, want the saved %#x", got, saved)
+	}
+
+	// Delete asks first: No and Escape keep the save, Yes removes it.
+	press(t, scene, escape, down, enter, enter, down, down, enter) // Slot 1: delete, asks.
+	if got := topSlots(t, scene).menu.Items; !slices.Equal(got, []string{"yes, delete", "no"}) {
+		t.Fatalf("Delete offers %q, want a confirm step", got)
+	}
+	press(t, scene, down, enter) // No.
+	if _, err := store.Get(slotKey(0)); err != nil {
+		t.Errorf("No deleted the slot: %v", err)
+	}
+	press(t, scene, enter, down, down, enter, enter) // Slot 1, delete, Yes.
+	if _, err := store.Get(slotKey(0)); !errors.Is(err, platform.ErrNotFound) {
+		t.Errorf("after Yes the slot is %v, want not found", err)
+	}
+	if got := topSlots(t, scene).menu.Items[0]; got != "1: empty" {
+		t.Errorf("slot 1 reads %q after deleting, want empty", got)
+	}
+}
+
+// TestTitleLoadsASlotAndRefusesBadOnes shows that the title offers load and delete but no save,
+// that an empty slot does nothing, and that a damaged slot, or one saved for another layout,
+// is refused with a message and leaves the screen as it was.
+func TestTitleLoadsASlotAndRefusesBadOnes(t *testing.T) {
+	store := platform.NewMemoryStore()
+	s, err := newSession(store, font.Builtin())
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := s.newPlay().(*play)
+	g.ticks, g.coins = 600, g.coins[:2]
+	if err = s.writeSlot(1, g); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, _ := g.Snapshot()
+	foreign, _ := save.Encode(replay.Meta{Game: gameName, Content: 1}, snapshot)
+	if err = store.Put(slotKey(2), foreign); err != nil {
+		t.Fatal(err)
+	}
+	good, _ := store.Get(slotKey(1))
+	good[len(good)/2] ^= 1 // One flipped bit.
+	if err = store.Put("slot1", good); err != nil {
+		t.Fatal(err)
+	}
+	scene := start(t, store)
+	press(t, scene, down, enter) // Load game.
+	screen := topSlots(t, scene)
+	if want := []string{"1: unreadable", "2: 3/5 coins, 0:10", "3: unreadable", "back"}; !slices.Equal(screen.menu.Items, want) {
+		t.Fatalf("slots = %q, want %q", screen.menu.Items, want)
+	}
+	press(t, scene, enter, enter) // Slot 1 is damaged: load, the first action, is refused.
+	if screen = topSlots(t, scene); screen.note == "" || screen.stage != slotPick {
+		t.Errorf("a damaged slot left note %q at stage %d, want a message and the list", screen.note, screen.stage)
+	}
+	press(t, scene, down, down, enter, enter) // Slot 3 is foreign content.
+	if screen = topSlots(t, scene); screen.note == "" {
+		t.Error("a save of another layout was loaded")
+	}
+	press(t, scene, up, enter, enter) // Slot 2 loads.
+	loaded, ok := flow.Top(scene).(*play)
+	if !ok || loaded.ticks != 600 || len(loaded.coins) != 2 {
+		t.Fatalf("top = %T %+v, want the saved game", flow.Top(scene), loaded)
+	}
+	// An empty slot has nothing to offer on the title, so it says so and stays on the list.
+	empty := start(t, platform.NewMemoryStore())
+	press(t, empty, down, enter, enter)
+	if screen = topSlots(t, empty); screen.note == "" || screen.stage != slotPick {
+		t.Errorf("an empty slot left note %q at stage %d, want a message and the list", screen.note, screen.stage)
+	}
+}
+
+// TestRestoreRefusesWhatTheRoomCannotHold covers the checks that a checksum cannot make.
+func TestRestoreRefusesWhatTheRoomCannotHold(t *testing.T) {
+	_, game := startPlay(t, nil)
+	good, _ := game.Snapshot()
+	before := game.StateHash()
+	for name, data := range map[string][]byte{
+		"truncated": good[:len(good)-1],
+		"trailing":  append(slices.Clone(good), 0),
+		"empty":     nil,
+	} {
+		if err := game.Restore(data); err == nil {
+			t.Errorf("%s snapshot was accepted", name)
+		}
+	}
+	other := *game
+	other.pos = fixed.Vec2{X: -fixed.One, Y: fixed.One}
+	outside, _ := other.Snapshot()
+	if err := game.Restore(outside); err == nil {
+		t.Error("a position outside the room was accepted")
+	}
+	other = *game
+	other.coins = []coin{game.coins[1], game.coins[0]}
+	if swapped, _ := other.Snapshot(); game.Restore(swapped) == nil {
+		t.Error("coins out of order were accepted")
+	}
+	if game.StateHash() != before {
+		t.Error("a refused snapshot changed the game")
+	}
+}
+
+// TestSettingsPersistAcrossSessions rebinds, resets, and damages the saved settings, and opens a
+// new session after each, which is what a reload does.
+func TestSettingsPersistAcrossSessions(t *testing.T) {
+	store := platform.NewMemoryStore()
+	a, err := newSession(store, font.Builtin())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = a.controls.Bind("left", 0, action.CharKey('j')); err != nil {
+		t.Fatal(err)
+	}
+	a.save()
+	reload := func() *session {
+		t.Helper()
+		s, err := newSession(store, font.Builtin())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if !reload().controls.Keys("left").Intersects(engine.KeyFor('j')) {
+		t.Error("a reload lost the rebound key")
+	}
+	a.controls.ResetAll()
+	a.save()
+	if reload().controls.Keys("left").Intersects(engine.KeyFor('j')) {
+		t.Error("a reload brought back a binding that was reset")
+	}
+	if err = store.Put(settingsKey, []byte("not a save")); err != nil {
+		t.Fatal(err)
+	}
+	if !reload().controls.Keys("left").Intersects(engine.Key{Keys: engine.KeyArrowLeft}) {
+		t.Error("damaged settings did not fall back to the defaults")
 	}
 }

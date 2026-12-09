@@ -139,7 +139,7 @@ func (p *play) body() collide.Shape {
 func (p *play) Update(tick engine.Tick) (flow.Result, error) {
 	in := tick.Input
 	if p.pausePressed(in) {
-		return flow.Push(p.s.newPause), nil
+		return flow.Push(p.newPause), nil
 	}
 	// The map reads the keys the player bound, so a rebind changes how the player moves.
 	p.s.controls.Update(in)

@@ -2,7 +2,7 @@
 
 A top-down game made with [Goje](https://github.com/krapht-foundation/goje), written by `goje new -template topdown`. It needs Go 1.27.4 or newer. A desktop window also needs cgo, a C compiler, and a graphics driver with OpenGL 3.3, as the [playground guide](https://github.com/krapht-foundation/goje/blob/main/docs/playground.md#prerequisites) lists.
 
-Arrow keys, WASD, or a gamepad move the player and collect the coins. Escape or the gamepad's Start button pauses, and the settings screen, from the title or from the pause menu, rebinds the movement keys and saves them.
+Arrow keys, WASD, or a gamepad move the player and collect the coins. Escape or the gamepad's Start button pauses, the title and the pause menu list three save slots, each with a summary or "empty", and save, load, and delete a game, and the settings screen rebinds the movement keys. Both the slots and the keys are kept between runs.
 
 ## The code
 
@@ -13,6 +13,7 @@ This is source to copy and change, not a library: nothing in it is promised to s
 | `main.go` | Opening the window, the store, and the built-in font. |
 | `game.go` | A room from a text layout, collision with walls and coin triggers, and the state hash. |
 | `screens.go` | A stack of screens: a title, a pause menu, and settings, with `ui.Menu`. |
+| `slots.go` | Save slots: a scene snapshot in a `save` envelope in the store, a summary of what a slot holds, and a slot screen with a confirm step for delete. |
 | `settings.go` | Actions with default keys, rebinding, and saving the bindings. |
 | `game_test.go` | Testing a scene without a window, and a golden hash of a whole run. |
 

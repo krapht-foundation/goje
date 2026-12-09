@@ -1,0 +1,281 @@
+package main
+
+import (
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+
+	"github.com/krapht-foundation/goje/engine"
+	"github.com/krapht-foundation/goje/engine/fixed"
+	"github.com/krapht-foundation/goje/engine/flow"
+	"github.com/krapht-foundation/goje/engine/replay"
+	"github.com/krapht-foundation/goje/engine/save"
+	"github.com/krapht-foundation/goje/platform"
+	"github.com/krapht-foundation/goje/ui"
+)
+
+// Saving a game is three steps: the scene writes its state as bytes (Snapshot), package save wraps
+// them with the game's name, a check of its content, and a checksum, and the store keeps the
+// result under a key. Loading reverses them, and a refusal at any step leaves the running game as
+// it was. docs/replays.md#save-and-load explains the steps. Package statefields (Preview) writes
+// Snapshot and Restore from one description of the state; this template stays on Stable packages
+// and writes them by hand, which is short for a state of a position, a counter, and a set of coins.
+
+// slotCount is how many saves the game keeps. Each is a store key, slot1 to slot3.
+const slotCount = 3
+
+func slotKey(i int) string { return fmt.Sprintf("slot%d", i+1) }
+
+// Snapshot writes the state that StateHash covers: the tick count, the position, and the IDs of
+// the coins still on the floor, as signed varints. A change of this layout changes slotMeta, so
+// a game saved by an older build is refused and not misread.
+func (p *play) Snapshot() ([]byte, error) {
+	data := binary.AppendVarint(nil, int64(p.ticks))
+	data = binary.AppendVarint(data, int64(p.pos.X))
+	data = binary.AppendVarint(data, int64(p.pos.Y))
+	data = binary.AppendVarint(data, int64(len(p.coins)))
+	for _, c := range p.coins {
+		data = binary.AppendVarint(data, int64(c.ID))
+	}
+	return data, nil
+}
+
+// Restore reads a snapshot. The checksum of the save already ruled out damage, so what is checked
+// here is what only the game knows: a position inside the room and coins that exist, in order.
+// The scene changes only when every check passed.
+func (p *play) Restore(data []byte) error {
+	var err error
+	next := func() int64 {
+		v, n := binary.Varint(data)
+		if n <= 0 {
+			err = errors.New("snapshot is truncated or malformed")
+			return 0
+		}
+		data = data[n:]
+		return v
+	}
+	ticks, x, y, count := next(), next(), next(), next()
+	if err != nil {
+		return err
+	}
+	lo, hi := int64(fixed.One), int64(fixed.FromInt(columns-1)) // Inside the outer wall.
+	loY, hiY := lo, int64(fixed.FromInt(rows-1))
+	if ticks < 0 || ticks > math.MaxInt32 || x < lo || x > hi || y < loY || y > hiY {
+		return fmt.Errorf("snapshot has tick %d at (%d, %d), outside the room", ticks, x, y)
+	}
+	if count < 0 || count > int64(len(p.room.coins)) {
+		return fmt.Errorf("snapshot has %d coins, the room has %d", count, len(p.room.coins))
+	}
+	coins := make([]coin, 0, count)
+	for range count {
+		id := next()
+		at := slices.IndexFunc(p.room.coins, func(c coin) bool { return int64(c.ID) == id })
+		// Ascending IDs make a set: the writer emits the room's order, so a repeat is a lie.
+		if err == nil && (at < 0 || len(coins) > 0 && coins[len(coins)-1].ID >= p.room.coins[at].ID) {
+			err = fmt.Errorf("snapshot has coin %d, which is unknown or out of order", id)
+		}
+		if err != nil {
+			return err
+		}
+		coins = append(coins, p.room.coins[at])
+	}
+	if len(data) != 0 {
+		return fmt.Errorf("snapshot has %d bytes after the last coin", len(data))
+	}
+	p.ticks, p.pos, p.coins = int(ticks), fixed.Vec2{X: fixed.Num(x), Y: fixed.Num(y)}, coins
+	return nil
+}
+
+// slotMeta names what a slot holds: this game, and the layout that its coin IDs and positions
+// refer to. Edit the layout, and the old saves are refused instead of loaded onto a different
+// room. The leading text is the format: change it with Snapshot.
+func slotMeta() replay.Meta {
+	return replay.Meta{Game: gameName, Content: replay.ContentHash(
+		[]byte("slots 1\n" + strings.Join(layout[:], "\n")),
+	)}
+}
+
+// writeSlot saves the game into slot i. A failed Put leaves the old save in place.
+func (s *session) writeSlot(i int, g *play) error {
+	if s.store == nil {
+		return errors.New("this game cannot save here")
+	}
+	snapshot, err := g.Snapshot()
+	if err == nil {
+		var data []byte
+		if data, err = save.Encode(slotMeta(), snapshot); err == nil {
+			err = s.store.Put(slotKey(i), data)
+		}
+	}
+	return err
+}
+
+// readSlot returns the game saved in slot i, restored into a new scene that is not on the stack
+// yet. An empty slot wraps platform.ErrNotFound. A game with no store has nothing saved.
+func (s *session) readSlot(i int) (*play, error) {
+	if s.store == nil {
+		return nil, fmt.Errorf("no store: %w", platform.ErrNotFound)
+	}
+	data, err := s.store.Get(slotKey(i))
+	if err != nil {
+		return nil, err
+	}
+	meta, snapshot, err := save.Decode(data)
+	if err == nil {
+		err = meta.Check(slotMeta())
+	}
+	g := s.newPlay().(*play)
+	if err == nil {
+		err = g.Restore(snapshot)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return g, nil
+}
+
+// summary is the line a slot shows: its coins and the play time, which come from the saved state
+// and so are the same on every machine and in every test. Never put the time of day in it. A
+// summary is not a hash: it names what a player wants to know, not everything the game reads.
+func (s *session) summary(i int) (text string, filled bool) {
+	g, err := s.readSlot(i)
+	switch {
+	case errors.Is(err, platform.ErrNotFound):
+		return "empty", false
+	case err != nil:
+		return "unreadable", true // Filled, so that the player can delete it.
+	}
+	seconds := g.ticks / 60
+	return fmt.Sprintf("%d/%d coins, %d:%02d", len(g.room.coins)-len(g.coins), len(g.room.coins), seconds/60, seconds%60), true
+}
+
+// slotScreen lists the slots, and a chosen slot offers what it can do. The title opens it with no
+// game, so it only loads. The pause menu opens it with the game, so it also saves. Delete asks
+// again, because it cannot be undone. A load replaces the whole stack with the loaded game, so
+// the screens that opened this one are gone, and a recording that loads from a store cannot be
+// replayed: the store is not part of the recorded input.
+type slotScreen struct {
+	base
+	s     *session
+	game  *play // The game to save, or nil.
+	menu  ui.Menu
+	stage int // slotPick, slotAct, or slotConfirm.
+	slot  int
+	note  string // The outcome of the last action.
+}
+
+const (
+	slotPick = iota
+	slotAct
+	slotConfirm
+)
+
+func (s *session) newSlots(game *play) flow.Scene {
+	t := &slotScreen{s: s, game: game}
+	t.show(slotPick)
+	return t
+}
+
+// show rebuilds the menu for a stage.
+func (t *slotScreen) show(stage int) {
+	t.stage = stage
+	var items []string
+	switch stage {
+	case slotPick:
+		for i := range slotCount {
+			text, _ := t.s.summary(i)
+			items = append(items, fmt.Sprintf("%d: %s", i+1, text))
+		}
+		items = append(items, "back")
+	case slotAct:
+		_, filled := t.s.summary(t.slot)
+		if t.game != nil {
+			items = append(items, "save")
+		}
+		if filled {
+			items = append(items, "load", "delete")
+		}
+		items = append(items, "back")
+	case slotConfirm:
+		items = []string{"yes, delete", "no"}
+	}
+	t.menu = t.s.menu(60, 280, items...)
+	if stage == slotPick {
+		t.menu.Selected = t.slot
+	}
+}
+
+func (t *slotScreen) Update(tick engine.Tick) (flow.Result, error) {
+	t.menu.Keys = t.s.menuKeys()
+	item, cancelled := t.menu.Update(tick.Input)
+	if item < 0 && !cancelled {
+		return flow.Result{}, nil
+	}
+	switch t.stage {
+	case slotPick:
+		if cancelled || item == slotCount {
+			return flow.Pop(), nil
+		}
+		t.slot, t.note = item, ""
+		if _, filled := t.s.summary(item); !filled && t.game == nil {
+			t.note = "Slot is empty." // Nothing to do on the title.
+			return flow.Result{}, nil
+		}
+		t.show(slotAct)
+	case slotAct:
+		if cancelled {
+			t.show(slotPick)
+			break
+		}
+		return t.act(t.menu.Items[item])
+	case slotConfirm:
+		if !cancelled && item == 0 {
+			t.note = "Deleted."
+			if err := t.s.store.Delete(slotKey(t.slot)); err != nil {
+				t.note = "Could not delete: " + err.Error()
+			}
+		}
+		t.show(slotPick) // No, and Escape, change nothing.
+	}
+	return flow.Result{}, nil
+}
+
+// act does what a chosen item of a slot says.
+func (t *slotScreen) act(name string) (flow.Result, error) {
+	t.note = ""
+	switch name {
+	case "save":
+		t.note = "Saved."
+		if err := t.s.writeSlot(t.slot, t.game); err != nil {
+			t.note = "Could not save: " + err.Error()
+		}
+	case "load":
+		g, err := t.s.readSlot(t.slot)
+		if err == nil {
+			// Reset leaves the loaded game as the only screen. It was restored before the stack
+			// changed, so a slot that cannot be read leaves the running game alone.
+			return flow.Reset(func() flow.Scene { return g }), nil
+		}
+		t.note = "Could not load: " + err.Error()
+	case "delete":
+		t.show(slotConfirm)
+		return flow.Result{}, nil
+	}
+	t.show(slotPick)
+	return flow.Result{}, nil
+}
+
+func (t *slotScreen) Draw(canvas engine.Canvas) {
+	canvas.Clear(backdrop)
+	heading := "SAVE SLOTS"
+	if t.stage == slotConfirm {
+		heading = fmt.Sprintf("DELETE SLOT %d?", t.slot+1)
+	}
+	t.s.centered(canvas, heading, 20, 2)
+	t.menu.Draw(canvas, t.s.face)
+	t.s.face.Draw(canvas, t.note, 8, viewH-26, 1, textColor)
+	t.s.face.Draw(canvas, "Enter: choose   Escape: back", 8, viewH-14, 1, textColor)
+}

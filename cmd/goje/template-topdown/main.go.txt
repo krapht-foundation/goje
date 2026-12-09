@@ -1,6 +1,6 @@
 // Command {{.Name}} is a top-down Goje game with the screens most games need: a title, a pause
-// menu, and a settings screen where the player rebinds the movement keys. Arrow keys or WASD
-// move the player, a gamepad's D-pad or left stick works too, and Escape pauses.
+// menu, three save slots, and a settings screen where the player rebinds the movement keys. Arrow
+// keys or WASD move the player, a gamepad's D-pad or left stick works too, and Escape pauses.
 //
 // This is a template: copy it, rename things, and delete what you do not need. The files are
 // small on purpose and each one teaches one part of a game:
@@ -8,6 +8,7 @@
 //	main.go      opens the window and the store, and starts the screens
 //	game.go      the room, the player, and the rules, which are the simulation
 //	screens.go   the title, the pause menu, and the settings screen
+//	slots.go     the save slots: the saved state, its summary, and the slot screen
 //	settings.go  the actions with their default keys, and saving them
 //	game_test.go tests of the scene with a pinned hash of a whole run
 package main

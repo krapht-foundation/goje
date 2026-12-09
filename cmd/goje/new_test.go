@@ -399,6 +399,7 @@ func TestNewTopdownWritesAGameThatTestsItself(t *testing.T) {
 	}
 	for file, wants := range map[string][]string{
 		"settings.go": {`const gameName = "my_game"`},
+		"slots.go":    {"func slotKey", "Delete asks"},
 		"main.go":     {"Command my-game is a top-down Goje game", "my-game · Arrows"},
 		"README.md":   {"# my-game\n", "GOOS=js GOARCH=wasm go test", "make check"},
 		"Makefile":    {"NAME    := my-game\n", "test-wasm:", "go_js_wasm_exec", "serve: build", "package:", "clean:"},
