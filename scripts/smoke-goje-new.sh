@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Create a game with `goje new`, build it for the web with cmd/goje, and play it in Chromium.
+# Create the default game and the top-down template with `goje new`, build them for the web with
+# cmd/goje, and play them in Chromium. The template's own tests also run natively and under
+# WebAssembly, where its pinned state hash must hold.
 # Usage: scripts/smoke-goje-new.sh. Run `make setup-web` first.
 set -euo pipefail
 
@@ -26,5 +28,15 @@ trap 'rm -rf "$tmp"' EXIT
   cd blank
   "$go" mod tidy
   "$tmp/goje" build -target web -o "$tmp/blank-dist"
+  # The top-down template tests itself on both targets, and its web build plays in Chromium.
+  cd "$tmp"
+  ./goje new -template topdown -replace "$repo" arcade
+  cd arcade
+  "$go" mod tidy
+  "$go" vet ./...
+  "$go" test -count=1 ./...
+  GOOS=js GOARCH=wasm "$go" test -count=1 -exec="$("$go" env GOROOT)/lib/wasm/go_js_wasm_exec" ./...
+  "$tmp/goje" build -target web -o "$tmp/arcade-dist"
 )
 "$node" scripts/smoke-new.mjs "$tmp/dist/web"
+"$node" scripts/smoke-new-topdown.mjs "$tmp/arcade-dist/web"

@@ -1,0 +1,82 @@
+// Copied into a fresh `goje new -template topdown` game by scripts/smoke-goje-new-desktop.sh, which
+// runs it with `go test` after the game's own tests. It is the game's own load function and
+// screens on the native host: a real window and a real OpenGL context. It replaces TestMain, so
+// the script must not run it together with the game's tests. It is not compiled in the Goje repository.
+package main
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/krapht-foundation/goje/engine"
+	"github.com/krapht-foundation/goje/platform"
+)
+
+const wantTicks = 90
+
+// probe counts what the host did with the game's screens, presses Enter once to leave the title,
+// and then holds the right arrow.
+type probe struct {
+	engine.Scene
+	ticks, draws int
+	stop         context.CancelFunc
+}
+
+func (p *probe) Update(tick engine.Tick) (engine.Transition, error) {
+	p.ticks++
+	if p.ticks == 10 {
+		tick.Input.Pressed |= engine.KeyEnter
+	}
+	if p.ticks > 20 {
+		tick.Input.Held |= engine.KeyArrowRight
+	}
+	if p.ticks == wantTicks {
+		p.stop()
+	}
+	return p.Scene.Update(tick)
+}
+
+func (p *probe) Draw(canvas engine.Canvas) {
+	p.draws++
+	p.Scene.Draw(canvas)
+}
+
+// TestMain runs the host from the main goroutine, as platform.Run requires, and not from a test.
+func TestMain(m *testing.M) { os.Exit(run()) }
+
+func run() int {
+	config, factory, err := load(platform.NewMemoryStore())
+	if err != nil {
+		fmt.Println("FAIL", err)
+		return 1
+	}
+	var logs bytes.Buffer
+	config.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+	config.Diagnostics = &platform.Diagnostics{}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var seen *probe
+	err = platform.Run(ctx, config, func() engine.Scene {
+		seen = &probe{Scene: factory(), stop: cancel}
+		return seen
+	})
+	report := config.Diagnostics.Result
+	fmt.Printf("frames=%d ticks=%d draws=%d\n%s", report.Frames, report.Ticks, seen.draws, logs.String())
+	switch {
+	case err != nil:
+		fmt.Println("FAIL the host returned an error:", err)
+	case seen.ticks < wantTicks:
+		fmt.Println("FAIL the host ended before", wantTicks, "ticks; the 30 second limit passed")
+	case report.Frames == 0 || seen.draws == 0:
+		fmt.Println("FAIL no frame was presented")
+	default:
+		fmt.Println("PASS the game presented frames in a native window")
+		return 0
+	}
+	return 1
+}

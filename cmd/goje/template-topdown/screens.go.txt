@@ -1,0 +1,222 @@
+package main
+
+import (
+	"fmt"
+	"image"
+	"image/color"
+	"strings"
+
+	"github.com/krapht-foundation/goje/engine"
+	"github.com/krapht-foundation/goje/engine/action"
+	"github.com/krapht-foundation/goje/engine/flow"
+	"github.com/krapht-foundation/goje/font"
+	"github.com/krapht-foundation/goje/platform"
+	"github.com/krapht-foundation/goje/ui"
+)
+
+// The screens are scenes of an engine/flow stack, as docs/game-flow.md describes. The title is
+// the root. Play replaces it, the pause menu is pushed over play, and the settings screen is
+// pushed over the title or the pause menu. Only the top screen updates, so the game does not
+// tick while a menu is open, and a recording of a session that pauses still replays.
+
+// newGame returns the factory of the game's stack, which platform.Run, engine.Start, and
+// replay.Record take as they take any scene.
+func newGame(store platform.Store, face font.Face) (engine.SceneFactory, error) {
+	s, err := newSession(store, face)
+	if err != nil {
+		return nil, err
+	}
+	return flow.New(s.newTitle), nil
+}
+
+// base gives a screen the two methods that most screens leave empty.
+type base struct{}
+
+func (base) Enter() error { return nil }
+func (base) Exit()        {}
+
+var menuStyle = func() ui.Style {
+	style := ui.DefaultStyle()
+	style.TextScale = 2
+	return style
+}()
+
+// menu returns a menu that is width pixels wide, centered, with its top edge at top and a row
+// for each item. Taps and clicks activate an item when released over it.
+func (s *session) menu(top, width int, items ...string) ui.Menu {
+	m := ui.Menu{
+		Bounds: image.Rect((viewW-width)/2, top, (viewW+width)/2, top),
+		Items:  items, Style: menuStyle, ActivateOnRelease: true,
+	}
+	m.Fit(s.face)
+	return m
+}
+
+// centered draws text in the middle of the view, at the largest scale up to largest that fits.
+func (s *session) centered(canvas engine.Canvas, text string, y, largest int) {
+	scale := largest
+	for width, _ := s.face.Measure(text, scale); width > viewW-16 && scale > 1; width, _ = s.face.Measure(text, scale) {
+		scale--
+	}
+	width, _ := s.face.Measure(text, scale)
+	s.face.Draw(canvas, text, float32((viewW-width)/2), float32(y), scale, textColor)
+}
+
+var backdrop = color.NRGBA{R: 20, G: 28, B: 41, A: 255}
+
+// title is the first screen. Play replaces it with the game, so a pause that quits to the title
+// builds a new one with flow.Reset.
+type title struct {
+	base
+	s    *session
+	menu ui.Menu
+}
+
+func (s *session) newTitle() flow.Scene {
+	return &title{s: s, menu: s.menu(100, 120, "Play", "Settings")}
+}
+
+func (t *title) Update(tick engine.Tick) (flow.Result, error) {
+	t.menu.Keys = t.s.menuKeys()
+	// Escape does nothing here: there is nothing behind the title to go back to.
+	switch item, _ := t.menu.Update(tick.Input); item {
+	case 0:
+		return flow.Replace(t.s.newPlay), nil
+	case 1:
+		return flow.Push(t.s.newSettings), nil
+	}
+	return flow.Result{}, nil
+}
+
+func (t *title) Draw(canvas engine.Canvas) {
+	canvas.Clear(backdrop)
+	t.s.centered(canvas, "{{.Name}}", 40, 4)
+	t.menu.Draw(canvas, t.s.face)
+}
+
+// pause is drawn over the game, which stays visible under a dimming layer because the stack
+// draws a Transparent screen on top of the one below it.
+type pause struct {
+	base
+	s    *session
+	menu ui.Menu
+}
+
+func (s *session) newPause() flow.Scene {
+	return &pause{s: s, menu: s.menu(70, 160, "Resume", "Settings", "Quit to title")}
+}
+
+func (*pause) Transparent() bool { return true }
+
+func (p *pause) Update(tick engine.Tick) (flow.Result, error) {
+	p.menu.Keys = p.s.menuKeys()
+	item, cancelled := p.menu.Update(tick.Input) // Escape cancels.
+	switch {
+	case cancelled || item == 0:
+		return flow.Pop(), nil
+	case item == 1:
+		return flow.Push(p.s.newSettings), nil
+	case item == 2:
+		// Reset leaves one screen whatever the depth: the title, as the new root.
+		return flow.Reset(p.s.newTitle), nil
+	}
+	return flow.Result{}, nil
+}
+
+func (p *pause) Draw(canvas engine.Canvas) {
+	canvas.Rect(0, 0, viewW, viewH, color.NRGBA{A: 150})
+	p.s.centered(canvas, "PAUSED", 30, 3)
+	p.menu.Draw(canvas, p.s.face)
+}
+
+// settings lists the movement actions with their sources. Enter on one waits for the next key or
+// gamepad button and binds it, and the new bindings are saved at once.
+type settings struct {
+	base
+	s         *session
+	menu      ui.Menu
+	capturing int // The item waiting for a press, or -1.
+	capture   action.Capture
+}
+
+func (s *session) newSettings() flow.Scene {
+	t := &settings{s: s, capturing: -1}
+	t.menu = s.menu(50, 280, t.items()...)
+	t.menu.Style.TextScale = 1
+	t.menu.Fit(s.face)
+	return t
+}
+
+// items words the menu: an action and its sources, then the reset and the way back.
+func (t *settings) items() []string {
+	items := make([]string, 0, len(movement)+2)
+	for i, name := range movement {
+		labels := "none"
+		if sources := t.s.controls.Sources(name); len(sources) > 0 {
+			parts := make([]string, len(sources))
+			for j, source := range sources {
+				parts[j] = strings.ToUpper(source.Label())
+				if len(t.s.controls.Conflicts(source)) > 1 {
+					parts[j] += "!" // The source also triggers another action.
+				}
+			}
+			labels = strings.Join(parts, ", ")
+		}
+		if i == t.capturing {
+			labels = "press a key or button"
+		}
+		items = append(items, fmt.Sprintf("%s: %s", name, labels))
+	}
+	return append(items, "reset to defaults", "back")
+}
+
+func (t *settings) Update(tick engine.Tick) (flow.Result, error) {
+	if t.capturing >= 0 {
+		source, state := t.capture.Update(tick.Input)
+		if state == action.Waiting {
+			return flow.Result{}, nil
+		}
+		if state == action.Captured {
+			t.rebind(movement[t.capturing], source)
+		}
+		t.capturing = -1
+		t.menu.Items = t.items()
+		return flow.Result{}, nil
+	}
+	t.menu.Keys = t.s.menuKeys()
+	item, cancelled := t.menu.Update(tick.Input)
+	switch {
+	case cancelled || item == len(movement)+1:
+		return flow.Pop(), nil
+	case item == len(movement):
+		t.s.controls.ResetAll()
+		t.s.save()
+	case item >= 0:
+		t.capturing, t.capture = item, action.Capture{}
+	}
+	t.menu.Items = t.items()
+	return flow.Result{}, nil
+}
+
+// rebind replaces the action's first source of the same device as the new one, or adds the new one.
+// Bind refuses when the action already holds all it can, and then nothing changes.
+func (t *settings) rebind(name string, source action.Source) {
+	sources := t.s.controls.Sources(name)
+	slot := len(sources)
+	for i, old := range sources {
+		if (old.Key() == engine.Key{}) == (source.Key() == engine.Key{}) {
+			slot = i
+			break
+		}
+	}
+	if err := t.s.controls.Bind(name, slot, source); err == nil {
+		t.s.save()
+	}
+}
+
+func (t *settings) Draw(canvas engine.Canvas) {
+	canvas.Clear(backdrop)
+	t.s.centered(canvas, "SETTINGS", 14, 2)
+	t.menu.Draw(canvas, t.s.face)
+	t.s.face.Draw(canvas, "Enter: change   Escape: back", 8, viewH-14, 1, textColor)
+}

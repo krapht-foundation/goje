@@ -1,0 +1,215 @@
+package main
+
+import (
+	"fmt"
+	"image/color"
+	"slices"
+
+	"github.com/krapht-foundation/goje/engine"
+	"github.com/krapht-foundation/goje/engine/collide"
+	"github.com/krapht-foundation/goje/engine/fixed"
+	"github.com/krapht-foundation/goje/engine/flow"
+	"github.com/krapht-foundation/goje/engine/replay"
+)
+
+// The window is the room: 20 by 12 cells of 16 logical pixels. A room larger than the window
+// needs a camera, which engine/view provides (a Preview package, see docs/topdown.md).
+const (
+	cell         = 16
+	columns      = 20
+	rows         = 12
+	viewW, viewH = columns * cell, rows * cell
+)
+
+// The simulation counts in cells, as fixed-point numbers, so that every desktop and browser
+// computes the same positions. A cell is 256 units, and a pixel is 1/16 of that.
+const (
+	pixel fixed.Num = fixed.One / cell
+	speed           = 3 * pixel / 2 // The player's speed in cells per tick: 1.5 pixels.
+)
+
+// Collision has a vertical extent as well as a footprint, which a flat game does not need. Pick
+// one range for every wall and a lower one for every body, as docs/topdown.md explains.
+var (
+	wallHeight = collide.Interval{Bottom: 0, Top: 32}
+	bodyHeight = collide.Interval{Bottom: 0, Top: 16}
+	// half is half the player's size: a square of 10 by 10 pixels.
+	half = fixed.Vec2{X: 5 * pixel, Y: 5 * pixel}
+)
+
+// layout is the room: # is a wall, * a coin, @ where the player starts, and . floor. Edit it, and
+// the walls, the coins, and the picture follow. A real game would load it from a level file with
+// package level, as docs/levels.md describes.
+var layout = [rows]string{
+	"####################",
+	"#..................#",
+	"#..*....#####......#",
+	"#.......#...#..*...#",
+	"#...@...#.*.#......#",
+	"#.......##.##......#",
+	"#..................#",
+	"#.....###..........#",
+	"#.*...#.#....*.....#",
+	"#.....#.#..........#",
+	"#..................#",
+	"####################",
+}
+
+// coin is a pickup: a trigger of the collision world, which the player overlaps without being
+// stopped by it. X and Y are its cell.
+type coin struct {
+	ID   uint64
+	X, Y int
+}
+
+// room is what the layout builds. A World never changes, so a run shares it.
+type room struct {
+	world *collide.World
+	start fixed.Vec2 // The player's centre.
+	coins []coin
+}
+
+// newRoom reads the layout. Walls are solids, and coins are triggers, each with an ID that is
+// unique among its kind.
+func newRoom() (room, error) {
+	var (
+		out              room
+		solids, triggers []collide.Shape
+	)
+	for y, row := range layout {
+		if len(row) != columns {
+			return room{}, fmt.Errorf("layout row %d has %d cells, want %d", y, len(row), columns)
+		}
+		for x := range columns {
+			footprint := fixed.Rect{
+				Min: fixed.Vec2{X: fixed.FromInt(x), Y: fixed.FromInt(y)},
+				Max: fixed.Vec2{X: fixed.FromInt(x + 1), Y: fixed.FromInt(y + 1)},
+			}
+			switch row[x] {
+			case '#':
+				solids = append(solids, collide.Shape{
+					ID: uint64(len(solids) + 1), Footprint: footprint, Vertical: wallHeight,
+				})
+			case '*':
+				id := uint64(len(triggers) + 1)
+				triggers = append(triggers, collide.Shape{ID: id, Footprint: footprint, Vertical: bodyHeight})
+				out.coins = append(out.coins, coin{ID: id, X: x, Y: y})
+			case '@':
+				out.start = fixed.Vec2{X: fixed.FromInt(x) + fixed.One/2, Y: fixed.FromInt(y) + fixed.One/2}
+			}
+		}
+	}
+	var err error
+	if out.world, err = collide.New(columns, rows, solids, triggers); err != nil {
+		return room{}, fmt.Errorf("build the room: %w", err)
+	}
+	return out, nil
+}
+
+// play is the game screen: the player walking through the room and collecting coins. It is the
+// root screen's replacement, so the pause menu is pushed over it, and nothing in it updates while
+// a menu is on top.
+type play struct {
+	base
+	s     *session
+	room  room
+	pos   fixed.Vec2 // The player's centre, in cells.
+	coins []coin     // The coins still on the floor.
+	ticks int
+	// start is whether the gamepad's Start button was down on the last tick, to find its press.
+	// Presentation and input plumbing like it stay out of StateHash.
+	start bool
+	hits  []collide.Hit // Reused each tick, so that the update allocates nothing.
+}
+
+func (s *session) newPlay() flow.Scene {
+	return &play{s: s, room: s.room, pos: s.room.start, coins: slices.Clone(s.room.coins)}
+}
+
+// body is the player's shape for collision. Its ID is the player's, and nonzero.
+func (p *play) body() collide.Shape {
+	return collide.Shape{
+		ID: 1, Vertical: bodyHeight,
+		Footprint: fixed.Rect{Min: p.pos.Sub(half), Max: p.pos.Add(half)},
+	}
+}
+
+// Update runs once per tick, 60 times a second, with the input of that tick. The result tells the
+// stack what to do next: here, push the pause menu or do nothing.
+func (p *play) Update(tick engine.Tick) (flow.Result, error) {
+	in := tick.Input
+	if p.pausePressed(in) {
+		return flow.Push(p.s.newPause), nil
+	}
+	// The map reads the keys the player bound, so a rebind changes how the player moves.
+	p.s.controls.Update(in)
+	move := p.s.controls.Axis("move")
+	if move.Length() > fixed.One {
+		move = move.WithLength(fixed.One) // Two keys at once are no faster than one.
+	}
+	moved, err := p.room.world.Move(p.body(), move.X.Mul(speed), move.Y.Mul(speed))
+	if err != nil {
+		return flow.Result{}, fmt.Errorf("move the player: %w", err)
+	}
+	p.pos = p.pos.Add(moved.Moved)
+	p.ticks++
+	// A trigger reports an overlap and stops nothing. The first overlap with a coin picks it up.
+	p.hits = p.room.world.Overlaps(p.hits[:0], p.body().Footprint, bodyHeight)
+	for _, hit := range p.hits {
+		if hit.Source == collide.Trigger {
+			p.coins = slices.DeleteFunc(p.coins, func(c coin) bool { return c.ID == hit.ID })
+		}
+	}
+	return flow.Result{}, nil
+}
+
+// pausePressed reports Escape, or Start on the first gamepad on the tick it goes down. Escape and
+// Start cannot be rebound, so the player can always pause.
+func (p *play) pausePressed(in engine.Input) bool {
+	start := false
+	for _, pad := range in.Gamepads {
+		if pad.Connected {
+			start = pad.Buttons.Has(engine.GamepadStart)
+			break
+		}
+	}
+	opens := in.Pressed.Has(engine.KeyEscape) || start && !p.start
+	p.start = start
+	return opens
+}
+
+// Draw records the frame. It never changes the game.
+func (p *play) Draw(canvas engine.Canvas) {
+	canvas.Clear(floorColor)
+	for y, row := range layout {
+		for x := range columns {
+			if row[x] == '#' {
+				canvas.Rect(float32(x*cell), float32(y*cell), cell, cell, wallColor)
+			}
+		}
+	}
+	for _, c := range p.coins {
+		canvas.Rect(float32(c.X*cell+5), float32(c.Y*cell+5), 6, 6, coinColor)
+	}
+	// Drawing may use floats: it feeds nothing back into the rules.
+	canvas.Rect(
+		float32((p.pos.X-half.X).Float64()*cell), float32((p.pos.Y-half.Y).Float64()*cell),
+		10, 10, playerColor,
+	)
+	collected := len(p.room.coins) - len(p.coins)
+	p.s.face.Draw(canvas, fmt.Sprintf("COINS %d/%d", collected, len(p.room.coins)), 4, 2, 1, textColor)
+}
+
+// StateHash digests everything later updates read, and nothing else. The runtime, a recording,
+// and a test use it to see that two runs agree; the test in game_test.go pins one.
+func (p *play) StateHash() uint64 {
+	return replay.ContentHash(fmt.Appendf(nil, "%d %v %v", p.ticks, p.pos, p.coins))
+}
+
+var (
+	floorColor  = color.NRGBA{R: 52, G: 69, B: 87, A: 255}
+	wallColor   = color.NRGBA{R: 99, G: 112, B: 129, A: 255}
+	coinColor   = color.NRGBA{R: 255, G: 210, B: 64, A: 255}
+	playerColor = color.NRGBA{R: 232, G: 84, B: 72, A: 255}
+	textColor   = color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+)

@@ -57,7 +57,10 @@ func TestNewWritesAGameThatNamesItself(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(readme), "# my-game\n") ||
-		!strings.Contains(string(readme), "-name my-game") ||
+		!strings.Contains(
+			string(readme),
+			"`make check`",
+		) || !strings.Contains(string(readme), "`make build`") ||
 		strings.Contains(string(readme), "{{") {
 		t.Errorf("README.md did not take the game's name:\n%.300s", readme)
 	}
@@ -67,6 +70,11 @@ func TestNewWritesAGameThatNamesItself(t *testing.T) {
 	}
 	if string(ignore) != "# What go build and goje build write.\n/dist/\n/my-game\n/my-game.exe\n" {
 		t.Errorf(".gitignore = %q", ignore)
+	}
+	makefile, err := os.ReadFile("my-game/Makefile")
+	if err != nil || !strings.Contains(string(makefile), "NAME    := my-game\n") ||
+		!strings.Contains(string(makefile), "test-wasm:") || strings.Contains(string(makefile), "{{") {
+		t.Errorf("Makefile = %.200s, %v", makefile, err)
 	}
 	if !strings.Contains(out.String(), "cd my-game") {
 		t.Errorf("next steps missing:\n%s", out.String())
@@ -357,7 +365,7 @@ func TestNewEmptyWritesNoSampleAssets(t *testing.T) {
 		strings.Contains(string(source), "tomato") || strings.Contains(string(source), "{{") {
 		t.Errorf("main.go = %.200s, %v", source, err)
 	}
-	for _, file := range []string{"README.md", ".gitignore", "go.mod"} {
+	for _, file := range []string{"README.md", ".gitignore", "go.mod", "Makefile"} {
 		if _, err = os.Stat(filepath.Join("blank", file)); err != nil {
 			t.Error(err)
 		}
@@ -373,6 +381,85 @@ func TestNewEmptyWritesNoSampleAssets(t *testing.T) {
 		cmd.Env = append(os.Environ(), env...)
 		if out, runErr := cmd.CombinedOutput(); runErr != nil {
 			t.Fatalf("go vet %v: %v\n%s", env, runErr, out)
+		}
+	}
+}
+
+// TestNewTopdownWritesAGameThatTestsItself writes the top-down template, whose name has a hyphen
+// that the saved settings cannot hold, and runs the game's own vet and tests on the desktop and
+// compiles them for WebAssembly, so the template cannot fall behind the packages it uses and its
+// pinned hash stays true. The go.work that -replace writes supplies the dependencies.
+func TestNewTopdownWritesAGameThatTestsItself(t *testing.T) {
+	root := checkout(t)
+	t.Chdir(t.TempDir())
+	if err := newGame(
+		[]string{"my-game", "-template", "topdown", "-replace", root}, &bytes.Buffer{},
+	); err != nil {
+		t.Fatal(err)
+	}
+	for file, wants := range map[string][]string{
+		"settings.go": {`const gameName = "my_game"`},
+		"main.go":     {"Command my-game is a top-down Goje game", "my-game · Arrows"},
+		"README.md":   {"# my-game\n", "GOOS=js GOARCH=wasm go test", "make check"},
+		"Makefile":    {"NAME    := my-game\n", "test-wasm:", "go_js_wasm_exec", "serve: build", "package:", "clean:"},
+		".gitignore":  {"/my-game.exe\n"},
+		"go.mod":      {"module example.com/my-game\n"},
+		"game_test.go": {
+			"TestGoldenRun", "rt.StateHash()",
+		},
+	} {
+		data, err := os.ReadFile(filepath.Join("my-game", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range wants {
+			if !strings.Contains(string(data), want) {
+				t.Errorf("%s lacks %q", file, want)
+			}
+		}
+		if strings.Contains(string(data), "{{") {
+			t.Errorf("%s has an unfilled template action", file)
+		}
+	}
+	if _, err := os.Stat("my-game/assets"); err == nil {
+		t.Error("the top-down template wrote an assets directory, which it does not use")
+	}
+	if testing.Short() {
+		t.Skip("builds a module, which takes a few seconds")
+	}
+	for _, step := range []struct {
+		env  []string
+		args []string
+	}{
+		{nil, []string{"vet", "./..."}},
+		{nil, []string{"test", "-count=1", "./..."}},
+		{[]string{"GOOS=js", "GOARCH=wasm"}, []string{"vet", "./..."}},
+		{[]string{"GOOS=js", "GOARCH=wasm"}, []string{"test", "-c", "-o", os.DevNull, "."}},
+	} {
+		cmd := exec.CommandContext(t.Context(), "go", step.args...)
+		cmd.Dir = "my-game"
+		cmd.Env = append(os.Environ(), step.env...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v go %s: %v\n%s", step.env, strings.Join(step.args, " "), err, out)
+		}
+	}
+}
+
+func TestNewTemplateRejectsWhatItCannotWrite(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, test := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-template", "nope", "game"}, `-template "nope" must be one of: topdown`},
+		{[]string{"-empty", "-template", "topdown", "game"}, "-empty and -template cannot be combined"},
+	} {
+		err := newGame(test.args, &bytes.Buffer{})
+		if !errors.Is(err, errUsage) || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("newGame(%q) = %v, want a usage error with %q", test.args, err, test.want)
+		}
+		if entries, _ := os.ReadDir("."); len(entries) > 0 {
+			t.Fatalf("newGame(%q) left %v behind", test.args, entries)
 		}
 	}
 }

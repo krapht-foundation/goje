@@ -18,7 +18,7 @@ import (
 	"strings"
 )
 
-const usageText = `usage: goje new [-module PATH] [-replace DIR] [-empty] NAME
+const usageText = `usage: goje new [-module PATH] [-replace DIR] [-empty | -template topdown] NAME
        goje build|package [-o DIR] [-name NAME] [-version V] [-id BUNDLE_ID]
 	[-tags TAGS] [-icon PNG] [-target web|desktop|all] [-sign KEYFILE]
 	[-after-build PROGRAM] [-installer] [-maintainer TEXT] [PACKAGE]

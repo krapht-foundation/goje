@@ -1,0 +1,125 @@
+package main
+
+import (
+	"errors"
+	"log/slog"
+	"strings"
+
+	"github.com/krapht-foundation/goje/engine"
+	"github.com/krapht-foundation/goje/engine/action"
+	"github.com/krapht-foundation/goje/engine/replay"
+	"github.com/krapht-foundation/goje/engine/save"
+	"github.com/krapht-foundation/goje/font"
+	"github.com/krapht-foundation/goje/platform"
+	"github.com/krapht-foundation/goje/ui"
+)
+
+// gameName names the game to the store and to saved data: lowercase letters, digits, and
+// underscores, which is the game's name with its hyphens replaced.
+const gameName = "{{.Key}}"
+
+// settingsKey is where the bindings live in the store.
+const settingsKey = "settings"
+
+// session is what outlives a screen: the bindings, the store that keeps them, the room, and the
+// font. Every screen holds it, and nothing else is shared between screens. It is made inside
+// newGame and not in a package variable, so that a replay or a test that builds the game again
+// starts from the saved settings and not from what an earlier run left behind.
+type session struct {
+	store    platform.Store // Nil when the game cannot save.
+	face     font.Face
+	controls *action.Map
+	room     room
+}
+
+// movement lists the actions that a player can rebind, in the order of the settings screen.
+var movement = []string{"up", "down", "left", "right"}
+
+// newControls defines the actions with their default sources: the arrow keys, WASD, and the D-pad.
+// The game reads actions and never keys, which is what lets a player rebind them. An axis joins
+// the four buttons and the left stick into one move vector. A button that should repeat while
+// held, such as a menu cursor, sets Repeat in its Def; here ui.Menu repeats the keys itself.
+func newControls() (*action.Map, error) {
+	button := func(name string, arrow engine.Keys, letter rune, pad engine.GamepadButtons) action.Def {
+		return action.Def{Name: name, Sources: []action.Source{
+			action.Key(arrow), action.CharKey(letter), action.PadButton(pad),
+		}}
+	}
+	return action.New([]action.Def{
+		button("up", engine.KeyArrowUp, 'w', engine.GamepadUp),
+		button("down", engine.KeyArrowDown, 's', engine.GamepadDown),
+		button("left", engine.KeyArrowLeft, 'a', engine.GamepadLeft),
+		button("right", engine.KeyArrowRight, 'd', engine.GamepadRight),
+		{
+			Name: "move", Kind: action.Axis, Left: "left", Right: "right", Up: "up", Down: "down",
+			Stick: action.UseLeftStick,
+		},
+	})
+}
+
+// newSession builds the room and the controls, then reads the saved bindings over the defaults.
+func newSession(store platform.Store, face font.Face) (*session, error) {
+	room, err := newRoom()
+	if err != nil {
+		return nil, err
+	}
+	controls, err := newControls()
+	if err != nil {
+		return nil, err
+	}
+	s := &session{store: store, face: face, controls: controls, room: room}
+	s.load()
+	return s, nil
+}
+
+// meta names what the saved value is for: this game, and the actions whose bindings it holds. A
+// build with other actions finds an old value foreign and starts from the defaults.
+func (s *session) meta() replay.Meta {
+	names := strings.Join(s.controls.Buttons(), ",")
+	return replay.Meta{Game: gameName, Content: replay.ContentHash([]byte(names))}
+}
+
+// load applies the saved bindings. A missing value means the defaults, and so does a damaged or
+// foreign one, which is logged: a player's broken file must never stop the game from opening.
+func (s *session) load() {
+	if s.store == nil {
+		return
+	}
+	data, err := s.store.Get(settingsKey)
+	if errors.Is(err, platform.ErrNotFound) {
+		return
+	}
+	var payload []byte
+	if err == nil {
+		var saved replay.Meta
+		if saved, payload, err = save.Decode(data); err == nil {
+			err = saved.Check(s.meta())
+		}
+	}
+	if err == nil {
+		err = s.controls.Load(payload) // Refuses damaged data and leaves the map as it was.
+	}
+	if err != nil {
+		slog.Warn("{{.Name}}: the saved settings are not usable, using the defaults", "error", err)
+	}
+}
+
+// save writes the bindings. A failed write is logged, and the game goes on with what it has.
+func (s *session) save() {
+	if s.store == nil {
+		return
+	}
+	data, err := save.Encode(s.meta(), s.controls.AppendBytes(nil))
+	if err == nil {
+		err = s.store.Put(settingsKey, data)
+	}
+	if err != nil {
+		slog.Warn("{{.Name}}: the settings could not be saved", "error", err)
+	}
+}
+
+// menuKeys makes a menu follow the player's bindings, with held keys repeating. Call it every
+// tick before Update: a menu keeps its repeat timer, so assigning the whole value is fine.
+func (s *session) menuKeys() ui.MenuKeys {
+	return ui.MenuKeys{Up: s.controls.Keys("up"), Down: s.controls.Keys("down"), Repeat: true}
+}

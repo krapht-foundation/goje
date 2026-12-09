@@ -1,0 +1,193 @@
+package main
+
+import (
+	"testing"
+
+	"github.com/krapht-foundation/goje/engine"
+	"github.com/krapht-foundation/goje/engine/fixed"
+	"github.com/krapht-foundation/goje/engine/flow"
+	"github.com/krapht-foundation/goje/font"
+	"github.com/krapht-foundation/goje/platform"
+)
+
+// tap is the input of the tick on which a key goes down; held is every tick after it until it
+// goes up. A test builds these where the host would build them from the keyboard.
+func tap(k engine.Key) engine.Input {
+	var in engine.Input
+	in.PressKey(k)
+	return in
+}
+
+func held(k engine.Key) engine.Input {
+	var in engine.Input
+	in.HoldKey(k)
+	return in
+}
+
+// start builds the game's stack, entered and ready for ticks. Each call makes a new session, so
+// tests do not share bindings, and a nil store is a game that cannot save.
+func start(t *testing.T, store platform.Store) engine.Scene {
+	t.Helper()
+	factory, err := newGame(store, font.Builtin())
+	if err != nil {
+		t.Fatal(err)
+	}
+	scene := factory()
+	if err = scene.Enter(); err != nil {
+		t.Fatal(err)
+	}
+	return scene
+}
+
+// step runs ticks updates of the same input.
+func step(t *testing.T, scene engine.Scene, in engine.Input, ticks int) {
+	t.Helper()
+	for range ticks {
+		if _, err := scene.Update(engine.Tick{Input: in}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// startPlay opens the game from the title with Enter, and returns the stack and the game screen.
+func startPlay(t *testing.T, store platform.Store) (engine.Scene, *play) {
+	t.Helper()
+	scene := start(t, store)
+	step(t, scene, tap(engine.Key{Keys: engine.KeyEnter}), 1)
+	game, ok := flow.Top(scene).(*play)
+	if !ok {
+		t.Fatalf("Enter on the title opened %T, want the game", flow.Top(scene))
+	}
+	return scene, game
+}
+
+// TestGoldenRun plays a fixed route through the room with Runtime.Step and pins the state hash at
+// the end. The hash covers everything the game reads, so it changes when a rule, a speed, the
+// layout, or the order of updates changes, and it must not change between desktop, the browser
+// (WebAssembly), and other machines. When you change the game on purpose, run the test, read the
+// new hash from the failure, and paste it into want: that is the review of the change. The hash of
+// your game is yours to pin, and a mismatch on one target only is a bug in the game's determinism.
+func TestGoldenRun(t *testing.T) {
+	const want = uint64(0x3118d05792a2e974)
+	factory, err := newGame(nil, font.Builtin())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt, err := engine.Start(factory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rt.Stop() }()
+	// Enter opens the game. Then the player walks down, left, and up through the coin at the
+	// lower left, and right again, so the hash covers a pickup and a stop at a wall.
+	route := []struct {
+		in    engine.Input
+		ticks int
+	}{
+		{tap(engine.Key{Keys: engine.KeyEnter}), 1},
+		{held(engine.Key{Keys: engine.KeyArrowDown}), 60},
+		{held(engine.Key{Keys: engine.KeyArrowLeft}), 20},
+		{held(engine.Key{Keys: engine.KeyArrowUp}), 40},
+		{held(engine.Key{Keys: engine.KeyArrowRight}), 200},
+		{engine.Input{}, 10},
+	}
+	for _, leg := range route {
+		for range leg.ticks {
+			if err = rt.Step(leg.in); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if got, ok := rt.StateHash(); !ok || got != want {
+		t.Errorf("state hash = %#x (ok %v), want %#x", got, ok, want)
+	}
+}
+
+func TestWallsStopThePlayerAndCoinsAreCollected(t *testing.T) {
+	scene, game := startPlay(t, nil)
+	// Walking left from the start cell for two seconds reaches the wall column, which ends at one
+	// cell, and stops there with the player's half width between them. Collision is exact.
+	step(t, scene, held(engine.Key{Keys: engine.KeyArrowLeft}), 120)
+	if want := fixed.FromInt(1) + half.X; game.pos.X != want {
+		t.Errorf("player stopped at x=%v, want %v against the wall", game.pos.X, want)
+	}
+	// A coin is picked up when the player overlaps it. Put the player on the first one.
+	coins := len(game.coins)
+	first := game.coins[0]
+	game.pos = fixed.Vec2{X: fixed.FromInt(first.X) + fixed.One/2, Y: fixed.FromInt(first.Y) + fixed.One/2}
+	step(t, scene, engine.Input{}, 1)
+	if len(game.coins) != coins-1 {
+		t.Errorf("standing on a coin left %d coins, want %d", len(game.coins), coins-1)
+	}
+}
+
+func TestPauseFreezesTheGameAndQuitsToTheTitle(t *testing.T) {
+	scene, game := startPlay(t, nil)
+	step(t, scene, held(engine.Key{Keys: engine.KeyArrowRight}), 10)
+	ticks := game.ticks
+	step(t, scene, tap(engine.Key{Keys: engine.KeyEscape}), 1)
+	if _, ok := flow.Top(scene).(*pause); !ok {
+		t.Fatalf("Escape opened %T, want the pause menu", flow.Top(scene))
+	}
+	step(t, scene, held(engine.Key{Keys: engine.KeyArrowRight}), 30)
+	if game.ticks != ticks {
+		t.Errorf("the game ticked %d times under the pause menu", game.ticks-ticks)
+	}
+	// The cursor wraps from Resume to the last item, Quit to title.
+	step(t, scene, tap(engine.Key{Keys: engine.KeyArrowUp}), 1)
+	step(t, scene, tap(engine.Key{Keys: engine.KeyEnter}), 1)
+	if _, ok := flow.Top(scene).(*title); !ok {
+		t.Errorf("Quit to title left %T on top, want the title", flow.Top(scene))
+	}
+	// A stack hashes its depth, so the stack that Reset left matches a fresh one: the game is gone.
+	fresh := start(t, nil)
+	if got, want := scene.(engine.Hasher).StateHash(), fresh.(engine.Hasher).StateHash(); got != want {
+		t.Errorf("after Quit to title the stack hash is %#x, want the title alone: %#x", got, want)
+	}
+}
+
+func TestADiagonalIsNoFasterThanAStraightLine(t *testing.T) {
+	scene, game := startPlay(t, nil)
+	from := game.pos
+	both := held(engine.Key{Keys: engine.KeyArrowRight | engine.KeyArrowDown})
+	step(t, scene, both, 5)
+	// Two buttons make a vector of length 1.4 before it is limited to 1; the margin is rounding.
+	if got, most := game.pos.Sub(from).Length(), 5*speed+2; got > most {
+		t.Errorf("walked %v in five ticks on a diagonal, at most %v", got, most)
+	}
+}
+
+// TestRebindMovesThePlayerAndIsSaved rebinds Up to the I key in the settings screen, which the
+// title opens, and checks that the game follows it and that a new session loads it from the store.
+func TestRebindMovesThePlayerAndIsSaved(t *testing.T) {
+	store := platform.NewMemoryStore()
+	scene := start(t, store)
+	step(t, scene, tap(engine.Key{Keys: engine.KeyArrowDown}), 1) // Settings.
+	step(t, scene, tap(engine.Key{Keys: engine.KeyEnter}), 1)
+	if _, ok := flow.Top(scene).(*settings); !ok {
+		t.Fatalf("top = %T, want the settings screen", flow.Top(scene))
+	}
+	step(t, scene, tap(engine.Key{Keys: engine.KeyEnter}), 1) // Rebind the first action, Up.
+	step(t, scene, engine.Input{}, 1)                         // The capture waits for every key to be up.
+	step(t, scene, tap(engine.KeyFor('i')), 1)
+	step(t, scene, tap(engine.Key{Keys: engine.KeyEscape}), 1) // Back to the title.
+	// The title's cursor follows the bindings, so Up is now I, and the arrow key does nothing.
+	step(t, scene, tap(engine.KeyFor('i')), 1)
+	step(t, scene, tap(engine.Key{Keys: engine.KeyEnter}), 1) // Play.
+	game, ok := flow.Top(scene).(*play)
+	if !ok {
+		t.Fatalf("top = %T, want the game", flow.Top(scene))
+	}
+	before := game.pos.Y
+	step(t, scene, held(engine.KeyFor('i')), 20)
+	if game.pos.Y >= before {
+		t.Errorf("holding the rebound key moved the player from y=%v to y=%v, want up", before, game.pos.Y)
+	}
+	again, err := newSession(store, font.Builtin())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !again.controls.Keys("up").Intersects(engine.KeyFor('i')) {
+		t.Error("a new session did not load the saved binding")
+	}
+}

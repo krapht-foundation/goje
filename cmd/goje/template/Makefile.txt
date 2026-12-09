@@ -1,0 +1,34 @@
+# Commands for the game. Run `make help` to list them.
+NAME    := {{.Name}}
+VERSION ?= 0.1.0
+GOJE    := go run github.com/krapht-foundation/goje/cmd/goje
+
+.PHONY: help run test test-wasm vet check build serve package clean
+help: ## List the commands
+	@awk -F':.*## ' '/^[a-z-]+:.*## /{printf "%-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+run: ## Play in a window
+	go run .
+
+test: ## Run the tests
+	go test ./...
+
+test-wasm: ## Run the tests under WebAssembly
+	GOOS=js GOARCH=wasm go test -exec="$$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./...
+
+vet: ## Run go vet
+	go vet ./...
+
+check: vet test test-wasm ## Vet and test on desktop and web
+
+build: ## Build dist/web and dist/desktop
+	$(GOJE) build -name $(NAME) -version $(VERSION)
+
+serve: build ## Build, then serve the web build at http://localhost:8080
+	python3 -m http.server -d dist/web 8080
+
+package: ## Write the release archives and SHA256SUMS into dist/release
+	$(GOJE) package -name $(NAME) -version $(VERSION)
+
+clean: ## Remove dist and the built binary
+	rm -rf dist $(NAME)

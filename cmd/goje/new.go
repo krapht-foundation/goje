@@ -32,14 +32,22 @@ var gojeVersion = goje
 //
 // template-empty is the same for `goje new -empty`: one empty scene and no assets.
 //
-//go:embed all:template all:template-empty
+// template-topdown is `goje new -template topdown`: a title, a pause menu, a settings screen, and
+// a top-down scene with a test and a Makefile. Its text templates also fill in Key, the name with
+// hyphens made underscores, which the store and saved data require.
+//
+//go:embed all:template all:template-empty all:template-topdown
 var scaffold embed.FS
+
+// templates maps the value of -template to its tree of the scaffold. More genres are added here.
+var templates = map[string]string{"topdown": "template-topdown"}
 
 // A module path is lowercase elements separated by slashes; the first has a dot or not.
 var modulePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*(/[a-z0-9][a-z0-9._-]*)*$`)
 
-// newGame implements `goje new [-module PATH] [-replace DIR] [-empty] NAME`. Flags may also
-// follow the name, as in `goje new NAME -module PATH`: Go's flag package stops at the first
+// newGame implements `goje new [-module PATH] [-replace DIR] [-empty | -template NAME] NAME`.
+// Flags may also follow the name, as in `goje new NAME -module PATH`: Go's flag package stops at
+// the first
 // argument that is not a flag, so the arguments after the name are parsed again. A game name
 // starts with a letter, so no name can be mistaken for a flag.
 func newGame(args []string, log io.Writer) error {
@@ -52,6 +60,7 @@ func newGame(args []string, log io.Writer) error {
 		false,
 		"write a scene with no sample assets instead of the tomato demo",
 	)
+	genre := set.String("template", "", "genre template to write: topdown")
 	if err := set.Parse(args); err != nil {
 		return fmt.Errorf("%w: %w", errUsage, err)
 	}
@@ -81,8 +90,16 @@ func newGame(args []string, log io.Writer) error {
 			errUsage, *module)
 	}
 	tree := "template"
-	if *empty {
+	switch {
+	case *empty && *genre != "":
+		return fmt.Errorf("%w: -empty and -template cannot be combined", errUsage)
+	case *empty:
 		tree = "template-empty"
+	case *genre != "":
+		var ok bool
+		if tree, ok = templates[*genre]; !ok {
+			return fmt.Errorf("%w: -template %q must be one of: topdown", errUsage, *genre)
+		}
 	}
 	gomod, gowork, dir, err := goMod(*module, *replace, name)
 	if err != nil {
@@ -228,7 +245,10 @@ func writeScaffold(name, root string, gomod, gowork []byte) (err error) {
 		if strings.HasSuffix(file, ".txt") {
 			var out strings.Builder
 			parsed := template.Must(template.New(path.Base(file)).Parse(string(data)))
-			if execErr := parsed.Execute(&out, struct{ Name string }{name}); execErr != nil {
+			if execErr := parsed.Execute(
+				&out,
+				struct{ Name, Key string }{name, strings.ReplaceAll(name, "-", "_")},
+			); execErr != nil {
 				return fmt.Errorf("fill in %s: %w", strings.TrimSuffix(path.Base(file), ".txt"), execErr)
 			}
 			data, dest = []byte(out.String()), strings.TrimSuffix(dest, ".txt")

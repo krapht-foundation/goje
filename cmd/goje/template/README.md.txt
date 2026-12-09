@@ -10,15 +10,19 @@ Press F3, or touch the screen with four fingers, to show the development overlay
 
 ## Commands
 
-Run them from this directory. The `go run` commands use the Goje that `go.mod` requires, so you need to install nothing else.
+Run them from this directory with `make`; `make help` lists them, and the `Makefile` shows the `go` command behind each. The Goje commands use the version that `go.mod` requires, so you need to install nothing else.
 
 | Command | What it does |
 | --- | --- |
-| `go run .` | Plays the game in a window. |
-| `go test ./...` | Runs the game's tests, once you have written some. |
+| `make run` | Plays the game in a window. |
+| `make test` | Runs the game's tests, once you have written some. |
+| `make test-wasm` | Runs the tests under WebAssembly. |
+| `make vet` | Runs `go vet`. |
+| `make check` | Vets and tests on desktop and web. |
+| `make build` | Builds the web site into `dist/web` and the desktop application into `dist/desktop`. |
+| `make serve` | Builds, then serves the web build at http://localhost:8080. Open it from a server, not as a file. |
+| `make package` | Writes the release archives and `SHA256SUMS` into `dist/release`. |
+| `make clean` | Removes `dist` and the built binary. |
 | `go run github.com/krapht-foundation/goje/cmd/projectcheck assets` | Checks the level, tile, sprite, and sound files. |
-| `go run github.com/krapht-foundation/goje/cmd/goje build -name {{.Name}}` | Builds the web site into `dist/web` and the desktop application into `dist/desktop`. |
-| `python3 -m http.server -d dist/web 8080` | Serves the web build at http://localhost:8080. Open it from a server, not as a file. |
-| `go run github.com/krapht-foundation/goje/cmd/goje package -name {{.Name}} -version 0.1.0` | Writes the release archives and `SHA256SUMS` into `dist/release`. |
 
 [Start your first game](https://github.com/krapht-foundation/goje/blob/main/docs/first-game.md) explains the code, and the [tutorial](https://github.com/krapht-foundation/goje/blob/main/docs/tutorial/README.md) grows it into a game with a score, sounds, a title screen, and a saved best score. [Build and package a game](https://github.com/krapht-foundation/goje/blob/main/docs/building.md) covers installers and signing.
