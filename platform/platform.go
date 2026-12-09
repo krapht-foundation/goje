@@ -97,6 +97,9 @@ func Run(ctx context.Context, config Config, scene engine.SceneFactory) error {
 	if err != nil {
 		return err
 	}
+	if done, serr := shoot(config, texture, scene); done {
+		return serr
+	}
 	soundQueue, err := sound.New(config.Sounds, config.Music)
 	if err != nil {
 		return err

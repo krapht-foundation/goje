@@ -125,3 +125,5 @@ go run ./cmd/desync [-limit N] A.json B.json
 ```
 
 The command prints where the two games first differ: the tick, the platforms of both players, the first differing checkpoint, and the first `N` fields (8 by default) that differ at that tick, with each value in hexadecimal. The report of the lower slot is A. It exits with status 0 when it located a tick, 1 when it could not, such as when a report was not reproduced or every hash in the common window agrees, and 2 for a usage error, an unreadable report, or reports of another version, game, or content. Programs can call `desync.Compare(a, b, limit)` for the same `Finding`.
+
+The same command compares two traces of one scripted run, which `enginetest.Trace` records on two targets or in two versions of a game: `go run ./cmd/desync -trace A.txt B.txt` prints the first tick and the first field that differ, and exits with 0 when they differ, 1 when they are equal, and 2 when a file is not a trace. The [testing guide](testing.md#compare-two-versions-tick-by-tick) shows how to record one.

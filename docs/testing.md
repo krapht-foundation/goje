@@ -160,6 +160,21 @@ For each tick from 1 to 300 the function advances the run and returns the scene,
 
 A deterministic game gives the same hash natively, under WebAssembly, and on linux/amd64, and that is the cheapest check that nothing in the rules depends on the machine. Run the tests for the packages that your game's rules live in.
 
+`cmd/verify` runs all three and prints one table. It is a Preview command, and until the next release you install it from the main branch:
+
+```sh
+go install github.com/krapht-foundation/goje/cmd/verify@main
+cd my-game && verify -wasm -amd64
+```
+```text
+TARGET       RESULT  DURATION  NOTE
+native       pass    600ms
+js/wasm      pass    2.4s
+linux/amd64  pass    18.2s
+```
+
+Without a flag it runs only the native target. `-wasm` adds the WebAssembly run, which needs Node and the `go_js_wasm_exec` helper that comes with the Go toolchain. `-amd64` adds the container run, which needs docker with a reachable daemon. It mounts your module read-only and runs the official `golang` image at the version of your `go.mod`, so it needs nothing from the Goje checkout, and it ignores a `go.work`. A target that you asked for and that cannot run is printed as `SKIPPED` with the reason, such as "Node is not on PATH", and the command exits with 1, because the game was not verified there. A `go.mod` that has a `replace` to a path on your machine is skipped on linux/amd64 for the same reason: the container cannot see the path. A failure shows the last 40 lines of that target's output under the table. Name packages to run fewer than `./...`, `-C DIR` to run in another module, and `-timeout` to change the 30 minutes that each target may take. The container run builds what `go.mod` says: a game that passes natively only because a `go.work` points at a newer Goje than the one in `go.mod` fails there, which is the build that a user of the game gets. The commands below are what `verify` runs.
+
 Natively:
 
 ```sh
@@ -186,7 +201,7 @@ These runs check the rules and the hashes. They do not run the browser or the wi
 
 ## Compare two versions tick by tick
 
-A pin tells you that a run ended in the same state, and a recording tells you that it passed through the same checkpoints. When you port a game to a new Goje version or refactor its rules, you want to know that every tick is the same, and when it is not, which tick and which value differ first. Two of the games that were ported to a new Goje version did this, by writing one test that records, for every tick of a scripted session, what the game exposes, and by running the same test on the old tree and the new one. No tool is needed:
+A pin tells you that a run ended in the same state, and a recording tells you that it passed through the same checkpoints. When you port a game to a new Goje version, refactor its rules, or move it to another target, you want to know that every tick is the same, and when it is not, which tick and which value differ first. `enginetest.Trace` records one line for each tick of a scripted run, and two traces compare with a plain `diff` or with `desync -trace`:
 
 ```go
 func TestTrace(t *testing.T) {
@@ -199,42 +214,126 @@ func TestTrace(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer rt.Stop()
-	var out strings.Builder
-	var frame enginetest.Counter
-	for i := range 600 {
-		if err := rt.Step(script(i)); err != nil {
-			t.Fatal(err)
-		}
-		hash, _ := rt.StateHash()
-		frame.Reset()
-		if err := rt.Draw(&frame); err != nil {
-			t.Fatal(err)
-		}
-		fmt.Fprintf(&out, "%d state=%016x calls=%d draw=%016x\n", i+1, hash, frame.Calls, frame.Hash())
+	inputs, err := enginetest.ParseScript("right:100 . space right:50 .:200")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(out.String()), 0o600); err != nil {
+	var tr enginetest.Trace
+	tr.Extra = func() []enginetest.Field { // Optional: values that you can read, so a difference names one.
+		return []enginetest.Field{{Name: "x", Value: strconv.Itoa(hero.X)}, {Name: "hp", Value: strconv.Itoa(hero.HP)}}
+	}
+	if err := tr.Run(rt, inputs); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := tr.Write(f); err != nil {
 		t.Fatal(err)
 	}
 }
 ```
 
-Run it before the change and after, with the output in two files, and compare them:
+The file starts with a header and then has one line for each tick:
+
+```text
+# goje trace 1
+tick=1 state=0000000000000002 calls=2 draw=04650ab7b87828c8 held=2 pressed=2 more=- morepressed=- pointer=- other=- x=2 hp=10
+```
+
+`state` is the scene's `StateHash`, `calls` and `draw` are the number of draw calls and the `Counter` hash of the frame that the scene draws after the tick, the next five fields are the input that the tick got, and your own fields come last. The text holds no time, address, or path, so two equal runs give equal files. Run the test before the change and after, or on two targets, with the output in two files, and compare them:
 
 ```sh
 TRACE_OUT=/tmp/before.txt go test -count=1 -run TestTrace ./game   # In the old tree.
 TRACE_OUT=/tmp/after.txt go test -count=1 -run TestTrace ./game    # In the new tree.
-diff /tmp/before.txt /tmp/after.txt && echo identical
+desync -trace /tmp/before.txt /tmp/after.txt
 ```
 
-Both trees need the test file: copy it into a checkout of the old version, which works when the test uses only the APIs that both versions have. The first line of `diff` is the first tick that differs. Choose what a line holds by what you want to promise:
+```text
+tick 1, field state: 0000000000000002, then 0000000000000003
+```
 
-- The state hash, for the rules. Add the fields that you can read directly, such as positions, health, and gold, so that a difference names a value and not only a number.
-- The draw call count and `Counter.Hash()`, for the picture. A game that repacks its atlas should hash the pixels that an image call samples and not its coordinates, as one trace did.
-- The camera, the selection, the queued messages, and the last cues played, for the presentation that is not in the hash.
+`desync -trace` names the first tick and the first field on which the traces differ: here the new rules moved the hero 3 pixels on the first tick where the old moved 2, so the state differs at tick 1. When the state agrees and only the `draw` field differs, the rules are the same and the drawing changed. It exits with 0 when the traces differ, 1 when they are equal, and 2 when a file is not a trace. `diff` works too, and its first line is the same tick. Both trees need the test file: copy it into a checkout of the old version, which works when the test uses only the APIs that both versions have. `ParseScript` writes the input of the session in one line, `right:30` for 30 ticks of the right arrow, `.:60` for 60 ticks with no key, `ctrl+a` for a chord; a key is pressed on the first tick that it is held after a tick that it was not, as a host reports it. A game that needs the mouse or a touch builds its `Input` values by hand and gives them to `Trace.Step`.
+
+Choose what a line holds by what you want to promise:
+
+- The state hash, for the rules. Add the fields that you can read directly, such as positions, health, and gold, so that a difference names a value and not only a number. Keep the names and their order the same on every tick.
+- The draw call count and `Counter.Hash()`, which are in every line, for the picture. A game that repacks its atlas should hash the pixels that an image call samples and not its coordinates, as one trace did, and put that hash in an `Extra` field.
+- The camera, the selection, the queued messages, and the last cues played, for the presentation that is not in the hash. Add them as `Extra` fields.
 
 Scripts that reach every screen are better than one long walk: one trace covered the camera keys, the wheel, a pinch, a drag, and the touch pad, and another the title, the pause menu, and the result screens. List the differences that you wanted, such as a menu that now repeats a held arrow, and check that the trace differs there and nowhere else. A run that stays equal on the first 1,500 ticks of two levels and on the bots' tables is strong evidence for a port.
 
-For hashes alone, `desync.Trace` plays a recording through a factory and returns the state after each tick, and `desync.FirstDifference` finds the first tick on which two lists of hashes differ. The [Example of `FirstDifference`](../engine/desync/example_test.go) shows a refactored scene that has a bug on its fourth tick. `Trace` stops at the first checkpoint that does not match, so the list of the scene that fails is shorter. The tool [`cmd/desync`](desync.md#compare-two-reports) does the same for the reports of two players.
+For hashes alone, `desync.Trace` plays a recording through a factory and returns the state after each tick, and `desync.FirstDifference` finds the first tick on which two lists of hashes differ. The [Example of `FirstDifference`](../engine/desync/example_test.go) shows a refactored scene that has a bug on its fourth tick. `Trace` stops at the first checkpoint that does not match, so the list of the scene that fails is shorter. The tool [`cmd/desync`](desync.md#compare-two-reports) also compares the reports of two players.
+
+## Take a screenshot without a window
+
+`shot` plays a game with scripted keys and writes a PNG of the last frame, so that you can look at the game on a machine with no display, or in a script. It is a Preview command, installed like `verify`, and it needs no change in your game as long as its `main` calls `platform.Run`:
+
+```sh
+go install github.com/krapht-foundation/goje/cmd/shot@main
+cd my-game
+shot -keys "enter . right:40 space" -ticks 120 -scale 2 -out play.png
+```
+
+`-keys` is the script that [`ParseScript`](#compare-two-versions-tick-by-tick) reads, and `-ticks` is the number of ticks to play: the length of the script when it is 0, fewer to cut the script, more to let the game run on after it. The optional argument is the game's main package, `.` by default, and the arguments after it go to the game. A command cannot read a scene out of another program, so `shot` runs `go run -tags goje_shot` on your game. With that tag, `platform.Run` draws the scene on an `enginetest.Raster` and writes the picture, instead of opening a window; without the tag it is the `Run` that you know, and nothing changes in a normal build. The build sets `CGO_ENABLED=0`, so it needs no C compiler and no display.
+
+Know what the picture is. It is the reference picture of `Raster`, so a GPU can differ from it at the edge of a quad by a step of a channel. It shows the frame after the last tick only, from keyboard input only: there is no mouse, touch, or gamepad script, and no sound. A game that reads a file or a flag in `main` does so as usual. And it is a way to look at the game, not a golden image: compare frames with `Counter.Hash`.
+
+When you want a picture after each screen, a few at different ticks, or a scene that your `main` does not hand to `platform.Run`, write a small program in the game, `cmd/shots/main.go`, that does the same with the engine. This is the recipe, which is what one of the ported games wrote for itself:
+
+```go
+// Command shots writes a picture of the game after each step of a script: go run ./cmd/shots OUTDIR
+package main
+
+import (
+	"image"
+	"log"
+	"os"
+	"path/filepath"
+
+	"github.com/krapht-foundation/goje/engine"
+	"github.com/krapht-foundation/goje/engine/enginetest"
+
+	"example.com/mygame/internal/game"
+)
+
+func main() {
+	cfg, factory, err := game.Setup(os.DirFS("assets")) // The code that main also calls.
+	if err != nil {
+		log.Fatal(err)
+	}
+	rt, err := engine.Start(factory)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer rt.Stop()
+	r := enginetest.NewRaster(cfg.Image.(*image.NRGBA), cfg.Width, cfg.Height, 2)
+	for _, step := range []struct{ name, keys string }{
+		{"title", "."}, {"play", "enter . right:40"}, {"jump", "space .:10"},
+	} {
+		inputs, err := enginetest.ParseScript(step.keys)
+		if err != nil {
+			log.Fatal(err)
+		}
+		for _, in := range inputs {
+			if err := rt.Step(in); err != nil {
+				log.Fatal(err)
+			}
+		}
+		r.Reset()
+		if err := rt.Draw(r); err != nil {
+			log.Fatal(err)
+		}
+		if err := r.SavePNG(filepath.Join(os.Args[1], step.name+".png")); err != nil {
+			log.Fatal(err)
+		}
+	}
+}
+```
+
+`enginetest.Play(factory, atlas, width, height, scale, inputs)` is the short form for one picture: it starts the scene, plays the inputs, and returns the `Raster`. Put the code that builds the `Config` and the factory in a function that `main` and `cmd/shots` both call, as the recipe does with `game.Setup`; `Config.Image` is an `image.Image`, and the recipe asserts the `*image.NRGBA` that `platform.Pack` returned. Tests can write the same pictures: set an environment variable such as `SHOT=play.png` and call `SavePNG`, as [the Raster section](#look-at-a-frame-with-enginetestraster) shows.
 
 ## Check your own tests by breaking the code
 
@@ -263,6 +362,8 @@ The first run saw the mutant and the second the real file. The keys of `Replace`
 | `replay.Verify` of a fixture | The recorded session still ends where it did, and passes each checkpoint. | A rule that the session never exercised. A recording without checkpoints proves nothing. |
 | `enginetest.Counter` | The scene made the same draw calls with the same arguments. | That the calls look right: a frame can have the same hash and be ugly, or have a different hash and look the same. |
 | `enginetest.Raster` | The scene draws about what the contract says, in the pixels you read. | The pixels of a GPU, which differ at an edge by a step of a channel, or the browser's scaling for the device pixel ratio. |
+| `enginetest.Trace` and `desync -trace` | Two runs agree on the state, the draw calls, and the input of every tick, or you are told the first tick and field that differ. | That the fields you left out agree: a trace is as wide as its `Extra` fields. The draw hash covers calls, not pixels. |
+| `shot` | What the Go code draws on the reference canvas after your keys. | What a GPU, a browser, or a display shows, and the mouse, touch, and sound. |
 | A recorded `SoundOutput` | The scene asked for the cue you expected, at the gain and pan you expected. | That a sound is audible, mixed at a good volume, or free of clicks. Nobody hears a headless test. |
 | WebAssembly and linux/amd64 runs | The deterministic rules agree on three targets. | The browser: WebGL, focus, the page's own keys, and the loading of assets. Neither run opens a window. |
 

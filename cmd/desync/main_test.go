@@ -72,3 +72,50 @@ func TestRun(t *testing.T) {
 		}
 	}
 }
+
+func TestRunTrace(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, text string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	const head = "# goje trace 1\n"
+	a := write("a.txt", head+"tick=1 state=01 draw=aa\ntick=2 state=02 draw=bb\n")
+	b := write("b.txt", head+"tick=1 state=01 draw=aa\ntick=2 state=02 draw=cc\n")
+	short := write("short.txt", head+"tick=1 state=01 draw=aa\n")
+	var out, errs bytes.Buffer
+	if code := run(
+		[]string{"-trace", a, b},
+		&out,
+		&errs,
+	); code != 0 ||
+		out.String() != "tick 2, field draw: bb, then cc\n" {
+		t.Fatalf("differing: run = %d\n%s%s", code, out.String(), errs.String())
+	}
+	out.Reset()
+	if code := run([]string{"-trace", a, short}, &out, &errs); code != 0 ||
+		out.String() != "tick 2, field tick: 2, then (end)\n" {
+		t.Fatalf("shorter: run = %d\n%s", code, out.String())
+	}
+	out.Reset()
+	if code := run(
+		[]string{"-trace", a, a},
+		&out,
+		&errs,
+	); code != 1 ||
+		!strings.Contains(out.String(), "equal: 2 ticks") {
+		t.Fatalf("equal: run = %d\n%s", code, out.String())
+	}
+	bad := write("bad.txt", "state=01\n")
+	for name, args := range map[string][]string{
+		"not a trace": {"-trace", a, bad}, "missing": {"-trace", a, filepath.Join(dir, "none.txt")}, "one file": {"-trace", a},
+	} {
+		errs.Reset()
+		if code := run(args, &out, &errs); code != 2 || errs.Len() == 0 {
+			t.Errorf("%s: run = %d, stderr %q", name, code, errs.String())
+		}
+	}
+}
