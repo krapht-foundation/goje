@@ -53,13 +53,15 @@ Version 2 adds an optional `autotile` path to a [tile set](tile-set-v1.md), and 
 
 ## Version 3
 
-Version 3 adds four optional fields, and a reader of version 3 reads versions 1 and 2 too. A reader of version 2 or earlier rejects a version 3 manifest by its version number. A manifest that does not use them stays version 1 or 2 and is unchanged.
+Version 3 adds six optional fields, and a reader of version 3 reads versions 1 and 2 too. A reader of version 2 or earlier rejects a version 3 manifest by its version number, and a reader of version 3 that predates a field rejects a manifest that has it as an unknown field, as v0.4.0 did for `tileLayers` and v0.5.0 does for `placementProps` and `levelProps`. A manifest that does not use them stays version 1 or 2 and is unchanged.
 
 | Field | Value |
 | --- | --- |
 | `levels` | An array of 1 to 16 distinct relative paths to level JSON documents, each as a `level` path is, in the order a game lists them. |
 | `placementKinds` | An array of 1 to 32 distinct placement kinds that the game uses, each with the shape of a kind. |
 | `zoneKinds` | An array of 1 to 32 distinct zone kinds that the game uses. |
+| `placementProps` | An object of 1 to 32 members, each a placement kind and the [props](level-v6.md#props) that kind may carry. See [declared props](#declared-props). |
+| `levelProps` | An object of 1 to 8 members, each a key of the [level's own props](level-v7.md) and its type. See [declared props](#declared-props). |
 | `tileLayers` | An object of 1 to 8 members, each a [tile layer](level-v5.md) name and the largest value, a JSON integer from 0 to 61, that a cell of that layer may hold. |
 
 - A version 3 manifest has `level` or `levels`, not both, and requires `ground` as before. With neither it is rejected as `missing field "level" or "levels"`. `level` keeps its meaning in every version, so a manifest with one `level` loads and reports errors exactly as before, and a version 1 or 2 manifest with `levels`, `placementKinds`, or `zoneKinds` is rejected as `field "NAME" needs project version 3`.
@@ -67,5 +69,26 @@ Version 3 adds four optional fields, and a reader of version 3 reads versions 1 
 - `project.Load` decodes every level, in order, and returns them as `Project.Levels`, each a `project.LoadedLevel` with its `Path` and `Board`. `Project.Level` is the first. A manifest with `level` has one entry. A level that fails is reported as `levels[i]: ...`, or as `level: ...` for a manifest with `level`, and `Load` returns no partial project.
 - When `placementKinds` or `zoneKinds` is present, `Load` checks every level with `Board.CheckKinds`: a placement or zone of another kind is reported as `levels[i]: "PATH": placement ID N: kind "KIND" is not one of the declared placement kinds`. A list that is absent is not checked. `Project.PlacementKinds` and `Project.ZoneKinds` return the lists, nil when absent. The decoder itself stays free of a game's kinds, as [ADR 0004](../decisions/0004-level-data-and-game-rules.md) says, so a level outside a project is checked with `levelcheck -placements KIND,... -zones KIND,...`.
 - When `tileLayers` is present, `Load` checks every level with `Board.CheckTileLayers`: a tile layer that the object does not name is reported as `levels[i]: "PATH": tile layer "NAME" is not one of the declared tile layers`, and the first cell above its layer's maximum, in row order, as `levels[i]: "PATH": tile layer "NAME": cell (X, Y) is V, above the declared maximum M`. A declared layer that a level lacks is not an error, and a level without tile layers always passes. A name that is not a kind identifier, a name listed twice, a maximum that is not a whole number from 0 to 61 (a decimal, an exponent form, a string, or a negative number), an empty object, more than 8 members, a repeated field, and a value that is not an object are invalid, and so is the field in a manifest of version 1 or 2, as `field "tileLayers" needs project version 3`. A reader of version 2 or earlier refuses every version 3 manifest by its version number, so a manifest without `tileLayers` and every existing file are unchanged, and a reader that does not know this field refuses a manifest that has it as an unknown field. `Project.TileLayers` returns the map, nil when absent. The decoder stays free of a game's values, as with the kinds, so a level outside a project is checked with `levelcheck -tiles NAME=MAX,...`.
-- `projectcheck` validates every level and reports each. `levelcheck -project PROJECT_DIR` checks the levels, and `levelcheck -project PROJECT_DIR LEVEL.json` checks one file, against the declared kinds and tile layers. A relative `LEVEL.json` is read from `PROJECT_DIR` first, and from the working directory when `PROJECT_DIR` has no such file; an absolute path is read as it is.
+- `projectcheck` validates every level and reports each. `levelcheck -project PROJECT_DIR` checks the levels, and `levelcheck -project PROJECT_DIR LEVEL.json...` checks those files, against the declared kinds, tile layers, and [props](#declared-props). A relative `LEVEL.json` is read from `PROJECT_DIR` first, and from the working directory when `PROJECT_DIR` has no such file; an absolute path is read as it is.
 - The tests cover each rejection above, each rejection of `tileLayers`, the check of every level against it, the order and paths of the levels, that a single `level` manifest of every version loads as before, and a fuzz test of `project.Load` with arbitrary manifests that checks it never accepts more than 16 levels or a level that breaks a declared kind.
+
+## Declared props
+
+A mistyped prop key, such as `ww` for `w`, decodes as a valid prop, so only the game's own parser would catch it. A version 3 manifest can declare the keys instead.
+
+```json
+{
+  "version": 3,
+  "levels": ["levels/one.json"],
+  "ground": "art/stone.png",
+  "placementKinds": ["box", "pig"],
+  "placementProps": {"box": {"w": "int", "h": "int", "material": "string"}},
+  "levelProps": {"title": "string"}
+}
+```
+
+- `placementProps` is an object of 1 to 32 members. Each name is a placement kind, distinct and of the shape of a kind, and each value is a declaration. `levelProps` is a declaration. A declaration is an object of 1 to 8 members, each a prop key, distinct and of the shape of a kind, with the type `"int"`, `"string"`, or `"bool"` as a JSON string.
+- An empty object, an empty declaration, a repeated name or key, a name that is not a kind identifier, another type, more members than the limit, a repeated field, and a value that is not an object are invalid, wherever each sits in the object. When `placementKinds` is present, a name in `placementProps` that it does not list is invalid. A version 1 or 2 manifest with either field is rejected as `field "NAME" needs project version 3`.
+- `project.Load` checks every level with `Board.CheckPlacementProps` and `Board.CheckLevelProps`. A placement of a kind that `placementProps` names may carry only the keys of its declaration, each with a value of the declared type, and is otherwise reported as `levels[i]: "PATH": placement ID N: kind "KIND": prop "KEY" is not one of the declared props`, or `... prop "KEY" is string, and the declaration says int`. The level's props are checked against `levelProps` the same way and reported as `level props: prop "KEY" ...`. A key that a placement leaves out is not an error, a kind that `placementProps` does not name is not checked, a level without root props passes, and a field that is absent checks nothing. `Project.PlacementProps` and `Project.LevelProps` return the declarations, nil when absent.
+- A reader that predates these fields rejects the manifest as an unknown field, so an older tool never accepts a level that the declaration would refuse. A manifest that does not use them keeps its bytes and its meaning.
+- The tests cover each rejection above, the check of every level, a level that the manifest does not list, a kind that is not declared, and a fuzz seed that checks `project.Load` never accepts a level that breaks a declaration.

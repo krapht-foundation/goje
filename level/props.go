@@ -222,3 +222,10 @@ func appendProps(data []byte, p Props) []byte {
 	data = append(data, p.text...)
 	return append(data, '}')
 }
+
+// appendRootProps writes the level's props object on its own line, after the other root fields.
+func appendRootProps(data []byte, p Props) []byte {
+	data = append(data, ",\n  \"props\": {"...)
+	data = append(data, p.text...)
+	return append(data, '}')
+}

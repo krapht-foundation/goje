@@ -47,7 +47,7 @@ A placement with props is written on one line as `{"id": N, "kind": "K", "x": X,
 
 ## Editing
 
-The [Level Builder](../docs/levels.md) opens a version 6 level and keeps every placement's props unchanged through each edit, move, change of kind, deletion with undo, and export, so a level that it opens and exports without edits has the same bytes. It does not show or edit props: they are edited in the JSON file or written from code. A prefab captured from a level leaves props out. `levelcheck`, `projectcheck`, and `project.Load` report a props problem as the decoder does. Checking a game's own keys against a declaration in `goje.json` is not part of this version.
+The [Level Builder](../docs/levels.md) opens a version 6 level and keeps every placement's props unchanged through each edit, move, change of kind, deletion with undo, and export, so a level that it opens and exports without edits has the same bytes. It does not show or edit props: they are edited in the JSON file or written from code. A prefab captured from a level leaves props out. `levelcheck`, `projectcheck`, and `project.Load` report a props problem as the decoder does. A game's own keys are checked against a declaration in `goje.json`, which the [project manifest](project-v1.md#declared-props) adds in a later release and which needs no change of this format.
 
 ## Generated levels
 
@@ -58,6 +58,10 @@ A game that generates its map, such as a dungeon floor from a seed, has no need 
 - Unit tests cover every rejection above, the byte round trip of a canonical version 6 file, that a level without props keeps its version and bytes, that file order does not change the written order, the limits of each value type, and that the error names the placement ID.
 - The level fuzz tests decode arbitrary input without a panic, check that no accepted level of an older version has props and none has more than 8, and re-encode whatever decodes to a document that decodes to the same placements.
 - Tests of `levelcheck` and `project.Load` check that a broken prop is reported with the placement's ID. A Level Builder test checks that opening and exporting a version 6 level gives the same bytes, and that a move, a change of kind, and an undo keep the props.
+
+## Later versions
+
+[Version 7](level-v7.md) adds a `props` object on the document root, for data that belongs to the level, such as a title. A version 6 reader rejects it by its version number.
 
 ## References
 

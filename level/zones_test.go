@@ -46,7 +46,7 @@ func TestDecodeRejectsInvalidZones(t *testing.T) {
 		{"version 1 with zones", `"version":2`, `"version":1`, "zones need version 2"},
 		{"misspelled zones field", `"zones":[`, `"xzones":[`, `unknown field "xzones"`},
 		{"missing zones", validV2, head + `}`, `missing field "zones"`},
-		{"version 5", `"version":2`, `"version":7`, "unsupported level version 7 (want 1 to 6)"},
+		{"version 5", `"version":2`, `"version":8`, "unsupported level version 8 (want 1 to 7)"},
 		{"duplicate zones field", `"zones":[`, `"zones":[],"zones":[`, `duplicate field "zones"`},
 		{"null zones", validV2, head + `,"zones":null}`, "expected"},
 		{"missing zone field", `"role":"solid",`, ``, `missing field "role"`},

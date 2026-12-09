@@ -17,6 +17,7 @@ type Document struct {
 	Layers     []string
 	Tiles      []TileLayer // Named per-cell integer grids; each is as large as Rows.
 	Anywhere   []string    // Placement kinds allowed on any cell, walls included.
+	Props      Props       // The level's own properties; any make the level version 7.
 }
 
 // Check reports the first rule that a reader would reject the document for.
@@ -51,6 +52,7 @@ func (doc Document) board() Board {
 	return Board{
 		rows: doc.Rows, placements: doc.Placements, zones: doc.Zones, sight: doc.Sight,
 		ground: doc.Ground, layers: doc.Layers, tiles: doc.Tiles, anywhere: doc.Anywhere,
+		props: doc.Props,
 	}
 }
 
@@ -73,7 +75,8 @@ func EncodeSight(rows []string, placements []Placement, zones []Zone, radius int
 }
 
 // EncodeDocument validates the document and writes the lowest version that
-// holds it: version 6 if a placement has props, version 5 if it has a tile layer
+// holds it: version 7 if the level has props, version 6 if a placement has props, version 5 if it
+// has a tile layer
 // or an anywhere kind, version 4 if it has a surface, a layer, or an object with a
 // layer; otherwise 3 with a sight radius, 2 with a zone, and 1 for terrain and
 // placements alone. It does not modify the document and returns no bytes on a
@@ -84,13 +87,14 @@ func EncodeDocument(doc Document) ([]byte, error) {
 	}
 	rows, placements, zones, sight := doc.Rows, doc.Placements, doc.Zones, doc.Sight
 	width := len(rows[0])
-	v6 := doc.board().hasProps()
+	v7 := doc.Props != Props{}
+	v6 := v7 || doc.board().hasProps()
 	v5 := v6 || len(doc.Tiles) != 0 || len(doc.Anywhere) != 0
 	v4 := v5 || len(doc.Ground) != 0 || len(doc.Layers) != 0 || doc.board().hasLayerField()
 
 	// Validation limits rows, kinds, roles, and layers to ASCII that needs no JSON
 	// escaping. Reserve the maximum per entry so emission never grows the buffer.
-	propBytes := 0
+	propBytes := len(doc.Props.text) + 16
 	for _, p := range placements {
 		propBytes += len(p.Props.text) + 12
 	}
@@ -100,6 +104,8 @@ func EncodeDocument(doc Document) ([]byte, error) {
 		)*200+len(doc.Layers)*36+len(doc.Tiles)*(len(rows)*(width+8)+64)+len(doc.Anywhere)*36)
 	version := byte('1')
 	switch {
+	case v7:
+		version = '7'
 	case v6:
 		version = '6'
 	case v5:
@@ -210,6 +216,9 @@ func EncodeDocument(doc Document) ([]byte, error) {
 	}
 	if len(doc.Anywhere) != 0 {
 		data = appendAnywhere(data, doc.Anywhere)
+	}
+	if v7 {
+		data = appendRootProps(data, doc.Props)
 	}
 	data = append(data, "\n}\n"...)
 	if len(data) > MaxBytes {

@@ -39,3 +39,30 @@ func ExampleNewProps() {
 	// version 6 block wood 4
 	// prop "hp": a value is an int, a string, or a bool
 }
+
+// A level carries its own props, such as a title, and a placement's checks use a declaration of
+// the keys and types that a game accepts.
+func ExampleBoard_CheckPlacementProps() {
+	props, _ := level.NewProps(map[string]any{"ww": 2})
+	title, _ := level.NewProps(map[string]any{"title": "Warm up"})
+	data, err := level.EncodeDocument(level.Document{
+		Rows:       []string{"..."},
+		Placements: []level.Placement{{ID: 1, Kind: "box", Props: props}},
+		Props:      title,
+	})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	board, err := level.Decode(strings.NewReader(string(data)))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	name, _ := board.Props().Text("title")
+	fmt.Println("version", board.Version(), name)
+	fmt.Println(board.CheckPlacementProps(map[string]map[string]string{"box": {"w": "int"}}))
+	// Output:
+	// version 7 Warm up
+	// placement ID 1: kind "box": prop "ww" is not one of the declared props
+}

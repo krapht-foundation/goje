@@ -164,6 +164,8 @@ func FuzzLoad(f *testing.F) {
 	f.Add(threeLevels + `,"placementKinds":["spawn"],"zoneKinds":["water"]}`)
 	f.Add(`{"version":3,"levels":[],"ground":"g.png"}`)
 	f.Add(`{"version":3,"level":"a.json","ground":"g.png","tileLayers":{"terrain":9,"x":0}}`)
+	f.Add(`{"version":3,"level":"a.json","ground":"g.png","placementProps":{"spawn":{"hp":"int"}},` +
+		`"levelProps":{"title":"string"}}`)
 	f.Fuzz(func(t *testing.T, manifest string) {
 		loaded, err := project.Load(gameFS(t, manifest))
 		if err != nil {
@@ -191,6 +193,10 @@ func FuzzLoad(f *testing.F) {
 				len(loaded.TileLayers) > 8 {
 				t.Fatalf("accepted a level that breaks the declared tile layers: %v", err)
 			}
+			if err := l.Board.CheckPlacementProps(loaded.PlacementProps); err != nil ||
+				l.Board.CheckLevelProps(loaded.LevelProps) != nil || len(loaded.PlacementProps) > 32 {
+				t.Fatalf("accepted a level that breaks the declared props: %v", err)
+			}
 		}
 	})
 }
@@ -213,4 +219,76 @@ func TestLoadKeepsPlacementProps(t *testing.T) {
 		Data: []byte(strings.Replace(props, `"hp":3`, `"hp":"x","hp":1`, 1)),
 	}
 	assertRejected(t, fsys, `placement ID 1: props: duplicate prop "hp"`)
+}
+
+const propsLevelFile = `{"version":7,"rows":["..."],"placements":[{"id":4,"kind":"box","x":0,"y":0,` +
+	`"props":{"material":"wood","w":2}}],"zones":[],"props":{"title":"Warm up"}}`
+
+func TestLoadChecksDeclaredProps(t *testing.T) {
+	files := func(extra, level string) fstest.MapFS {
+		fsys := gameFS(t, `{"version":3,"level":"p.json","ground":"g.png"`+extra+`}`)
+		fsys["p.json"] = &fstest.MapFile{Data: []byte(level)}
+		return fsys
+	}
+	const declared = `,"placementKinds":["box"],"placementProps":{"box":{"w":"int","material":"string"}},` +
+		`"levelProps":{"title":"string"}`
+	loaded, err := project.Load(files(declared, propsLevelFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.PlacementProps["box"]["w"] != "int" ||
+		loaded.PlacementProps["box"]["material"] != "string" ||
+		loaded.LevelProps["title"] != "string" {
+		t.Fatalf("declarations = %v, %v", loaded.PlacementProps, loaded.LevelProps)
+	}
+	loaded, err = project.Load(files("", propsLevelFile))
+	if err != nil || loaded.PlacementProps != nil || loaded.LevelProps != nil {
+		t.Fatalf("without the fields: %v, %v", loaded.PlacementProps, err)
+	}
+	for diagnostic, level := range map[string]string{
+		`placement ID 4: kind "box": prop "ww" is not one of the declared props`: strings.Replace(
+			propsLevelFile, `"w":2`, `"ww":2`, 1),
+		`placement ID 4: kind "box": prop "w" is string, and the declaration says int`: strings.Replace(
+			propsLevelFile, `"w":2`, `"w":"2"`, 1),
+		`level props: prop "titel" is not one of the declared props`: strings.Replace(
+			propsLevelFile, `"title"`, `"titel"`, 1),
+	} {
+		assertRejected(t, files(declared, level), `level: "p.json": `+diagnostic)
+	}
+	// A kind that the declaration does not name is not checked.
+	other := strings.Replace(propsLevelFile, `"kind":"box"`, `"kind":"crate"`, 1)
+	if _, err = project.Load(
+		files(strings.Replace(declared, `"placementKinds":["box"],`, "", 1), other),
+	); err != nil {
+		t.Fatalf("an undeclared kind: %v", err)
+	}
+}
+
+func TestManifestPropDeclarationRejections(t *testing.T) {
+	for declaration, diagnostic := range map[string]string{
+		`"placementProps":{}`:                                                       "placementProps needs 1 to 32 kinds",
+		`"placementProps":{"box":{}}`:                                               "placementProps box needs 1 to 8 props",
+		`"placementProps":{"box":{"w":"float"}}`:                                    `placementProps box w must be "int", "string", or "bool"`,
+		`"placementProps":{"box":{"w":3}}`:                                          `placementProps box w must be "int"`,
+		`"placementProps":{"box":{"W":"int"}}`:                                      "keys must each be a kind identifier",
+		`"placementProps":{"Box":{"w":"int"}}`:                                      "names must each be a kind identifier",
+		`"placementProps":{"box":{"w":"int","w":"int"}}`:                            `placementProps box lists "w" twice`,
+		`"placementProps":{"box":{"w":"int"},"box":{"h":"int"}}`:                    `placementProps lists "box" twice`,
+		`"placementProps":{"box":{"w":"int"}},"placementProps":{"box":{"w":"int"}}`: `duplicate field "placementProps"`,
+		`"placementProps":[]`:                                                       "placementProps",
+		`"levelProps":{}`:                                                           "levelProps needs 1 to 8 props",
+		`"levelProps":{"title":"text"}`:                                             `levelProps title must be "int", "string", or "bool"`,
+		`"levelProps":{"a":"int","b":"int","c":"int","d":"int","e":"int","f":"int","g":"int","h":"int","i":"int"}`: "levelProps holds at most 8 props",
+		`"placementKinds":["crate"],"placementProps":{"box":{"w":"int"}}`:                                          `placementProps declares "box", which is not one of the placementKinds`,
+	} {
+		assertRejected(
+			t,
+			gameFS(t, `{"version":3,"level":"a.json","ground":"g.png",`+declaration+`}`),
+			diagnostic,
+		)
+	}
+	for _, field := range []string{`"placementProps":{"box":{"w":"int"}}`, `"levelProps":{"title":"string"}`} {
+		assertRejected(t, gameFS(t, `{"version":2,"level":"a.json","ground":"g.png",`+field+`}`),
+			"needs project version 3")
+	}
 }

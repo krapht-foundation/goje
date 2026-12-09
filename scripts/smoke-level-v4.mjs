@@ -6,7 +6,7 @@
  * bytes, then edits it with one panel and checks the exact version 4 export and that undoing everything restores the
  * shipped bytes.
  *
- * The props phase opens a version 6 level whose placements have props and checks that an unchanged export, an export
+ * The props phase opens a version 7 level with props of its own and a version 6 level whose placements have props and checks that an unchanged export, an export
  * after adding a placement, and an export after undo keep them byte for byte.
  *
  * Usage: node scripts/smoke-level-v4.mjs [ground | layers | prefabs | props | all]
@@ -532,6 +532,18 @@ async function smokeProps(page, directory) {
   assert.equal(await downloadFrom(page, "#export"), added, "an edit must keep the props and the version");
   await page.locator("#undo").click();
   assert.equal(await downloadFrom(page, "#export"), propsLevel, "undo must restore the version 6 level");
+  // A version 7 level keeps the props of the level itself, last in the file.
+  const rootPropsLevel = propsLevel.replace("\"version\": 6", "\"version\": 7").replace("\n}\n", ",\n  \"props\": {\"par\": 3, \"title\": \"Warm up\"}\n}\n");
+  const rootPath = join(directory, "root-props.json");
+  await writeFile(rootPath, rootPropsLevel);
+  await choose(page, "open", rootPath);
+  assert.equal(await downloadFrom(page, "#export"), rootPropsLevel, "an unchanged version 7 level must export its own bytes");
+  await page.locator("#placement-kind").fill("crate");
+  await page.locator("#placement-x").fill("0");
+  await page.locator("#placement-y").fill("1");
+  await page.locator("#placement-add").click();
+  await page.locator("#undo").click();
+  assert.equal(await downloadFrom(page, "#export"), rootPropsLevel, "undo must restore the version 7 level");
 }
 
 const phases = process.argv[2] ?? "all";

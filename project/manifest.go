@@ -37,8 +37,12 @@ type manifest struct {
 	// tileLayers maps each declared tile layer to its largest value, or is nil when the manifest
 	// declares none.
 	tileLayers map[string]int
-	ground     string
-	autotile   string
+	// placementProps maps a placement kind to its declared prop keys and their types, and
+	// levelProps does the same for the level's own props. Each is nil when the manifest has none.
+	placementProps map[string]map[string]string
+	levelProps     map[string]string
+	ground         string
+	autotile       string
 	// autotileLayout is layoutSquare47, or empty for the 16-tile isometric set.
 	autotileLayout string
 	// groundSize is the declared ground size, or the zero Point when absent.
@@ -105,6 +109,24 @@ func decodeManifest(r io.Reader) (manifest, error) {
 				return manifest{}, layersErr
 			}
 			result.tileLayers = layers
+		case "placementProps":
+			if result.placementProps != nil {
+				return manifest{}, errors.New(`duplicate field "placementProps"`)
+			}
+			declared, propsErr := readPlacementProps(decoder)
+			if propsErr != nil {
+				return manifest{}, propsErr
+			}
+			result.placementProps = declared
+		case "levelProps":
+			if result.levelProps != nil {
+				return manifest{}, errors.New(`duplicate field "levelProps"`)
+			}
+			declared, propsErr := readPropTypes(decoder, "levelProps")
+			if propsErr != nil {
+				return manifest{}, propsErr
+			}
+			result.levelProps = declared
 		case "placementKinds", "zoneKinds":
 			name, dest := "placementKinds", &result.placementKinds
 			if field == "zoneKinds" {
@@ -173,9 +195,19 @@ func decodeManifest(r io.Reader) (manifest, error) {
 		for field, set := range map[string]bool{
 			"levels": result.levels != nil, "placementKinds": result.placementKinds != nil,
 			"zoneKinds": result.zoneKinds != nil, "tileLayers": result.tileLayers != nil,
+			"placementProps": result.placementProps != nil, "levelProps": result.levelProps != nil,
 		} {
 			if set {
 				return manifest{}, fmt.Errorf("field %q needs project version 3", field)
+			}
+		}
+	}
+	if result.placementKinds != nil {
+		for kind := range result.placementProps {
+			if !slices.Contains(result.placementKinds, kind) {
+				return manifest{}, fmt.Errorf(
+					"placementProps declares %q, which is not one of the placementKinds", kind,
+				)
 			}
 		}
 	}
@@ -327,6 +359,82 @@ func readTileLayers(decoder *json.Decoder) (map[string]int, error) {
 		return nil, fmt.Errorf("tileLayers needs 1 to %d layers", level.MaxTileLayers)
 	}
 	return layers, nil
+}
+
+// readPlacementProps reads {"KIND": {"KEY": "TYPE", ...}, ...}: 1 to maxKinds distinct kinds, each
+// with the prop declaration that readPropTypes reads.
+func readPlacementProps(decoder *json.Decoder) (map[string]map[string]string, error) {
+	if err := readDelimiter(decoder, '{'); err != nil {
+		return nil, fmt.Errorf("placementProps: %w", err)
+	}
+	declared := map[string]map[string]string{}
+	for decoder.More() {
+		name, err := decoder.Token()
+		if err != nil {
+			return nil, fmt.Errorf("read placementProps field: %w", err)
+		}
+		kind, isString := name.(string)
+		if !isString || !level.ValidKind(kind) {
+			return nil, fmt.Errorf("placementProps names must each be a kind identifier, got %.64q", kind)
+		}
+		if _, dup := declared[kind]; dup {
+			return nil, fmt.Errorf("placementProps lists %q twice", kind)
+		}
+		if len(declared) == maxKinds {
+			return nil, fmt.Errorf("placementProps holds at most %d kinds", maxKinds)
+		}
+		if declared[kind], err = readPropTypes(decoder, "placementProps "+kind); err != nil {
+			return nil, err
+		}
+	}
+	if err := readDelimiter(decoder, '}'); err != nil {
+		return nil, fmt.Errorf("placementProps: %w", err)
+	}
+	if len(declared) == 0 {
+		return nil, fmt.Errorf("placementProps needs 1 to %d kinds", maxKinds)
+	}
+	return declared, nil
+}
+
+// readPropTypes reads {"KEY": "TYPE", ...}: 1 to level.MaxProps distinct keys, each a kind
+// identifier, with the type "int", "string", or "bool".
+func readPropTypes(decoder *json.Decoder, field string) (map[string]string, error) {
+	if err := readDelimiter(decoder, '{'); err != nil {
+		return nil, fmt.Errorf("%s: %w", field, err)
+	}
+	types := map[string]string{}
+	for decoder.More() {
+		name, err := decoder.Token()
+		if err != nil {
+			return nil, fmt.Errorf("read %s field: %w", field, err)
+		}
+		key, isString := name.(string)
+		if !isString || !level.ValidKind(key) {
+			return nil, fmt.Errorf("%s keys must each be a kind identifier, got %.64q", field, key)
+		}
+		if _, dup := types[key]; dup {
+			return nil, fmt.Errorf("%s lists %q twice", field, key)
+		}
+		if len(types) == level.MaxProps {
+			return nil, fmt.Errorf("%s holds at most %d props", field, level.MaxProps)
+		}
+		value, err := decoder.Token()
+		if err != nil {
+			return nil, fmt.Errorf("%s %s: %w", field, key, err)
+		}
+		valueType, ok := value.(string)
+		if !ok || (valueType != "int" && valueType != "string" && valueType != "bool") {
+			return nil, fmt.Errorf(`%s %s must be "int", "string", or "bool"`, field, key)
+		}
+		types[key] = valueType
+	}
+	if err := readDelimiter(decoder, '}'); err != nil {
+		return nil, fmt.Errorf("%s: %w", field, err)
+	}
+	if len(types) == 0 {
+		return nil, fmt.Errorf("%s needs 1 to %d props", field, level.MaxProps)
+	}
+	return types, nil
 }
 
 // readStrings reads a JSON array of 1 to limit distinct strings that all satisfy valid.

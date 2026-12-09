@@ -1,8 +1,9 @@
 //go:build !wasm
 
-// Command levelcheck validates a Goje level. Without flags it applies the reference courtyard's
-// rules: one scout and one lookout, and no other placement. With -placements, -zones, or -project
-// it applies a game's own kinds instead.
+// Command levelcheck validates Goje levels. Without flags it checks the level format only. With
+// -placements, -zones, -tiles, or -project it also applies a game's own kinds, and with
+// -courtyard it applies the reference courtyard's rules: one scout and one lookout, and no other
+// placement.
 package main
 
 import (
@@ -20,15 +21,18 @@ import (
 	"github.com/krapht-foundation/goje/project"
 )
 
-const usage = `usage: levelcheck LEVEL.json
-       levelcheck [-placements KIND,...] [-zones KIND,...] [-tiles NAME=MAX,...] LEVEL.json
-       levelcheck -project PROJECT_DIR [LEVEL.json]
-Without flags a level is checked against the reference courtyard's rules (one scout and one lookout).
--placements and -zones check a level against a game's own kinds. -tiles declares the tile layers of
-a game and the largest value, from 0 to 61, that a cell of each may hold; a level with another layer,
-or a larger value, is refused. -project checks LEVEL.json, or every level of the project when there
-is none, against the kinds and tile layers that its goje.json declares. A relative LEVEL.json is
-read from PROJECT_DIR, or, when PROJECT_DIR has no such file, from the working directory.`
+const usage = `usage: levelcheck FILE...
+       levelcheck [-placements KIND,...] [-zones KIND,...] [-tiles NAME=MAX,...] FILE...
+       levelcheck -courtyard FILE...
+       levelcheck -project PROJECT_DIR [FILE...]
+Without flags every FILE is checked against the level format only. -placements and -zones check
+levels against a game's own kinds. -tiles declares the tile layers of a game and the largest value,
+from 0 to 61, that a cell of each may hold; a level with another layer, or a larger value, is
+refused. -project checks each FILE, or every level of the project when there is none, against the
+kinds, tile layers, and props that its goje.json declares. A relative FILE is read from
+PROJECT_DIR, or, when PROJECT_DIR has no such file, from the working directory. -courtyard checks
+against the reference courtyard's rules (one scout and one lookout). Every file is checked, and
+the exit status is 1 when any fails.`
 
 func main() {
 	flags := flag.NewFlagSet("levelcheck", flag.ContinueOnError)
@@ -36,30 +40,42 @@ func main() {
 	zones := flags.String("zones", "", "comma-separated zone kinds the game uses")
 	tiles := flags.String("tiles", "", "comma-separated NAME=MAX tile layers the game uses")
 	dir := flags.String("project", "", "project directory whose goje.json declares the kinds")
+	courtyardRules := flags.Bool("courtyard", false, "apply the reference courtyard's rules")
 	flags.Usage = func() { fmt.Fprintln(os.Stderr, usage) }
 	if err := flags.Parse(os.Args[1:]); err != nil {
 		os.Exit(2)
 	}
 	own := *placements != "" || *zones != "" || *tiles != ""
-	if (*dir != "" && own) || flags.NArg() > 1 || (flags.NArg() == 0 && *dir == "") ||
-		(own && flags.NArg() != 1) {
+	if (*dir != "" && (own || *courtyardRules)) || (own && *courtyardRules) ||
+		(flags.NArg() == 0 && *dir == "") {
 		flags.Usage()
 		os.Exit(2)
 	}
-	var err error
-	switch {
-	case *dir != "":
-		err = checkProject(*dir, flags.Arg(0), os.Stdout)
-	case own:
-		var maxima map[string]int
-		if maxima, err = parseTileLayers(*tiles); err == nil {
-			err = checkKinds(flags.Arg(0), split(*placements), split(*zones), maxima, os.Stdout)
-		}
-	default:
-		err = check(flags.Arg(0), os.Stdout)
-	}
+	maxima, err := parseTileLayers(*tiles)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "levelcheck: %v\n", err)
+		os.Exit(1)
+	}
+	failed := false
+	report := func(err error) {
+		if err != nil {
+			failed = true
+			fmt.Fprintf(os.Stderr, "levelcheck: %v\n", err)
+		}
+	}
+	switch {
+	case *dir != "":
+		report(checkProject(*dir, flags.Args(), os.Stdout, report))
+	case *courtyardRules:
+		for _, path := range flags.Args() {
+			report(check(path, os.Stdout))
+		}
+	default:
+		for _, path := range flags.Args() {
+			report(checkKinds(path, split(*placements), split(*zones), maxima, os.Stdout))
+		}
+	}
+	if failed {
 		os.Exit(1)
 	}
 }
@@ -160,7 +176,9 @@ func checkKinds(
 	return describe(out, path, board)
 }
 
-func checkProject(directory, path string, out io.Writer) (err error) {
+// checkProject checks each of paths, or every level of the project when there are none, and
+// passes the failure of each file to report. It returns the failure of the project itself.
+func checkProject(directory string, paths []string, out io.Writer, report func(error)) (err error) {
 	root, err := os.OpenRoot(directory)
 	if err != nil {
 		return fmt.Errorf("open project root: %w", err)
@@ -172,7 +190,7 @@ func checkProject(directory, path string, out io.Writer) (err error) {
 	if err != nil {
 		return fmt.Errorf("%s: %w", directory, err)
 	}
-	if path == "" {
+	if len(paths) == 0 {
 		for _, l := range loaded.Levels {
 			if descErr := describe(out, directory+"/"+l.Path, l.Board); descErr != nil {
 				return descErr
@@ -180,6 +198,13 @@ func checkProject(directory, path string, out io.Writer) (err error) {
 		}
 		return nil
 	}
+	for _, path := range paths {
+		report(checkOne(directory, path, loaded, out))
+	}
+	return nil
+}
+
+func checkOne(directory, path string, loaded project.Project, out io.Writer) error {
 	path = levelPath(directory, path)
 	board, err := decode(path, level.Decode)
 	if err != nil {
@@ -189,6 +214,12 @@ func checkProject(directory, path string, out io.Writer) (err error) {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	if err := board.CheckTileLayers(loaded.TileLayers); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	if err := board.CheckPlacementProps(loaded.PlacementProps); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	if err := board.CheckLevelProps(loaded.LevelProps); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	return describe(out, path, board)

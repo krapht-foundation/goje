@@ -35,7 +35,13 @@ type Project struct {
 	// cells may hold, and is nil when the manifest declares none. Load has already checked every
 	// level against it. The caller owns the map.
 	TileLayers map[string]int
-	Ground     image.Image
+	// PlacementProps maps a placement kind to the prop keys that a version 3 manifest declares for
+	// it, each with the type "int", "string", or "bool", and is nil when the manifest declares
+	// none. LevelProps does the same for the level's own props. Load has already checked every
+	// level against them. The caller owns the maps.
+	PlacementProps map[string]map[string]string
+	LevelProps     map[string]string
+	Ground         image.Image
 	// GroundSize is the size of Ground in pixels: the manifest's groundSize,
 	// or 32 × 16 when it has none.
 	GroundSize image.Point
@@ -72,6 +78,12 @@ func Load(root fs.FS) (Project, error) {
 		if layerErr := board.CheckTileLayers(manifest.tileLayers); layerErr != nil {
 			return Project{}, fmt.Errorf("%s: %q: %w", prefix, path, layerErr)
 		}
+		if propsErr := board.CheckPlacementProps(manifest.placementProps); propsErr != nil {
+			return Project{}, fmt.Errorf("%s: %q: %w", prefix, path, propsErr)
+		}
+		if propsErr := board.CheckLevelProps(manifest.levelProps); propsErr != nil {
+			return Project{}, fmt.Errorf("%s: %q: %w", prefix, path, propsErr)
+		}
 		levels[i] = LoadedLevel{Path: path, Board: board}
 	}
 	ground, err := readRegular(root, manifest.ground, func(r io.Reader) (image.Image, error) {
@@ -83,7 +95,8 @@ func Load(root fs.FS) (Project, error) {
 	loaded := Project{
 		Level: levels[0].Board, Levels: levels, Ground: ground, GroundSize: manifest.groundSize,
 		PlacementKinds: manifest.placementKinds, ZoneKinds: manifest.zoneKinds,
-		TileLayers: manifest.tileLayers,
+		TileLayers: manifest.tileLayers, PlacementProps: manifest.placementProps,
+		LevelProps: manifest.levelProps,
 	}
 	if manifest.autotile != "" && manifest.autotileLayout != "" {
 		set, err := readRegular(root, manifest.autotile, func(r io.Reader) (tile.SquareSet, error) {

@@ -32,6 +32,8 @@ type Document struct {
 	// The tile layers are as large as the board, which an edit never resizes.
 	tiles    []level.TileLayer
 	anywhere []string
+	// props is the level's own version 7 props, kept and exported without editing.
+	props    level.Props
 	library  libraryState
 	brush    byte
 	stroke   []int
@@ -60,6 +62,7 @@ func (d *Document) Open(r io.Reader) error {
 		ground:     slices.Collect(board.Surfaces()),
 		layers:     board.Layers(),
 		anywhere:   board.Anywhere(),
+		props:      board.Props(),
 		library:    d.library, // The library belongs to the session, not to the level.
 	}
 	for _, name := range board.TileLayers() {
@@ -207,5 +210,6 @@ func (d *Document) document() level.Document {
 	return level.Document{
 		Rows: rows, Placements: d.placements, Zones: d.zones, Sight: d.sight,
 		Ground: d.ground, Layers: d.layers, Tiles: d.tiles, Anywhere: d.anywhere,
+		Props: d.props,
 	}
 }
