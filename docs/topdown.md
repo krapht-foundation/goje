@@ -1,6 +1,8 @@
 # Make a top-down game
 
-This guide is for a game on a square grid, seen from above, with a camera that scrolls over a level larger than the screen. Goje's packages were first shaped by isometric games, but nothing in the simulation requires a projection. A flat game needs a few conventions and a few short recipes, which this guide gives. Every snippet was compiled, and the ones that can run headlessly were run. The camera, the visible cells, the draw order, and the clips by facing are in [`engine/view`](tilemaps.md), [`engine/autotile`](tilemaps.md#join-terrains-with-an-autotile), and [`sprite/anim`](tilemaps.md#play-clips-by-action-and-facing), with the [tile map guide](tilemaps.md).
+This guide is for a game on a square grid, seen from above, with a camera that scrolls over a level larger than the screen. Goje's packages were first shaped by isometric games, but nothing in the simulation requires a projection. A flat game needs a few conventions and a few short recipes, which this guide gives. Every snippet was compiled, and the ones that can run headlessly were run.
+
+To start with a title, a pause menu, a settings screen that rebinds the keys, a walk through a room with walls and pickups, and a test that pins a hash of a run, write the [template](first-game.md#start-from-a-template-for-a-genre) with `goje new -template topdown my-game`. It is one screen wide and has no camera; this guide shows what to add when the room grows. The camera, the visible cells, the draw order, and the clips by facing are in [`engine/view`](tilemaps.md), [`engine/autotile`](tilemaps.md#join-terrains-with-an-autotile), and [`sprite/anim`](tilemaps.md#play-clips-by-action-and-facing), with the [tile map guide](tilemaps.md).
 
 ## Choose the vertical ranges once
 

@@ -4,7 +4,7 @@
 
 ## Build
 
-Run the command from your game's module, which requires Goje, so that the tool and the engine come from the same version. [Create the game with `goje new`](first-game.md), which requires the release of the tool that you installed. To get a `goje` executable once, run `go install github.com/krapht-foundation/goje/cmd/goje@v0.4.0`, or `go build -o goje github.com/krapht-foundation/goje/cmd/goje` from that module; every `go run github.com/krapht-foundation/goje/cmd/goje` command below can then be shortened to `goje`.
+Run the command from your game's module, which requires Goje, so that the tool and the engine come from the same version. [Create the game with `goje new`](first-game.md), which requires the release of the tool that you installed. Every game that `goje new` writes has a `Makefile` whose targets `check`, `build`, `serve`, and `package` run the commands below; `make help` lists them. To get a `goje` executable once, run `go install github.com/krapht-foundation/goje/cmd/goje@v0.4.0`, or `go build -o goje github.com/krapht-foundation/goje/cmd/goje` from that module; every `go run github.com/krapht-foundation/goje/cmd/goje` command below can then be shortened to `goje`.
 
 ```sh
 go run github.com/krapht-foundation/goje/cmd/goje build -name my-game -version 1.0.0

@@ -34,6 +34,7 @@ The table lists every package. A row with `/...` stands for every package below 
 
 | Package | Tier | Note |
 | --- | --- | --- |
+| `art` | Preview | Pixel pictures, sprite sheet packing, and the 47-variant autotile sheet, for art that a generator draws in code. |
 | `assets` | Stable | Asset manifest, checks, and reloading. |
 | `audio` | Stable | Mixer, cues, and music. |
 | `audio/synth` | Preview | Tones, noise, envelopes, mixing, pitch variants, and melodies for cues and music built in code. |
@@ -48,7 +49,7 @@ The table lists every package. A row with `/...` stands for every package below 
 | `engine/desync` | Preview | State naming, traces, and report comparison. |
 | `engine/dynamics` | Preview | Velocity, mass, friction, and sleep. |
 | `engine/effects` | Stable | Particles, shake, and flash. |
-| `engine/enginetest` | Preview | Test support: a canvas that counts and hashes draw calls, and a software canvas that draws a frame into an image. |
+| `engine/enginetest` | Preview | Test support: a canvas that counts and hashes draw calls, a software canvas that draws a frame into an image, a per-tick trace of a run, and a key script. |
 | `engine/fixed` | Stable | Fixed-point numbers. |
 | `engine/flow` | Stable | Screen stack and settings. |
 | `engine/flutter` | Preview | Cosmetic swarms of butterflies and fireflies. |
@@ -86,7 +87,7 @@ The table lists every package. A row with `/...` stands for every package below 
 | `update` | Stable | Signed update checks and installs. |
 | `cmd/goje` | Stable | The `goje` command, its subcommands and flags. |
 | `cmd/collidebench` | Preview | Benchmark command. |
-| `cmd/desync` | Preview | Desync report comparison command. |
+| `cmd/desync` | Preview | Desync report and trace comparison command. |
 | `cmd/dynamicsbench` | Preview | Benchmark command. |
 | `cmd/fontcheck` | Preview | Font check command. |
 | `cmd/fonteditor` | Preview | Browser Font Editor. |
@@ -99,6 +100,7 @@ The table lists every package. A row with `/...` stands for every package below 
 | `cmd/projectcheck` | Preview | Project check command. |
 | `cmd/relay` | Preview | The relay server. |
 | `cmd/relayload` | Preview | Relay load command. |
+| `cmd/shot` | Preview | Headless screenshot command. |
 | `cmd/skirmishbench` | Preview | Benchmark command. |
 | `cmd/soundmaker` | Preview | Browser Sound Maker. |
 | `cmd/spritecheck` | Preview | Sprite check command. |
@@ -106,9 +108,12 @@ The table lists every package. A row with `/...` stands for every package below 
 | `cmd/syscheck` | Preview | System check command. |
 | `cmd/tilecheck` | Preview | Tile check command. |
 | `cmd/tilemaker` | Preview | Browser Tile Maker. |
+| `cmd/verify` | Preview | Cross-target test command. |
 | `cmd/relay/relay` | Not covered | The relay's library code. |
 | `internal/...` | Not covered | Private to Goje. |
 | `examples/...` | Not covered | Reference games such as Beacon and Hero. Read them, and copy from them, but do not import them. |
+
+The source that `goje new -template topdown` writes is covered by no promise: it is yours once it is written, and a release may write a different game. The `-template` flag and its value `topdown` are part of the Stable `goje` command, and a later release may add values.
 
 A command that builds only for the browser, such as the editors, appears in `go list` only for `GOOS=js GOARCH=wasm`. A test keeps this table and `go list ./...` in agreement, so a new package cannot be added without a tier.
 

@@ -9,6 +9,7 @@ If you are starting, read [Start your first game](first-game.md) and the [tutori
 | I want to | Package | Read | Import |
 | --- | --- | --- | --- |
 | Make a new game from a template | the `goje` command | [Start your first game](first-game.md) | `go install github.com/krapht-foundation/goje/cmd/goje@v0.4.0` |
+| Start a top-down game with a title, a pause menu, a settings screen that rebinds keys, a scene test with a pinned hash, and a `Makefile` | the `goje new -template topdown` command | [Start from a template for a genre](first-game.md#start-from-a-template-for-a-genre) | `goje new -template topdown my-game` |
 | Write a scene: `Enter`, `Update`, `Draw`, `Exit` | `engine` | [Runtime guide](runtime.md#run-a-scene-without-a-window) | `github.com/krapht-foundation/goje/engine` |
 | Open a window on desktop and in the browser | `platform` | [Launch a graphical scene](runtime.md#launch-a-graphical-scene) | `github.com/krapht-foundation/goje/platform` |
 | Show frames per second and update time while I develop | `platform` (`DevOverlay`) | [Development overlay](runtime.md#development-overlay) | `github.com/krapht-foundation/goje/platform` |
@@ -71,6 +72,7 @@ If you are starting, read [Start your first game](first-game.md) and the [tutori
 | Choose a clip by action and facing for a character | `sprite/anim` | [Play clips by action and facing](tilemaps.md#play-clips-by-action-and-facing) | `github.com/krapht-foundation/goje/sprite/anim` |
 | Add animals as a table of states | `engine/critter` | [Add animals and ambient creatures](creatures.md) | `github.com/krapht-foundation/goje/engine/critter` |
 | Add butterflies and fireflies that stay out of the state | `engine/flutter` | [Butterflies and fireflies](creatures.md#butterflies-and-fireflies) | `github.com/krapht-foundation/goje/engine/flutter` |
+| Draw pixel art, pack sprite sheets and their clips, and generate the 47 tiles of an autotile in code | `art` | [Draw pixel art in code](pixel-art.md) | `github.com/krapht-foundation/goje/art` |
 | Draw pixel art, sprite sheets, and clips in the browser | the browser tools | [Draw pixel art in the browser](playground.md#draw-pixel-art-in-the-browser) | |
 
 ## Particles and effects
@@ -139,8 +141,10 @@ If you are starting, read [Start your first game](first-game.md) and the [tutori
 | Know what to put in a state hash | `engine/statefields` | [What to put in a hash](replays.md#what-to-put-in-a-hash) | `github.com/krapht-foundation/goje/engine/statefields` |
 | Test a scene, a run, a frame, and a recording | `engine/enginetest`, `engine/replay` | [Test a Goje game](testing.md) | `github.com/krapht-foundation/goje/engine/enginetest` |
 | Pin a hash and run it under WebAssembly and on linux/amd64 | | [Test a Goje game](testing.md#run-the-tests-on-every-target) | |
+| Run the tests on native, WebAssembly, and linux/amd64 and get one table | `cmd/verify` | [Run the tests on every target](testing.md#run-the-tests-on-every-target) | `go install github.com/krapht-foundation/goje/cmd/verify@main` |
 | Find the tick and the field where two runs part | `engine/desync` | [Find a desync](desync.md) | `github.com/krapht-foundation/goje/engine/desync` |
-| Compare two refactor versions tick by tick | `engine/desync` | [Compare two versions tick by tick](testing.md#compare-two-versions-tick-by-tick) | `github.com/krapht-foundation/goje/engine/desync` |
+| Record a run tick by tick and find the first tick and field where two runs differ | `engine/enginetest`, `cmd/desync` | [Compare two versions tick by tick](testing.md#compare-two-versions-tick-by-tick) | `github.com/krapht-foundation/goje/engine/enginetest` |
+| Write a PNG of a game after scripted keys, without a window | `cmd/shot`, `engine/enginetest` | [Take a screenshot without a window](testing.md#take-a-screenshot-without-a-window) | `go install github.com/krapht-foundation/goje/cmd/shot@main` |
 | Check that a walker agrees with the hash | `engine/desync` | [Check the walker against the hash](desync.md#check-the-walker-against-the-hash) | `github.com/krapht-foundation/goje/engine/desync` |
 
 ## Online play

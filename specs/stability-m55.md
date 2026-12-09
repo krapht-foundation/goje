@@ -23,10 +23,12 @@ Every package in the module that is not under `internal/` belongs to exactly one
 | Tier | Packages | Promise |
 | --- | --- | --- |
 | Stable | `engine`, `engine/action`, `engine/collide`, `engine/effects`, `engine/fixed`, `engine/flow`, `engine/gmath`, `engine/grid`, `engine/lockstep`, `engine/replay`, `engine/rng`, `engine/save`, `assets`, `audio`, `diagnostics`, `font`, `level`, `locale`, `netlink`, `platform`, `project`, `sprite`, `tile`, `ui`, `update`, and the subcommands and flags of `cmd/goje` | An incompatible change needs a deprecation in an earlier release and lands in a minor release, with a note. |
-| Preview | `audio/synth`, `engine/autotile`, `engine/critter`, `engine/curve`, `engine/daycycle`, `engine/desync`, `engine/dynamics`, `engine/enginetest`, `engine/flutter`, `engine/gfx`, `engine/inventory`, `engine/matchlog`, `engine/ode`, `engine/rigid`, `engine/ring`, `engine/rollback`, `engine/statefields`, `engine/steer`, `engine/view`, `engine/vision`, `netlink/ws`, `sprite/anim`, `ui/slots`, `ui/toast`, `ui/touchpad`, and every command under `cmd/` other than `cmd/goje` | May change in any minor release, with a note. |
+| Preview | `art`, `audio/synth`, `engine/autotile`, `engine/critter`, `engine/curve`, `engine/daycycle`, `engine/desync`, `engine/dynamics`, `engine/enginetest`, `engine/flutter`, `engine/gfx`, `engine/inventory`, `engine/matchlog`, `engine/ode`, `engine/rigid`, `engine/ring`, `engine/rollback`, `engine/statefields`, `engine/steer`, `engine/view`, `engine/vision`, `netlink/ws`, `sprite/anim`, `ui/slots`, `ui/toast`, `ui/touchpad`, and every command under `cmd/` other than `cmd/goje` | May change in any minor release, with a note. |
 | Not covered | `internal/...`, `examples/...`, `cmd/relay/relay`, and any other package under `cmd/` that is not `package main` | No promise. |
 
 A package may move from Preview to Stable in a minor release, and never the other way. A package that is Stable is not removed without a deprecation.
+
+The flags of `goje new` are Stable, including `-template` and its value `topdown`, and a later release may add values. The source that a template writes is not covered: it is the game's own once written, and a release may write a different one.
 
 ### What an incompatible change is
 
@@ -99,7 +101,7 @@ A production channel is the [M18 channel](update-m18.md) for a game that real pl
 
 - The tier test, and a test of it with a package added and removed in a scratch table.
 - `make api-check` against an earlier commit of this repository as `BASE`, with an unchanged tree, with a symbol removed from a Stable package in a scratch worktree, with a symbol added, and with a change in a Preview package.
-- `go test ./cmd/goje` covers that `goje new` writes no `replace` and Goje's minimum `go` line when built with a version, and keeps the `-replace` path.
+- `go test ./cmd/goje` covers that `goje new` writes no `replace` and Goje's minimum `go` line when built with a version, and keeps the `-replace` path. It also writes the `topdown` template, whose name has a hyphen that its saved settings cannot hold, vets and tests that game on the desktop, vets it and compiles its tests for WebAssembly, and checks that `-template` refuses an unknown value and refuses to combine with `-empty`.
 - The rehearsal of `scripts/smoke-goje-new-release.sh` against a local git mirror of a temporary tag in a temporary clone, with the tag and the clone removed afterward.
 - The list above run on the current commit, with each answer recorded in the RFC.
 - `make docs-check` passes, the checks of M1 to M54 pass, and the pinned hashes are unchanged.
