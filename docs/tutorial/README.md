@@ -18,13 +18,13 @@ The times are estimates for a person who reads each lesson and runs its commands
 You need the Go version in Goje's [`go.mod`](../../go.mod), which is Go 1.27.4 or newer, and a clone of the Goje repository at the release that the lessons were written for:
 
 ```sh
-git clone --depth 1 --branch v0.4.0 https://github.com/krapht-foundation/goje.git
+git clone --depth 1 --branch v0.5.0 https://github.com/krapht-foundation/goje.git
 cd goje
 ```
 
 The programs live in the checkout, in `examples/tutorial`, and each lesson names its own directory. They are part of the Goje module, so you run them from the repository root with `go run ./examples/tutorial/stepN`, where `N` is the lesson's number, and you need no `go.mod` of your own. A desktop window needs cgo, a C compiler, and a graphics driver with OpenGL 3.3, and Linux needs the X11 and OpenGL development libraries, as the [playground guide](../playground.md#prerequisites) lists. For the web, the lessons build with `goje build -target web` and serve the result with `python3 -m http.server` (Python 3), and a browser with WebGL 2 opens it.
 
-To build the game in a project of your own instead, install the tool with `go install github.com/krapht-foundation/goje/cmd/goje@v0.4.0` and run `goje new my-game`, as [Start your first game](../first-game.md) shows. The program of lesson 1 is that scaffold with only the name changed, and each later lesson shows what changes in the scene and its files, so you can apply the changes to your copy. The lesson programs are also in your module cache once a game requires Goje, but that copy is read-only and belongs to Goje's module, so `go run` on it works only from a checkout. Copy a step's files into your own module to build from them.
+To build the game in a project of your own instead, install the tool with `go install github.com/krapht-foundation/goje/cmd/goje@v0.5.0` and run `goje new my-game`, as [Start your first game](../first-game.md) shows. The program of lesson 1 is that scaffold with only the name changed, and each later lesson shows what changes in the scene and its files, so you can apply the changes to your copy. The lesson programs are also in your module cache once a game requires Goje, but that copy is read-only and belongs to Goje's module, so `go run` on it works only from a checkout. Copy a step's files into your own module to build from them.
 
 ## How the lessons are kept true
 

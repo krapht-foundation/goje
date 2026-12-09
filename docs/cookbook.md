@@ -8,7 +8,7 @@ If you are starting, read [Start your first game](first-game.md) and the [tutori
 
 | I want to | Package | Read | Import |
 | --- | --- | --- | --- |
-| Make a new game from a template | the `goje` command | [Start your first game](first-game.md) | `go install github.com/krapht-foundation/goje/cmd/goje@v0.4.0` |
+| Make a new game from a template | the `goje` command | [Start your first game](first-game.md) | `go install github.com/krapht-foundation/goje/cmd/goje@v0.5.0` |
 | Start a top-down game with a title, a pause menu, save slots, a settings screen that rebinds keys, a scene test with a pinned hash, and a `Makefile` | the `goje new -template topdown` command | [Start from a template for a genre](first-game.md#start-from-a-template-for-a-genre) | `goje new -template topdown my-game` |
 | Write a scene: `Enter`, `Update`, `Draw`, `Exit` | `engine` | [Runtime guide](runtime.md#run-a-scene-without-a-window) | `github.com/krapht-foundation/goje/engine` |
 | Open a window on desktop and in the browser | `platform` | [Launch a graphical scene](runtime.md#launch-a-graphical-scene) | `github.com/krapht-foundation/goje/platform` |
@@ -143,11 +143,11 @@ If you are starting, read [Start your first game](first-game.md) and the [tutori
 | Know what to put in a state hash | `engine/statefields` | [What to put in a hash](replays.md#what-to-put-in-a-hash) | `github.com/krapht-foundation/goje/engine/statefields` |
 | Test a scene, a run, a frame, and a recording | `engine/enginetest`, `engine/replay` | [Test a Goje game](testing.md) | `github.com/krapht-foundation/goje/engine/enginetest` |
 | Pin a hash and run it under WebAssembly and on linux/amd64 | | [Test a Goje game](testing.md#run-the-tests-on-every-target) | |
-| Run the tests on native, WebAssembly, and linux/amd64 and get one table | `cmd/verify` | [Run the tests on every target](testing.md#run-the-tests-on-every-target) | `go install github.com/krapht-foundation/goje/cmd/verify@main` |
+| Run the tests on native, WebAssembly, and linux/amd64 and get one table | `cmd/verify` | [Run the tests on every target](testing.md#run-the-tests-on-every-target) | `go install github.com/krapht-foundation/goje/cmd/verify@v0.5.0` |
 | Find the tick and the field where two runs part | `engine/desync` | [Find a desync](desync.md) | `github.com/krapht-foundation/goje/engine/desync` |
 | Record a run tick by tick and find the first tick and field where two runs differ | `engine/enginetest`, `cmd/desync` | [Compare two versions tick by tick](testing.md#compare-two-versions-tick-by-tick) | `github.com/krapht-foundation/goje/engine/enginetest` |
-| Write a PNG of a game after scripted keys, without a window | `cmd/shot`, `engine/enginetest` | [Take a screenshot without a window](testing.md#take-a-screenshot-without-a-window) | `go install github.com/krapht-foundation/goje/cmd/shot@main` |
-| Play the web build in a browser with keys, clicks, drags, the wheel, and touch, check that the state changed and the page logged no error, and take screenshots | `cmd/smoke` | [Play the web build in a browser](testing.md#play-the-web-build-in-a-browser) | `go install github.com/krapht-foundation/goje/cmd/smoke@main` |
+| Write a PNG of a game after scripted keys, without a window | `cmd/shot`, `engine/enginetest` | [Take a screenshot without a window](testing.md#take-a-screenshot-without-a-window) | `go install github.com/krapht-foundation/goje/cmd/shot@v0.5.0` |
+| Play the web build in a browser with keys, clicks, drags, the wheel, and touch, check that the state changed and the page logged no error, and take screenshots | `cmd/smoke` | [Play the web build in a browser](testing.md#play-the-web-build-in-a-browser) | `go install github.com/krapht-foundation/goje/cmd/smoke@v0.5.0` |
 | Play a game many times with a scripted bot, to measure win rate and run length, and pin the result so that a balance change shows | `engine/botrun` | [Balance a game with a bot](testing.md#balance-a-game-with-a-bot) | `github.com/krapht-foundation/goje/engine/botrun` |
 | Check that a walker agrees with the hash | `engine/desync` | [Check the walker against the hash](desync.md#check-the-walker-against-the-hash) | `github.com/krapht-foundation/goje/engine/desync` |
 
