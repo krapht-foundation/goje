@@ -163,7 +163,7 @@ A deterministic game gives the same hash natively, under WebAssembly, and on lin
 `cmd/verify` runs all three and prints one table. It is a Preview command, and you install it with a release tag:
 
 ```sh
-go install github.com/krapht-foundation/goje/cmd/verify@v0.5.0
+go install github.com/krapht-foundation/goje/cmd/verify@v0.6.0
 cd my-game && verify -wasm -amd64
 ```
 
@@ -268,7 +268,7 @@ For hashes alone, `desync.Trace` plays a recording through a factory and returns
 `shot` plays a game with scripted keys and writes a PNG of the last frame, so that you can look at the game on a machine with no display, or in a script. It is a Preview command, installed like `verify`, and it needs no change in your game as long as its `main` calls `platform.Run`:
 
 ```sh
-go install github.com/krapht-foundation/goje/cmd/shot@v0.5.0
+go install github.com/krapht-foundation/goje/cmd/shot@v0.6.0
 cd my-game
 shot -keys "enter . right:40 space" -ticks 120 -scale 2 -out play.png
 shot -keys "enter space:30 f3 . click:40,60" -at 0,60,120 -out play.png # Writes play-0.png, play-60.png, play-120.png.
@@ -339,7 +339,7 @@ func main() {
 `smoke` plays the web build of your game in a headless browser, so that a script can check what no unit test does: that the page starts, that keys, the mouse, the wheel, and touch reach the game through a real browser, that the game's state moves, and that the page logs no error. It is a Preview command, installed like `verify`, and it needs a Chrome, Chromium, or Edge on the machine and nothing else: no Node, no Playwright, and no download. It checks the whole step file first, serves `dist/web` on a loopback port, starts the browser with a temporary profile, and exits with 1 at the first step that fails.
 
 ```sh
-go install github.com/krapht-foundation/goje/cmd/smoke@v0.5.0
+go install github.com/krapht-foundation/goje/cmd/smoke@v0.6.0
 cd my-game
 goje build -target web
 smoke smoke.txt
