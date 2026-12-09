@@ -1,0 +1,11 @@
+# The default scaffold: a tomato in a room. Its scene has no state hash, so this plays the game
+# and checks that the page logs no error.
+wait 5
+key ArrowRight 20
+click 100 100
+wait 20
+touch 40 40
+wait 20
+key Space
+screenshot default.png
+expect-no-console-error

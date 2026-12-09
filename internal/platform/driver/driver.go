@@ -50,6 +50,8 @@ type Session struct {
 	// pending is the image of the latest SetImage that the renderer has not uploaded.
 	pending    *image.NRGBA
 	maxTexture int
+	// ticks counts the updates that ran, which the browser's debug hook reports.
+	ticks uint64
 }
 
 // Start enters the first scene after the host has initialized its resources.
@@ -190,6 +192,7 @@ func (s *Session) advanceWithCapture(now time.Duration, budget loop.Budget) (*Fr
 // step runs one update. It lets the overlay see the input and, while the overlay is visible, time
 // the update.
 func (s *Session) step(in engine.Input) error {
+	s.ticks++
 	o := s.overlay
 	if o == nil {
 		return s.runtime.Step(in)
@@ -246,6 +249,12 @@ func (s *Session) Presented() {
 		s.capture.report.Frames++
 	}
 }
+
+// Ticks is the number of updates that the session has started, counting one that failed.
+func (s *Session) Ticks() uint64 { return s.ticks }
+
+// StateHash is the runtime's state hash, and false when the scene has none.
+func (s *Session) StateHash() (uint64, bool) { return s.runtime.StateHash() }
 
 // Stop exits the scene before the host deletes textures or closes its context.
 func (s *Session) Stop() error { return s.runtime.Stop() }

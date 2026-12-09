@@ -54,6 +54,7 @@ func Run(ctx context.Context, config driver.Config, factory engine.SceneFactory)
 	if err != nil {
 		return fmt.Errorf("browser: %w", err)
 	}
+	defer exposeDebug(window, session, config.Width, config.Height)()
 	return runLoop(ctx, window, document, canvas, session, graphics, sounds)
 }
 

@@ -258,3 +258,18 @@ func TestSetImage(t *testing.T) {
 		t.Fatalf("image size %v, want 8×2", session.frame.imageSize)
 	}
 }
+
+func TestSessionTicks(t *testing.T) {
+	session, scene := startTestSession(t, nil)
+	if _, ok := session.StateHash(); ok {
+		t.Error("a scene without a hash reported one")
+	}
+	for _, stamp := range []time.Duration{0, time.Second} {
+		if _, err := session.Advance(stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := session.Ticks(); got != scene.updates || got == 0 {
+		t.Errorf("Ticks() = %d, scene saw %d updates", got, scene.updates)
+	}
+}

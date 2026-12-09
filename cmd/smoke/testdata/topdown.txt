@@ -1,0 +1,14 @@
+# The top-down template: the title screen does not change the hash, play does, pause stops it.
+wait 10
+expect-hash-equal
+key Enter
+wait 5
+key ArrowRight 30
+expect-hash-changed
+key Escape
+wait 5
+expect-hash-changed
+wait 20
+expect-hash-equal
+screenshot topdown.png
+expect-no-console-error

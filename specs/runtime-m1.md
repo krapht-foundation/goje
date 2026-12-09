@@ -56,3 +56,7 @@
 ### Development overlay verification
 
 Test the toggling with synthetic input, the figures and their formatting with fixed durations, that the hash line appears only for a hasher, that a hidden overlay allocates nothing and draws nothing, and with a software canvas that a shown panel changes pixels only inside its own rectangle.
+
+## Browser debug hook
+
+The web host defines `window.gojeDebug` only when the page address has the query parameter `debug=1`. The frozen object has the read-only properties `tick`, `hash`, `width`, and `height`, and its contract is in the [browser smoke tool](smoke-tool-v1.md#the-debug-hook). Without the parameter the host adds no object, no listener, and no work, and it produces the same vertices and pixels as before. The count of updates is one integer that the session increments in each update.
