@@ -31,7 +31,7 @@ A scene that implements `engine.Hasher` gets a checkpoint every 60 ticks and on 
 
 ### Forward the hash from an outer scene
 
-The recorder and the player find `StateHash`, `Snapshot`, and `Restore` by interface on the scene that the factory returns. A scene that wraps a [flow stack](game-flow.md) or another scene, for example to draw a [frame rate overlay](runtime.md#show-a-frame-rate-while-developing) over every screen, hides the methods of what it wraps unless it forwards them:
+The recorder and the player find `StateHash`, `Snapshot`, and `Restore` by interface on the scene that the factory returns. A scene that wraps a [flow stack](game-flow.md) or another scene, for example to draw a banner over every screen, hides the methods of what it wraps unless it forwards them:
 
 ```go
 // A flow stack always has these methods, so the assertions hold for it.

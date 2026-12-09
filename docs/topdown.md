@@ -131,6 +131,6 @@ func drawFrame(c engine.Canvas, f sprite.Frame, x, y float32, flip bool) {
 - Sprites and animation: [Play an animated sprite](runtime.md#play-an-animated-sprite), and [animation data](animation.md).
 - Sound and music: [Play sounds](audio.md).
 - The HUD and text: [Text and UI](text-and-ui.md).
-- A frame rate and other development overlays: [Show a frame rate while developing](runtime.md#show-a-frame-rate-while-developing).
+- The frame rate, timings, and state hash on a key: [Show a frame rate while developing](runtime.md#show-a-frame-rate-while-developing).
 - Testing a scene without a window: [Test your scene](runtime.md#test-your-scene).
 - A game seen from the side: [Make a side-on platformer](sideon.md).

@@ -39,7 +39,7 @@ A screen that shows only in the first run, such as a title, should be pushed by 
 
 A `flow.Scene` is an `engine.Scene` whose `Update` returns a `flow.Result` where the engine scene returns an `engine.Transition`. To port a scene, change that return type and its values: a scene that returns `engine.Transition{}` returns `flow.Result{}`, `engine.Replace(next)` becomes `flow.Replace(next)` with `next` a `flow.Factory`, and `engine.Restart()` becomes `flow.Engine(engine.Restart())`. `Enter`, `Draw`, `Exit`, `StateHash`, and `Snapshot` stay as they are. Then start the game with `flow.New(root)`, where `root` is a `flow.Factory`, in the place where it started with the engine factory.
 
-To put a scene in a stack before porting it, `flow.Wrap(factory)` turns an `engine.SceneFactory` into a `flow.Factory`, so `flow.New(flow.Wrap(newGame))` runs the game as the bottom screen and a pause screen can be pushed over it. The wrapper forwards the scene's hash and snapshot. It passes a returned transition to the runtime as `flow.Engine` does, so the wrapped scene's `engine.Restart()` and `engine.Replace` act on the whole game and not only on its screen. Port a scene when its transitions should change only its own screen.
+To put a scene in a stack before porting it, `flow.Wrap(factory)` turns an `engine.SceneFactory` into a `flow.Factory`, so `flow.New(flow.Wrap(newGame))` runs the game as the bottom screen and a pause screen can be pushed over it. The wrapper forwards the scene's hash, snapshot, and `DevLines` for the [development overlay](runtime.md#development-overlay). It passes a returned transition to the runtime as `flow.Engine` does, so the wrapped scene's `engine.Restart()` and `engine.Replace` act on the whole game and not only on its screen. Port a scene when its transitions should change only its own screen.
 
 ## Actions and rebinding
 
@@ -55,6 +55,8 @@ m, err := action.New([]action.Def{
         Stick: action.UseLeftStick},
 })
 ```
+
+`engine.Keys` has the arrows, WASD, a few letters, digits 1 to 9, and F1 to F6 only; every other letter, the punctuation keys, and Backspace are in `engine.MoreKeys`. Bind them with `action.CharKey('q')`, which needs no knowledge of the set, or read them with the rules in [Read more keys, repeats, the wheel, and a pinch](runtime.md#read-more-keys-repeats-the-wheel-and-a-pinch).
 
 Call `m.Update(tick.Input)` once per update, and then read `m.Button("attack")`, which has `Held`, `Pressed`, and `Released`, and `m.Axis("move")`, a vector of two components from −1 to 1. A source is a key, a gamepad button, or a stick direction. The map finds edges against the previous tick, because the host samples a pad once per frame and an update that catches up sees the same pad state as the one before it.
 

@@ -49,7 +49,7 @@ Call `platform.Run(ctx, config, factory)` from `main`, importing `github.com/kra
 
 ## Debug hook in the browser
 
-When the page address has `?debug=1`, the web host defines `window.gojeDebug`, a frozen object with four read-only properties: `tick` (the updates run), `hash` (`Runtime.StateHash` as 16 hexadecimal digits, or `""` for a scene that is not an `engine.Hasher`), and `width` and `height` (the logical size). A test in a browser can read it, and [`cmd/smoke`](testing.md#play-the-web-build-in-a-browser) does. Without `debug=1` nothing is defined and the host does what it always did.
+When the page address has `?debug=1`, the web host defines `window.gojeDebug`, a frozen object with five read-only properties: `tick` (the updates run), `hash` (`Runtime.StateHash` as 16 hexadecimal digits, or `""` for a scene that is not an `engine.Hasher`), `width` and `height` (the logical size), and `values` (the text values that the game returns from `platform.Config.Debug`, or an empty object). A test in a browser can read it, and [`cmd/smoke`](testing.md#play-the-web-build-in-a-browser) does. Without `debug=1` nothing is defined, `Config.Debug` is never called, and the host does what it always did.
 
 ## Development overlay
 
@@ -57,9 +57,9 @@ Set `Config.DevOverlay` to a `*platform.DevOverlay` and the host draws a develop
 
 - the frames per second of the last second, and the number of updates the host has run;
 - the mean and the largest update time and draw time of that second, in microseconds. The draw time is the scene's `Draw`, without the panel;
-- the scene's state hash, only when the scene is an `engine.Hasher`, as `Runtime.StateHash` reports it;
+- the scene's state hash as `Runtime.StateHash` reports it, or `HASH -` when the scene is not an `engine.Hasher`. A `flow` stack is always a hasher and hashes its depth and the screens that have a hash, so a stack of screens without `StateHash` shows one value on every screen: give each screen a `StateHash` to see its own;
 - the logical size of the view and its pixel scale, the number of framebuffer pixels that one logical pixel covers;
-- the lines that `DevOverlay.Lines` returns, for numbers only the game knows.
+- the lines that `DevOverlay.Lines` returns, and then the lines of the active scene's `DevLines() []string` method, for numbers only the game knows.
 
 ```go
 var enemies []enemy // Owned by the scene.
@@ -72,7 +72,17 @@ config := platform.Config{
 }
 ```
 
-The overlay is a host feature and not a scene. It reads the wall clock only to print a number, draws through the same canvas with the built-in font on the top layer, and never hands a value to the scene, so it cannot change a state hash, a recording, or the game's rules. F3 and the touches still reach the scene like any other input, so a game that uses F3 itself should leave `DevOverlay` out. `Lines` runs while the panel is shown, in the draw phase of a frame, and must not change the game.
+`Lines` is a closure, so a game that builds its scene in a factory has to capture it. A scene that has the numbers itself implements `DevLines() []string` instead. The host finds it by interface on the active scene, as it finds `StateHash`, and `flow` forwards it from the top screen of a stack and from a scene wrapped with `flow.Wrap`, so each screen can show its own lines. A scene that wraps another scene forwards the method like it forwards `StateHash`.
+
+```go
+func (s *playScene) DevLines() []string {
+	return []string{fmt.Sprintf("ENEMIES %d", len(s.enemies))}
+}
+```
+
+The panel is at the upper left by default, which is where many games draw a score. Set `Corner` to `platform.OverlayTopRight`, `OverlayBottomLeft`, or `OverlayBottomRight` to put it where the game's heads-up display is not. A panel is about 140 by 60 logical pixels, which is more than a third of the width of a 384 by 216 view, so choose the corner that the game leaves free. Set `ToggleKey` to another key, such as `engine.KeyFor('`')`, when the game needs F3; four fingers toggle the panel whatever the key is. The key still reaches the scene, so name one that the game does not read.
+
+The overlay is a host feature and not a scene. It reads the wall clock only to print a number, draws through the same canvas with the built-in font on the top layer, and never hands a value to the scene, so it cannot change a state hash, a recording, or the game's rules. The toggle key and the touches still reach the scene like any other input, so a game that uses F3 itself names another key in `ToggleKey`. A game that had a hand-written F3 handler deletes it when it adopts the overlay. `Lines` runs while the panel is shown, in the draw phase of a frame, and must not change the game.
 
 With `DevOverlay` nil the host does nothing for it, appends nothing to the launch image, and draws exactly what it drew before the field existed. With it set, the host appends the 96 by 72 pixel font sheet below the launch image, so no source rectangle of the game moves, and it leaves the panel out when a later `SetImage` would make the texture taller than the graphics limit. While the panel is hidden, the host checks the input for F3 and four fingers and counts ticks, and it reads no clock, allocates nothing, and draws nothing. The figures read 0 until the first second has passed. `goje new` turns the overlay on in its game; delete the field to leave it out, for example in a release.
 
@@ -135,47 +145,16 @@ Read the result only after `Run` returns. The host does not execute game exporte
 
 ## Show a frame rate while developing
 
-A game that needs more than the [development overlay](#development-overlay) shows, or that draws its own, can build one. No clock is available to `Update`, and `platform.Diagnostics.Result` is filled only after `Run` returns, so neither gives a live number. A development overlay can make one, under three rules:
+Set `Config.DevOverlay` and press F3: the [development overlay](#development-overlay) shows the frame rate, the update and draw time, the tick, and the state hash, and it needs no code in the scene. Do not write a counter of your own. No clock is available to `Update`, and `platform.Diagnostics.Result` is filled only after `Run` returns, so a scene cannot make a live number without breaking the rule that nothing read by the rules may come from a clock. The host reads the clock only to print it, which is why the overlay can.
 
-- Keep its state outside the scene's `StateHash`, its snapshot, and the replay.
-- Never read it from the game rules in `Update`. It may be switched on and off from `Update`, because that does not change the simulation.
-- Take the number from a wall clock that `Draw` reads and that decides only what the overlay prints, or from a counter of frames drawn per 60 ticks that `Update` turns into a rate once a second. The counter needs no clock, but it assumes the host runs 60 updates a second.
+The overlay is off until someone asks, so it may stay in the code of the game. Leave `DevOverlay` out of the `Config` of a release build, or build it only into a development binary, so that players cannot open it. A scene that wraps another scene, for example to draw something over every screen, hides `StateHash` and `DevLines` of what it wraps unless it forwards them.
 
-Toggle the overlay with a function key such as `engine.KeyF3`. `engine.Keys` has `KeyF1` to `KeyF6`, and the browser host treats them like this while the canvas has focus:
+A game that binds its own function key has to know what the hosts do with them. `engine.Keys` has `KeyF1` to `KeyF6`, and the browser host treats them like this while the canvas has focus:
 
 - **F1, F2, F3, F4, and F6** have their default action cancelled, so that F1 does not open help, F3 does not find text, and F6 does not move the focus off the canvas. The game still reads them, and the cancel covers both the press and the release.
 - **F5** is left alone: the browser still reloads the page, so a developer can reload while the game runs. The game also reads the press.
 - **With Shift, Control, Alt, or Meta held**, a function key does not reach the game and its default action is not cancelled, so a browser shortcut such as Ctrl+F5 runs as usual.
 - **F7 to F10** are `engine.MoreKeys`, and the browser cancels their default action the same way unless Shift, Control, Alt, or Meta is held. **F11 and F12** are not engine keys and the host ignores them, which leaves them to the browser.
-
-```go
-type overlay struct {
-	on     bool
-	frames int
-	since  time.Time
-	rate   int
-}
-
-// toggle is called from Update.
-func (o *overlay) toggle(in engine.Input) {
-	if in.Pressed.Has(engine.KeyF3) {
-		o.on = !o.on
-	}
-}
-
-// draw is called from Draw. The clock only decides what the overlay prints.
-func (o *overlay) draw(c engine.Canvas, face font.Face) {
-	o.frames++
-	if now := time.Now(); now.Sub(o.since) >= time.Second {
-		o.rate, o.frames, o.since = o.frames, 0, now
-	}
-	if o.on {
-		face.Draw(c, fmt.Sprintf("FPS %d", o.rate), 4, 4, 1, color.NRGBA{R: 255, G: 255, B: 255, A: 255})
-	}
-}
-```
-
-This is the one sanctioned exception to the rule that `Draw` changes nothing the simulation reads: `Draw` changes the overlay's counter, and only the overlay reads it. Leave the overlay off by default, or build it only into a development binary, so that players do not see it.
 
 ## Draw a repeating backdrop
 

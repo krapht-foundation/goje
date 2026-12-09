@@ -137,9 +137,43 @@ A value is an integer, a string, or a boolean, and nothing else, so a level hash
 - A string is at most 64 bytes of printable ASCII, without `"` and `\`. A name or title that needs other characters belongs in the game's own text table, with a key in the props.
 - A key has the shape of a kind: lowercase letters, digits, and underscores, starting with a letter, at most 32 bytes. A placement has at most 8 props, and the 256 KiB limit of a level still applies.
 
-The decoder and `level.NewProps` check these rules, and `levelcheck`, `projectcheck`, and `project.Load` report a broken one with the placement's ID, such as `placement ID 7: props: prop "hp": a number is a 32-bit integer`. The decoder does not know which keys a game uses, as it does not know which kinds it uses, so the game checks the keys it needs when it loads the level. Declaring the keys in `goje.json` is not part of the format yet.
+The decoder and `level.NewProps` check these rules, and `levelcheck`, `projectcheck`, and `project.Load` report a broken one with the placement's ID, such as `placement ID 7: props: prop "hp": a number is a 32-bit integer`. The decoder does not know which keys a game uses, as it does not know which kinds it uses. A game that wants a mistyped key such as `ww` to be an error before the game runs [declares the keys](#declare-the-prop-keys) in `goje.json`; otherwise the game checks the keys it needs when it loads the level.
 
 The Level Builder opens a version 6 level and writes every placement's props back unchanged through each edit, undo, and export, but it does not show or edit them. Edit them in the JSON file or write them from code. Run `make smoke-level-props` to open a version 6 level in Chromium, add a placement, undo, and compare every export byte for byte. A [prefab](#reuse-prefabs) does not carry props, so a prefab captured from a level leaves them out. A zone has no props: a zone's kind and rectangle have been enough for the games that gave evidence, and a game that needs more per zone can place a placement inside it.
+
+A version 6 file must have a `zones` array even when it has no zones, as every file of version 2 or later must: `"zones": []`. Without it `level.Decode` reports `level: missing field "zones"`. `level.EncodeDocument` always writes it.
+
+### Give the level its own props
+
+Some data belongs to the level and not to an object, such as a title or a par score. Putting it on a placement, say the one placement of a kind that a level has exactly one of, ties the data to an object that a level may have twice or not at all. A [version 7 level](../specs/level-v7.md) has a `props` object at the root, with the same keys, values, and limits as a placement's, and `level.Document.Props` writes it:
+
+```go
+title, err := level.NewProps(map[string]any{"title": "Warm up", "par": 3})
+if err != nil {
+	return err
+}
+data, err := level.EncodeDocument(level.Document{Rows: rows, Placements: placements, Props: title})
+// In the file: "props": {"par": 3, "title": "Warm up"}, after the other root fields.
+```
+
+A game reads them with `board.Props().Text("title")`, and the same `Int`, `Bool`, and `All` as a placement's. A level without root props keeps the version and the bytes that it had, and a reader of version 6 or earlier refuses a version 7 file by its version number. The Level Builder keeps the props through every edit, undo, and export without showing them.
+
+### Declare the prop keys
+
+A version 3 `goje.json` can declare which keys each placement kind may carry and their types, `"int"`, `"string"`, or `"bool"`, and the keys of the level's own props:
+
+```json
+{
+  "version": 3,
+  "levels": ["levels/one.json"],
+  "ground": "art/ground.png",
+  "placementKinds": ["box", "pig"],
+  "placementProps": {"box": {"w": "int", "h": "int", "material": "string"}},
+  "levelProps": {"title": "string"}
+}
+```
+
+`project.Load`, `projectcheck`, and `levelcheck -project DIR` then refuse a level whose box has a key that is not listed or a value of another type, naming the placement, such as `placement ID 4: kind "box": prop "ww" is not one of the declared props`. A key that a placement leaves out is fine, a kind that `placementProps` does not name is not checked, and a manifest without the fields checks nothing. `board.CheckPlacementProps` and `board.CheckLevelProps` do the same check for a game that decodes levels itself. Older tools refuse a manifest that has the fields as an unknown field.
 
 ## Generate a floor at run time
 
@@ -163,6 +197,8 @@ The hash, the save, and the desync field list then agree by construction, and a 
 ## Cell rules and what a level cannot say
 
 A level cell is `.`, a walkable floor cell, or `#`, a wall. Nothing else is a cell, so rows carry no tile art and no terrain type. A game that needs a lake, a path, or a hedge keeps that in a [tile layer](#use-tile-layers), a version 5 addition that holds one small integer for each cell, or in [zones](#draw-zones) and [ground surfaces](#draw-ground), and computes its tiles from it, as [the tile map guide](tilemaps.md#join-terrains-with-an-autotile) does for edges and corners. Versions 1 to 4 have no tile layer.
+
+Rows and a tile layer do not constrain each other, so a cell can be a wall and hold a terrain value, and a game can keep what a cell is made of in the tile layer and what blocks in the rows. A lake in a game with a `terrain` layer is a wall cell, `#`, whose terrain is the value for water; a hedge is a wall cell whose terrain is a value of its own, and not `0`, which is also the value of every floor cell that was never painted. Give each wall material its own value, such as `0` grass, `1` water, `2` hedge, so that the loader needs no rule like "grass on a wall is forest", and `board.Walkable(x, y)` and `terrain.At(x, y)` answer two separate questions. A rule that spans cells, such as "every water cell is a lake", belongs in a [zone](#draw-zones) or a placement kind on top of the layer, for example a solid zone of the kind `lake` over the rectangle, which the game's collision reads and the terrain layer does not repeat.
 
 The decoder, `level.Encode`, `level.EncodeDocument`, and `Prefab.Check` apply the same rules, and each message names the rule and the cell:
 
@@ -222,16 +258,16 @@ Heights live in two places only. A surface and a zone each state their own, in w
 A Goje level is a JSON document with walkable cells, walls, named placements, from version 2, collision zones, from version 3, a sight radius, and, from version 4, ground surfaces and layers. Edit the [authored courtyard](../cmd/playground/levels/courtyard.json) in a text editor, then validate it from the repository root:
 
 ```sh
-go run ./cmd/levelcheck cmd/playground/levels/courtyard.json
+go run ./cmd/levelcheck -courtyard cmd/playground/levels/courtyard.json
 ```
 
-`levelcheck` with no flag is the courtyard's checker and not a general one. Besides the level format, it enforces the courtyard's placements: exactly one `scout` and one `lookout`, and nothing else. It rejects any other level that decodes, including the skirmish level, which lists several scouts and guards, and a level for a new game, with an error such as `kind "player" is not one the reference courtyard uses (scout or lookout)`.
+`levelcheck -courtyard` is the courtyard's checker and not a general one. Besides the level format, it enforces the courtyard's placements: exactly one `scout` and one `lookout`, and nothing else. It rejects any other level that decodes, including the skirmish level, which lists several scouts and guards, and a level for a new game, with an error such as `kind "player" is not one the reference courtyard uses (scout or lookout)`. Without a flag, `levelcheck FILE...` checks the level format only and knows no kinds, so it works for any game; before v0.6.0 the same command applied the courtyard's rules and labelled every error "courtyard". `levelcheck` is a Preview command, so v0.6.0 changed that default with a note.
 
-To check a level of your own game, give the command your kinds. `levelcheck -placements spawn,tower -zones water,tree LEVEL.json` checks the level format and that every placement and zone has one of those kinds, and a list that you leave out is not checked. `levelcheck -project PROJECT_DIR` checks every level that the project's `goje.json` lists against the kinds that it [declares](../specs/project-v1.md#version-3), and `levelcheck -project PROJECT_DIR LEVEL.json` checks one level, such as a fresh Level Builder export that the manifest does not list yet, against the same kinds. A relative `LEVEL.json` is read from `PROJECT_DIR` first, so `levelcheck -project assets levels/keep.json` works, and from the working directory when `PROJECT_DIR` has no such file. [`projectcheck`](#validate-a-project-from-the-command-line) checks the whole project.
+To check levels of your own game, give the command several files, and your kinds when you want them checked. Every file is checked and each failure is named, and the exit status is 1 when any fails. `levelcheck -placements spawn,tower -zones water,tree LEVEL.json...` checks the level format and that every placement and zone has one of those kinds, and a list that you leave out is not checked. `levelcheck -project PROJECT_DIR` checks every level that the project's `goje.json` lists against the kinds that it [declares](../specs/project-v1.md#version-3), and `levelcheck -project PROJECT_DIR LEVEL.json...` checks those levels, such as a fresh Level Builder export that the manifest does not list yet, against the same kinds. A relative `LEVEL.json` is read from `PROJECT_DIR` first, so `levelcheck -project assets levels/keep.json` works, and from the working directory when `PROJECT_DIR` has no such file. [`projectcheck`](#validate-a-project-from-the-command-line) checks the whole project.
 
 Replace a `#` with `.` in one of the courtyard rows to open that ground cell. `levelcheck` reports the version, the board size, the placement count, and the zone, surface, layer, and tile layer counts, or points to a malformed field or invalid cell. It never rewrites the file.
 
-Other games can use `level.Decode` with a reader they supply. The decoder validates geometry and identifier syntax; the game must decide which placement kinds it can instantiate, or declare them in its manifest with `placementKinds` and `zoneKinds` and let `project.Load` check them. A game that decodes levels itself calls `board.CheckKinds(placementKinds, zoneKinds)` for the same check. See the [v1](../specs/level-v1.md), [v2](../specs/level-v2.md), [v3](../specs/level-v3.md), [v4](../specs/level-v4.md), and [v5](../specs/level-v5.md) format specifications for coordinates, bounds, and compatibility.
+Other games can use `level.Decode` with a reader they supply. The decoder validates geometry and identifier syntax; the game must decide which placement kinds it can instantiate, or declare them in its manifest with `placementKinds` and `zoneKinds` and let `project.Load` check them. The manifest can also declare the [prop keys](#declare-the-prop-keys) of a placement kind. A game that decodes levels itself calls `board.CheckKinds(placementKinds, zoneKinds)` for the same check. See the [v1](../specs/level-v1.md), [v2](../specs/level-v2.md), [v3](../specs/level-v3.md), [v4](../specs/level-v4.md), and [v5](../specs/level-v5.md) format specifications for coordinates, bounds, and compatibility.
 
 A game with several levels lists them in a version 3 manifest, `"levels": ["levels/meadow.json", "levels/river.json"]`, and `project.Load` decodes every one and returns them as `Project.Levels` in that order, each with its path. `Project.Level` is the first. A game that keeps a version 1 or 2 manifest, or whose levels are not known when it is built, embeds them beside the project and decodes them by name:
 
@@ -251,7 +287,7 @@ func loadLevel(name string) (level.Board, error) {
 
 Nothing checks a level that is outside the manifest before the game runs, so decode each in a test.
 
-Tools that already hold terrain rows, placements, and zones can call `level.Encode`. It validates the same constraints as `Decode`, preserves row, placement, and zone order, writes version 1 when there are no zones and version 2 otherwise, and returns deterministic JSON bytes. `level.EncodeSight` takes a sight radius as well and writes version 3 when it is not 0. `level.EncodeDocument` takes a `level.Document` that also holds surfaces, layers, tile layers, and `anywhere` kinds, and writes the lowest version that holds it, which is version 4 when it has any surface, layer, or layer on an object, version 5 when it has a tile layer or an `anywhere` kind, and version 6 when a placement has props. None of them opens or overwrites a file. The [Level Builder RFC](../rfcs/0005-m4-level-builder.md) describes the browser editor workflow.
+Tools that already hold terrain rows, placements, and zones can call `level.Encode`. It validates the same constraints as `Decode`, preserves row, placement, and zone order, writes version 1 when there are no zones and version 2 otherwise, and returns deterministic JSON bytes. `level.EncodeSight` takes a sight radius as well and writes version 3 when it is not 0. `level.EncodeDocument` takes a `level.Document` that also holds surfaces, layers, tile layers, and `anywhere` kinds, and writes the lowest version that holds it, which is version 4 when it has any surface, layer, or layer on an object, version 5 when it has a tile layer or an `anywhere` kind, version 6 when a placement has props, and version 7 when the level has props of its own. None of them opens or overwrites a file. The [Level Builder RFC](../rfcs/0005-m4-level-builder.md) describes the browser editor workflow.
 
 ## Validate a project from the command line
 

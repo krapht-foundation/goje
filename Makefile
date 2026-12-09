@@ -334,7 +334,7 @@ smoke-level-roundtrip: build-level-editor build-tile-maker ## Play both browser 
 		$(GO) run ./cmd/tilecheck "$$tile"; \
 		level="$$tmp/playground/levels/edited.json"; \
 		$(NODE) scripts/smoke-level-editor.mjs "$$level"; \
-		$(GO) run ./cmd/levelcheck "$$level"; \
+		$(GO) run ./cmd/levelcheck -courtyard "$$level"; \
 		$(GO) run ./cmd/projectcheck "$$tmp/playground"; \
 		$(GO) build -tags goje_smoke -o "$$tmp/playground-smoke" "$$tmp/playground"; \
 		GOOS=js GOARCH=wasm $(GO) build -o "$$tmp/web/playground.wasm" "$$tmp/playground"; \
@@ -370,7 +370,7 @@ smoke-zone-roundtrip: build-level-editor ## Author the yard's zones in the Level
 		level="$$tmp/playground/levels/yard.json"; \
 		rm "$$level"; \
 		$(NODE) scripts/smoke-zone-editor.mjs "$$level"; \
-		$(GO) run ./cmd/levelcheck "$$level"; \
+		$(GO) run ./cmd/levelcheck -courtyard "$$level"; \
 		$(GO) build -tags goje_smoke -o "$$tmp/playground-smoke" "$$tmp/playground"; \
 		GOOS=js GOARCH=wasm $(GO) build -o "$$tmp/web/playground.wasm" "$$tmp/playground"; \
 		install -m 0644 web/playground/index.html "$$($(GO) env GOROOT)/lib/wasm/wasm_exec.js" "$$tmp/web/"; \

@@ -166,6 +166,8 @@ A deterministic game gives the same hash natively, under WebAssembly, and on lin
 go install github.com/krapht-foundation/goje/cmd/verify@v0.5.0
 cd my-game && verify -wasm -amd64
 ```
+
+Inside a module that requires Goje, `go run github.com/krapht-foundation/goje/cmd/verify -wasm -amd64` does the same with no install, and it takes the tool's version from `go.mod`, so the tool and the engine always match. `cmd/shot` and `cmd/smoke` run the same way. A game that `goje new` writes has the targets `make verify-native-wasm` (no docker), `make verify`, `make shot`, and `make smoke` that run the three tools like this; `make check` stays free of docker.
 ```text
 TARGET       RESULT  DURATION  NOTE
 native       pass    600ms
@@ -205,10 +207,6 @@ A pin tells you that a run ended in the same state, and a recording tells you th
 
 ```go
 func TestTrace(t *testing.T) {
-	path := os.Getenv("TRACE_OUT")
-	if path == "" {
-		t.Skip("set TRACE_OUT to write the trace")
-	}
 	rt, err := engine.Start(newPlay)
 	if err != nil {
 		t.Fatal(err)
@@ -218,23 +216,15 @@ func TestTrace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var tr enginetest.Trace
+	tr := &enginetest.Trace{}
 	tr.Extra = func() []enginetest.Field { // Optional: values that you can read, so a difference names one.
 		return []enginetest.Field{{Name: "x", Value: strconv.Itoa(hero.X)}, {Name: "hp", Value: strconv.Itoa(hero.HP)}}
 	}
-	if err := tr.Run(rt, inputs); err != nil {
-		t.Fatal(err)
-	}
-	f, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	if err := tr.Write(f); err != nil {
-		t.Fatal(err)
-	}
+	enginetest.TraceTest(t, tr, rt, inputs) // Skips unless TRACE_OUT names a file; else runs and writes it.
 }
 ```
+
+`TraceTest` skips the test unless the environment variable `TRACE_OUT` is set, so the test costs nothing in a normal run, and writes the trace to that file when it is. A run that is not a key script, such as the inputs of a bot, goes to `Trace.Step` one tick at a time, and `Trace.WriteFile(path)` writes the file. The inputs of a recording are `rec.Inputs()`, which yields one `engine.Input` for each tick, so `for in := range rec.Inputs() { tr.Step(rt, in) }` traces a recorded session.
 
 The file starts with a header and then has one line for each tick:
 
@@ -255,12 +245,18 @@ desync -trace /tmp/before.txt /tmp/after.txt
 tick 1, field state: 0000000000000002, then 0000000000000003
 ```
 
-`desync -trace` names the first tick and the first field on which the traces differ: here the new rules moved the hero 3 pixels on the first tick where the old moved 2, so the state differs at tick 1. When the state agrees and only the `draw` field differs, the rules are the same and the drawing changed. It exits with 0 when the traces differ, 1 when they are equal, and 2 when a file is not a trace. `diff` works too, and its first line is the same tick. Both trees need the test file: copy it into a checkout of the old version, which works when the test uses only the APIs that both versions have. `ParseScript` writes the input of the session in one line, `right:30` for 30 ticks of the right arrow, `.:60` for 60 ticks with no key, `ctrl+a` for a chord; a key is pressed on the first tick that it is held after a tick that it was not, as a host reports it. A game that needs the mouse or a touch builds its `Input` values by hand and gives them to `Trace.Step`.
+`desync -trace` names the first tick and the first field on which the traces differ: here the new rules moved the hero 3 pixels on the first tick where the old moved 2, so the state differs at tick 1. When the state agrees and only the `draw` field differs, the rules are the same and the drawing changed. It exits with 0 when the traces differ, 1 when they are equal, and 2 when a file is not a trace, which is the reverse of `diff`; the default stays so that a script that relies on it keeps working. `desync -trace -check A B` exits like `diff` and `cmp`: 0 when the traces are equal, 1 when they differ, 2 for an error, and it prints the same one line, so `desync -trace -check before.txt after.txt` works as a `make` gate. `-skip calls,draw` leaves the named fields out of the comparison, which proves that the state of two versions is the same when you changed the drawing on purpose. `diff` works too, and its first line is the same tick. Both trees need the test file: copy it into a checkout of the old version, which works when the test uses only the APIs that both versions have. `ParseScript` writes the input of the session in one line, `right:30` for 30 ticks of the right arrow, `.:60` for 60 ticks with no key, `ctrl+a` for a chord; a key is pressed on the first tick that it is held after a tick that it was not, as a host reports it. A pointer is a step too: `move:40,30`, `press:40,30`, `release`, and `click:40,30` (see `ParseScript`). A game that needs a touch, the wheel, or a gamepad builds its `Input` values by hand and gives them to `Trace.Step`.
+
+### Tame the draw hash, the size, and the scene
+
+- **Atlas repacks.** The `draw` field holds the atlas coordinates of every image call, so a game that repacks its sprite sheet changes it from tick 1 while the picture is the same. Set `tr.Raster = enginetest.NewRaster(atlas, w, h, 1)` and the line gets a `px` field, the hash of the pixels of the frame, which a repack does not change. Compare with `desync -trace -skip calls,draw` and let `px` carry the picture. A frame costs a software render: about 0.13 ms at 320×180 and 0.36 ms at 640×360 on one machine, so 150,000 ticks take about 20 s and 55 s. Set `tr.RasterEvery = 10` to sample every tenth tick, which leaves `px=-` on the others; a sampling every 10 to 60 ticks finds a changed picture in a long run at a small cost, and the first tick of a change is then between two samples.
+- **Long idle runs.** A trace of 150,000 ticks is about 31 MB. Set `tr.Changes = true` before the first `Step`, and the trace keeps the first tick, each tick on which the state hash, the input, or an extra field differs from the tick before, and the last tick. The header reads `# goje trace 1 changes`. `calls`, `draw`, and `px` do not make a line, so a change of the picture alone is seen only on a tick that is kept. `desync -trace` compares a trace of changes with a full one tick by tick, and compares `calls`, `draw`, and `px` only on the ticks that both hold.
+- **The scene.** `Extra` has no scene. Start the runtime with `tr.Factory(newPlay)` and set `tr.ExtraScene = func(s engine.Scene) []enginetest.Field { ... }` to read the scene that the factory made last. A scene that a transition creates from another factory is not noted, so start the trace in the scene that you want to read, or use `Extra` with a variable of your own.
 
 Choose what a line holds by what you want to promise:
 
 - The state hash, for the rules. Add the fields that you can read directly, such as positions, health, and gold, so that a difference names a value and not only a number. Keep the names and their order the same on every tick.
-- The draw call count and `Counter.Hash()`, which are in every line, for the picture. A game that repacks its atlas should hash the pixels that an image call samples and not its coordinates, as one trace did, and put that hash in an `Extra` field.
+- The draw call count and `Counter.Hash()`, which are in every line, for the picture. A game that repacks its atlas sets `Trace.Raster`, which adds a `px` field with a hash of the pixels.
 - The camera, the selection, the queued messages, and the last cues played, for the presentation that is not in the hash. Add them as `Extra` fields.
 
 Scripts that reach every screen are better than one long walk: one trace covered the camera keys, the wheel, a pinch, a drag, and the touch pad, and another the title, the pause menu, and the result screens. List the differences that you wanted, such as a menu that now repeats a held arrow, and check that the trace differs there and nowhere else. A run that stays equal on the first 1,500 ticks of two levels and on the bots' tables is strong evidence for a port.
@@ -275,11 +271,14 @@ For hashes alone, `desync.Trace` plays a recording through a factory and returns
 go install github.com/krapht-foundation/goje/cmd/shot@v0.5.0
 cd my-game
 shot -keys "enter . right:40 space" -ticks 120 -scale 2 -out play.png
+shot -keys "enter space:30 f3 . click:40,60" -at 0,60,120 -out play.png # Writes play-0.png, play-60.png, play-120.png.
 ```
 
-`-keys` is the script that [`ParseScript`](#compare-two-versions-tick-by-tick) reads, and `-ticks` is the number of ticks to play: the length of the script when it is 0, fewer to cut the script, more to let the game run on after it. The optional argument is the game's main package, `.` by default, and the arguments after it go to the game. A command cannot read a scene out of another program, so `shot` runs `go run -tags goje_shot` on your game. With that tag, `platform.Run` draws the scene on an `enginetest.Raster` and writes the picture, instead of opening a window; without the tag it is the `Run` that you know, and nothing changes in a normal build. The build sets `CGO_ENABLED=0`, so it needs no C compiler and no display.
+`-keys` is the script that [`ParseScript`](#compare-two-versions-tick-by-tick) reads, keys and pointer steps alike, and `-ticks` is the number of ticks to play: the length of the script when it is 0, fewer to cut the script, more to let the game run on after it. `-at` is a list of tick counts in increasing order, such as `0,60,300`, and writes one picture after each, named by putting the tick before the extension of `-out`: `play-60.png` for `-out play.png`. The run ends at the last one, so `-at` and `-ticks` do not go together, and tick 0 is the first frame. A pointer step is `move:X,Y`, `press:X,Y`, `release`, or `click:X,Y`, with `X,Y` in logical pixels, so `press:20,20 move:80,60:10 release` is a drag; the pointer and a held button last until the script changes them. The optional argument is the game's main package, `.` by default, and the arguments after it go to the game. A command cannot read a scene out of another program, so `shot` runs `go run -tags goje_shot` on your game. With that tag, `platform.Run` draws the scene on an `enginetest.Raster` and writes the picture, instead of opening a window; without the tag it is the `Run` that you know, and nothing changes in a normal build. The build sets `CGO_ENABLED=0`, so it needs no C compiler and no display.
 
-Know what the picture is. It is the reference picture of `Raster`, so a GPU can differ from it at the edge of a quad by a step of a channel. It shows the frame after the last tick only, from keyboard input only: there is no mouse, touch, or gamepad script, and no sound. A game that reads a file or a flag in `main` does so as usual. And it is a way to look at the game, not a golden image: compare frames with `Counter.Hash`.
+Know what the picture is. It is the reference picture of `Raster`, so a GPU can differ from it at the edge of a quad by a step of a channel. It shows the frames that you ask for, from keyboard and left-button input only: there is no touch or gamepad script, and no sound. A game that reads a flag in `main` does so as usual, but `platform.NewStore` keeps its values in memory during a `shot` run, so a saved best time on your machine does not appear in the picture and nothing is saved. A game that opens its own files still reads them.
+
+If the game set `Config.DevOverlay`, the panel is in the pictures after the script presses its key (F3 by default, as in `f3` in the script), at the corner the game chose. The rates and times in it read 0, so that a picture is the same on every run; the tick, the state hash, the view size, and the game's own lines are real. And it is a way to look at the game, not a golden image: compare frames with `Counter.Hash`.
 
 When you want a picture after each screen, a few at different ticks, or a scene that your `main` does not hand to `platform.Run`, write a small program in the game, `cmd/shots/main.go`, that does the same with the engine. This is the recipe, which is what one of the ported games wrote for itself:
 
@@ -363,18 +362,35 @@ screenshot pause.png
 expect-no-console-error
 ```
 
-The steps are `wait N` (ticks) and `wait Nms`; `key NAME [TICKS]`, `keydown`, and `keyup`; `move`, `click X Y [right]`, `drag`, `wheel X Y DY [DX]`, and `touch X Y [X2 Y2]`, with points in logical pixels; `expect-hash-changed`, `expect-hash-equal`, and `expect-no-console-error`; and `screenshot FILE.png`. A key is a `KeyboardEvent` code such as `ArrowLeft`, `Enter`, `KeyA`, or `F1`, or a short form such as `a`, `esc`, and `left`. `smoke -h` lists them all, and the [specification](../specs/smoke-tool-v1.md) says exactly what each one does. A failing step prints its number, its line, and the reason, and writes `failure.png` to the `-out` directory:
+The steps are `wait N` (ticks) and `wait Nms`; `key NAME [TICKS]`, `keydown`, and `keyup`; `move`, `click X Y [right]`, `drag`, `wheel X Y DY [DX]`, `touch X Y [X2 Y2]`, and `pinch X Y FROM TO` (two fingers FROM pixels apart that move to TO apart), with points in logical pixels; `reload`, which loads the page again and keeps the local storage, so a saved game can be continued; `storage set KEY BASE64` and `storage clear`, which seed the local storage before the page loads and must come first in the file; `expect-hash-changed`, `expect-hash-equal`, `expect-tick-at-least N`, and `expect-no-console-error`; the value steps `expect KEY VALUE`, `expect-changed KEY`, `expect-unchanged KEY`, `expect-match KEY REGEXP`, and `expect-at-least KEY N`; and `screenshot FILE.png`. A key is a `KeyboardEvent` code such as `ArrowLeft`, `Enter`, `KeyA`, or `F1`, or a short form such as `a`, `esc`, and `left`. `smoke -h` lists them all, and the [specification](../specs/smoke-tool-v1.md) says exactly what each one does. A failing step prints its number, its line, and the reason, and writes `failure.png` to the `-out` directory, `dist/smoke` unless you name another:
 
 ```text
 smoke: step 2, line 3, "expect-hash-changed": the state hash is still af63bc4c8601b62c at tick 13, the same as at the last hash expectation
   the page at the failure: failure.png
 ```
 
-The hash steps read `window.gojeDebug`, a read-only object that the web host publishes only when the page address has `?debug=1`, and `smoke` adds that to the address itself. It holds `tick`, the number of updates run; `hash`, `Runtime.StateHash` as 16 hexadecimal digits, or `""` when the scene is not an `engine.Hasher`; and `width` and `height`, the logical size. A page without `?debug=1` has none of it, and the host runs as it did before. Your own Playwright script can read the same object. The game must be built with a Goje release that has the hook, and its `main` must call `platform.Run`; a build without it fails with a message that says so.
+The hash steps read `window.gojeDebug`, a read-only object that the web host publishes only when the page address has `?debug=1`, and `smoke` adds that to the address itself. It holds `tick`, the number of updates run; `hash`, `Runtime.StateHash` as 16 hexadecimal digits, or `""` when the scene is not an `engine.Hasher`; `width` and `height`, the logical size; and `values`, the text values that the game publishes (below). A page without `?debug=1` has none of it, and the host runs as it did before. Your own Playwright script can read the same object. The game must be built with a Goje release that has the hook, and its `main` must call `platform.Run`; a build without it fails with a message that says so.
 
-Two things to know when you write the steps. First, a state hash covers the rules and not the menu cursor, so `expect-hash-changed` after a key that only moves a cursor fails, correctly: put it after an action that changes the game. A scene that is not an `engine.Hasher`, such as the default scaffold's, can use the other steps and the console check only. Second, a run is timed by the wall clock, 60 ticks to a second, so the hash after a run is not a value to pin. Pin hashes in a `Runtime.Step` test, where the run is exact, and use `smoke` for "changed", "equal", and "no error".
+A state hash also moves when a timer or gravity moves the game, so `expect-hash-changed` cannot show that a key or a tap did anything. For that, publish the values a player would see with `platform.Config.Debug`, a function that returns a `map[string]string`. The host calls it only when a script reads `window.gojeDebug.values`, on the host loop, so it may read the scene; it must not change it. Capture the scene in the factory, as a test does:
 
-The tool covers Chrome, Chromium, and Edge. Firefox and WebKit are not covered. The page is drawn with a software WebGL when the machine has no GPU, and sound is muted, so the picture is not a GPU's and nothing is heard. It has no pinch or other multi-touch, text entry, gamepad, or local-storage seeding in this version; a game that needs one can still use a Playwright script, and the `window.gojeDebug` object works there too. `-scale N` sizes the page and the screenshots to N times the logical size, `-browser` names the program to start, and `-web` names the directory when it is not `dist/web`. When no browser is found, `smoke` says so and exits with 3.
+```go
+var current *play
+config.Debug = func() map[string]string {
+	if current == nil {
+		return nil
+	}
+	return map[string]string{"x": strconv.Itoa(current.x), "score": strconv.Itoa(current.score)}
+}
+factory := func() engine.Scene { current = newPlay(); return current }
+```
+
+Then a step file can say `key ArrowRight 10`, `expect-changed x`, or `expect-at-least score 3`. `expect-changed` and `expect-unchanged` compare with the value at the last expectation on that key, or at the start; a key that the game does not publish fails and lists the keys that it does. The function has no effect on the desktop or without `?debug=1`, and it changes no frame, hash, or recording.
+
+Three things to know when you write the steps. First, a state hash covers the rules and not the menu cursor, so `expect-hash-changed` after a key that only moves a cursor fails, correctly: put it after an action that changes the game. The first hash step compares with the hash when the page loaded and not with an earlier expectation, and its message says so. A hash step on a scene that is not an `engine.Hasher`, such as the default scaffold's, or on a title or lobby that has no hash, fails and says that there is nothing to compare; such a scene can use the other steps, the value steps, and the console check. Second, a run is timed by the wall clock, 60 ticks to a second, so the hash after a run is not a value to pin. Pin hashes in a `Runtime.Step` test, where the run is exact, and use `smoke` for "changed", "equal", and "no error". Third, `reload` keeps the hash and value baselines, so `expect-hash-equal` after it checks that a saved game came back as it was, and the tick starts again at 0.
+
+A game that reads its role from the address, such as an online game, starts in it with `-query`: `smoke -query 'role=host&relay=ws://127.0.0.1:8089&room=a' smoke.txt` adds those parameters after `debug=1`. A game that continues from a save can be given one with `storage set goje/GAME/KEY BASE64`, where the key is the full local-storage key (the store writes `goje/` and the game name before the key) and the value is the standard base64 text that the store writes.
+
+The tool covers Chrome, Chromium, and Edge. Firefox and WebKit are not covered. The page is drawn with a software WebGL when the machine has no GPU, and sound is muted, so the picture is not a GPU's and nothing is heard. It has no text entry, gamepad, or second page in this version, and a touch has at most two fingers; a game that needs one of those can still use a Playwright script, and the `window.gojeDebug` object works there too. `-scale N` sizes the page and the screenshots to N times the logical size, `-browser` names the program to start, `-web` names the directory when it is not `dist/web`, and `-out` names the directory for pictures when it is not `dist/smoke`. When no browser is found, `smoke` says so and exits with 3.
 
 ## Balance a game with a bot
 
