@@ -9,7 +9,7 @@ If you are starting, read [Start your first game](first-game.md) and the [tutori
 | I want to | Package | Read | Import |
 | --- | --- | --- | --- |
 | Make a new game from a template | the `goje` command | [Start your first game](first-game.md) | `go install github.com/krapht-foundation/goje/cmd/goje@v0.4.0` |
-| Start a top-down game with a title, a pause menu, a settings screen that rebinds keys, a scene test with a pinned hash, and a `Makefile` | the `goje new -template topdown` command | [Start from a template for a genre](first-game.md#start-from-a-template-for-a-genre) | `goje new -template topdown my-game` |
+| Start a top-down game with a title, a pause menu, save slots, a settings screen that rebinds keys, a scene test with a pinned hash, and a `Makefile` | the `goje new -template topdown` command | [Start from a template for a genre](first-game.md#start-from-a-template-for-a-genre) | `goje new -template topdown my-game` |
 | Write a scene: `Enter`, `Update`, `Draw`, `Exit` | `engine` | [Runtime guide](runtime.md#run-a-scene-without-a-window) | `github.com/krapht-foundation/goje/engine` |
 | Open a window on desktop and in the browser | `platform` | [Launch a graphical scene](runtime.md#launch-a-graphical-scene) | `github.com/krapht-foundation/goje/platform` |
 | Show frames per second and update time while I develop | `platform` (`DevOverlay`) | [Development overlay](runtime.md#development-overlay) | `github.com/krapht-foundation/goje/platform` |
@@ -58,6 +58,8 @@ If you are starting, read [Start your first game](first-game.md) and the [tutori
 | Draw an isometric world | `engine` | [Build an isometric world view](runtime.md#build-an-isometric-world-view) | `github.com/krapht-foundation/goje/engine` |
 | Draw a repeating or scrolling backdrop | `engine` | [Draw a repeating backdrop](runtime.md#draw-a-repeating-backdrop) | `github.com/krapht-foundation/goje/engine` |
 | Read a level document, with zones, placements, and tile layers | `level` | [Author a Goje level](levels.md) | `github.com/krapht-foundation/goje/level` |
+| Give a placement a material, a health, or a flag | `level` | [Give a placement properties](levels.md#give-a-placement-properties) | `github.com/krapht-foundation/goje/level` |
+| Store a generated map in the state that is hashed and saved | `engine/statefields` | [Generate a floor at run time](levels.md#generate-a-floor-at-run-time) | `github.com/krapht-foundation/goje/engine/statefields` |
 | Pair a level with ground art as a project | `project` | [Validate a project from the command line](levels.md#validate-a-project-from-the-command-line) | `github.com/krapht-foundation/goje/project` |
 | Draw ground tiles | `tile` | [Draw a ground tile in the browser](playground.md#draw-a-ground-tile-in-the-browser) | `github.com/krapht-foundation/goje/tile` |
 | Light a frame by the time of day | `engine/daycycle`, `engine/gfx` | [Light the day](lifesim.md#light-the-day) | `github.com/krapht-foundation/goje/engine/gfx` |
@@ -145,6 +147,8 @@ If you are starting, read [Start your first game](first-game.md) and the [tutori
 | Find the tick and the field where two runs part | `engine/desync` | [Find a desync](desync.md) | `github.com/krapht-foundation/goje/engine/desync` |
 | Record a run tick by tick and find the first tick and field where two runs differ | `engine/enginetest`, `cmd/desync` | [Compare two versions tick by tick](testing.md#compare-two-versions-tick-by-tick) | `github.com/krapht-foundation/goje/engine/enginetest` |
 | Write a PNG of a game after scripted keys, without a window | `cmd/shot`, `engine/enginetest` | [Take a screenshot without a window](testing.md#take-a-screenshot-without-a-window) | `go install github.com/krapht-foundation/goje/cmd/shot@main` |
+| Play the web build in a browser with keys, clicks, drags, the wheel, and touch, check that the state changed and the page logged no error, and take screenshots | `cmd/smoke` | [Play the web build in a browser](testing.md#play-the-web-build-in-a-browser) | `go install github.com/krapht-foundation/goje/cmd/smoke@main` |
+| Play a game many times with a scripted bot, to measure win rate and run length, and pin the result so that a balance change shows | `engine/botrun` | [Balance a game with a bot](testing.md#balance-a-game-with-a-bot) | `github.com/krapht-foundation/goje/engine/botrun` |
 | Check that a walker agrees with the hash | `engine/desync` | [Check the walker against the hash](desync.md#check-the-walker-against-the-hash) | `github.com/krapht-foundation/goje/engine/desync` |
 
 ## Online play
@@ -186,6 +190,6 @@ Goje has no package for these, on purpose. Twelve games made outside Goje needed
 - **A minimap.** Draw one `Rect` for each cell or each unit into a corner of the screen with a smaller scale, from the same tables that the main view reads.
 - **Floating text**, such as damage numbers. Keep a short list of text, position, and ticks left in presentation state, update it in `Update`, and draw it with `font`. For a message in a corner use [`ui/toast`](lifesim.md#tell-the-player). Keep the list out of the hash.
 - **A turn scheduler.** Whose turn it is, and how much energy each actor has, is a game rule: keep it as integers in your state, and describe it with [`statefields`](state.md) so that it is hashed and saved.
-- **Settings, rebinding, and save-slot screens.** They are a menu over [`engine/action`](game-flow.md#actions-and-rebinding) and [`platform.Store`](game-flow.md#saved-settings), so build them from `ui.Menu`, as the [Hero](hero.md) game does for its pause menu and options screen.
+- **Settings, rebinding, and save-slot screens.** The [`topdown` template](first-game.md#start-from-a-template-for-a-genre) has them as source to copy. They are a menu over [`engine/action`](game-flow.md#actions-and-rebinding) and [`platform.Store`](game-flow.md#saved-settings), so build them from `ui.Menu`, as the [Hero](hero.md) game does for its pause menu and options screen.
 - **Genre rules, bots, and level generators.** They stay in your game, on top of `rng`, `grid`, and `level`.
 - **Text fields with a cursor, selection, or a clipboard.** `engine.Typing` types letters and digits by the US layout and has no clipboard. For a pasted room code on the web, read it from [the page address](online.md#get-a-room-code-into-a-game).

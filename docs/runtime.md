@@ -47,6 +47,10 @@ Call `platform.Run(ctx, config, factory)` from `main`, importing `github.com/kra
 - **Desktop:** Build and run the game with CGO on macOS or Linux. macOS requires the Xcode Command Line Tools. Linux requires X11 and OpenGL build headers and runtime libraries. See the [feasibility report](../rfcs/0002-graphics-feasibility.md#build-and-distribution-notes) for the tested package list. Call `Run` in the main goroutine because GLFW requires the startup thread.
 - **Browser:** Build the same Go command with `GOOS=js GOARCH=wasm`. Serve it over HTTP as `application/wasm` with the matching `wasm_exec.js` and Go bootstrap. Include `<canvas id="goje" tabindex="0"></canvas>` in the page and give it the intended CSS display size. Focus the canvas to use the arrow keys or WASD and R. The host scales the drawing buffer for the device pixel ratio and stops with an error if WebGL 2 is unavailable or the context is lost.
 
+## Debug hook in the browser
+
+When the page address has `?debug=1`, the web host defines `window.gojeDebug`, a frozen object with four read-only properties: `tick` (the updates run), `hash` (`Runtime.StateHash` as 16 hexadecimal digits, or `""` for a scene that is not an `engine.Hasher`), and `width` and `height` (the logical size). A test in a browser can read it, and [`cmd/smoke`](testing.md#play-the-web-build-in-a-browser) does. Without `debug=1` nothing is defined and the host does what it always did.
+
 ## Development overlay
 
 Set `Config.DevOverlay` to a `*platform.DevOverlay` and the host draws a development panel over the game while you press F3 or touch the screen with four fingers at once. The panel starts hidden, so a game that turns it on looks the same until someone asks. It shows:

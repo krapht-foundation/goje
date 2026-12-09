@@ -169,7 +169,7 @@ jobs:
       - name: Verify Level Builder placement editing
         run: make smoke-placement-editor
       - name: Verify Level Builder ground, layers, and prefabs
-        run: make smoke-level-ground smoke-level-layers smoke-level-prefabs
+        run: make smoke-level-ground smoke-level-layers smoke-level-prefabs smoke-level-props
       - name: Play the outpost authored in the Level Builder on desktop and web
         run: xvfb-run -a make smoke-outpost-roundtrip
       - name: Play the independent 2D game on desktop and web
@@ -194,6 +194,8 @@ jobs:
         run: xvfb-run -a make smoke-hero-audio
       - name: Create a game with goje new and play it
         run: make smoke-goje-new
+      - name: Play a new game's web build with cmd/smoke
+        run: make smoke-tool
       - name: Create a game with goje new and open its desktop build
         run: xvfb-run -a make smoke-goje-new-desktop
       - name: Edit a glyph in the Font Editor and render the export

@@ -335,6 +335,102 @@ func main() {
 
 `enginetest.Play(factory, atlas, width, height, scale, inputs)` is the short form for one picture: it starts the scene, plays the inputs, and returns the `Raster`. Put the code that builds the `Config` and the factory in a function that `main` and `cmd/shots` both call, as the recipe does with `game.Setup`; `Config.Image` is an `image.Image`, and the recipe asserts the `*image.NRGBA` that `platform.Pack` returned. Tests can write the same pictures: set an environment variable such as `SHOT=play.png` and call `SavePNG`, as [the Raster section](#look-at-a-frame-with-enginetestraster) shows.
 
+## Play the web build in a browser
+
+`smoke` plays the web build of your game in a headless browser, so that a script can check what no unit test does: that the page starts, that keys, the mouse, the wheel, and touch reach the game through a real browser, that the game's state moves, and that the page logs no error. It is a Preview command, installed like `verify`, and it needs a Chrome, Chromium, or Edge on the machine and nothing else: no Node, no Playwright, and no download. It checks the whole step file first, serves `dist/web` on a loopback port, starts the browser with a temporary profile, and exits with 1 at the first step that fails.
+
+```sh
+go install github.com/krapht-foundation/goje/cmd/smoke@main
+cd my-game
+goje build -target web
+smoke smoke.txt
+```
+
+The step file has one step on each line, and `#` starts a comment. This one plays the [top-down template](topdown.md): the title does not change the hash, walking does, and the pause screen stops it again.
+
+```text
+wait 10
+expect-hash-equal           # The title screen is still.
+key Enter
+key ArrowRight 30           # Hold the key for 30 ticks.
+expect-hash-changed         # The player walked, so the state hash is not the one from the title.
+key Escape
+wait 5
+expect-hash-changed
+wait 20
+expect-hash-equal           # Paused: nothing moves.
+screenshot pause.png
+expect-no-console-error
+```
+
+The steps are `wait N` (ticks) and `wait Nms`; `key NAME [TICKS]`, `keydown`, and `keyup`; `move`, `click X Y [right]`, `drag`, `wheel X Y DY [DX]`, and `touch X Y [X2 Y2]`, with points in logical pixels; `expect-hash-changed`, `expect-hash-equal`, and `expect-no-console-error`; and `screenshot FILE.png`. A key is a `KeyboardEvent` code such as `ArrowLeft`, `Enter`, `KeyA`, or `F1`, or a short form such as `a`, `esc`, and `left`. `smoke -h` lists them all, and the [specification](../specs/smoke-tool-v1.md) says exactly what each one does. A failing step prints its number, its line, and the reason, and writes `failure.png` to the `-out` directory:
+
+```text
+smoke: step 2, line 3, "expect-hash-changed": the state hash is still af63bc4c8601b62c at tick 13, the same as at the last hash expectation
+  the page at the failure: failure.png
+```
+
+The hash steps read `window.gojeDebug`, a read-only object that the web host publishes only when the page address has `?debug=1`, and `smoke` adds that to the address itself. It holds `tick`, the number of updates run; `hash`, `Runtime.StateHash` as 16 hexadecimal digits, or `""` when the scene is not an `engine.Hasher`; and `width` and `height`, the logical size. A page without `?debug=1` has none of it, and the host runs as it did before. Your own Playwright script can read the same object. The game must be built with a Goje release that has the hook, and its `main` must call `platform.Run`; a build without it fails with a message that says so.
+
+Two things to know when you write the steps. First, a state hash covers the rules and not the menu cursor, so `expect-hash-changed` after a key that only moves a cursor fails, correctly: put it after an action that changes the game. A scene that is not an `engine.Hasher`, such as the default scaffold's, can use the other steps and the console check only. Second, a run is timed by the wall clock, 60 ticks to a second, so the hash after a run is not a value to pin. Pin hashes in a `Runtime.Step` test, where the run is exact, and use `smoke` for "changed", "equal", and "no error".
+
+The tool covers Chrome, Chromium, and Edge. Firefox and WebKit are not covered. The page is drawn with a software WebGL when the machine has no GPU, and sound is muted, so the picture is not a GPU's and nothing is heard. It has no pinch or other multi-touch, text entry, gamepad, or local-storage seeding in this version; a game that needs one can still use a Playwright script, and the `window.gojeDebug` object works there too. `-scale N` sizes the page and the screenshots to N times the logical size, `-browser` names the program to start, and `-web` names the directory when it is not `dist/web`. When no browser is found, `smoke` says so and exits with 3.
+
+## Balance a game with a bot
+
+A scripted bot that plays a level many times tells you how hard the level is, and a pin of its results turns "I changed a number" into a visible test diff. [`engine/botrun`](../engine/botrun/botrun.go) is the loop for that. Your game keeps the rules and the bot. You give the package a factory that builds one run for a seed, and a step function in which the bot acts and the game advances by one tick or one turn:
+
+```go
+stats, err := botrun.Run(botrun.Config{Base: 1000, Runs: 60, Limit: 60 * 60 * 40}, func(seed uint64) botrun.Game {
+	s := sim.New(world, seed)
+	b := &Balanced{}
+	return botrun.Game{
+		Step: func() botrun.Outcome {
+			if s.Tick%6 == 0 { // The bot looks at the screen a few times a second.
+				b.Act(s)
+			}
+			s.Step()
+			switch s.Status {
+			case sim.Won:
+				return botrun.Won
+			case sim.Lost:
+				return botrun.Lost
+			}
+			return botrun.Playing
+		},
+		Length: func() int64 { return int64(s.Tick) },
+		Score:  func() int64 { return int64(s.Lives) },
+	}
+})
+```
+
+Run `i` plays the seed `Base+i`, so a table can be reproduced from its first seed. A run that is still `Playing` after `Limit` steps stops and is counted as `TimedOut`, so a bot that gets stuck shows up as a column and does not hang the test. The runs are kept in seed order, and `Workers: 8` plays eight at a time and gives the same result as one, as long as the runs share no mutable state. If the game's bot or world analysis keeps a cache, guard it as the trial game did with a mutex, or leave `Workers` at 0.
+
+`stats.Count(botrun.Won)` counts the runs of an outcome. `stats.Length(...)` and `stats.Score(...)` give a `Summary` with the count, sum, min, max, mean, and the 50th, 90th, and 99th percentiles of the runs with the outcomes you list, or of all runs. `stats.Score(botrun.Won).Mean(1)` is the mean score of the won runs. The percentiles are always one of the measured values, and the means and shares go through `botrun.Ratio`, which rounds half away from zero with integers, so a number in a report is the same on every target and does not depend on how a float rounds. A statistic that only your game has, such as the towers built or the cause of a death, stays in your game: keep the game of each seed in a slice indexed by `seed-Base` inside the factory, and read it after `Run`.
+
+`botrun.Table(os.Stdout, []botrun.Row{{Name: "Meadow balanced", Stats: stats}})` prints one line for each row with the runs, the share won, lost, and timed out, and the length statistics, and the score statistics when the game gives a score, in fixed-width columns (the score columns are cut here):
+
+```
+name                   runs   won%  lost%  timeout%  len mean  len min  len p50  len p90  len max
+Meadow balanced          60   90.0   10.0       0.0   15853.1    15039    15867    16048    16104
+Bastion Keep balanced    60   73.3   26.7       0.0   20452.8    14186    21453    21734    21816
+```
+
+To pin a balance, pin the hash and the table of a small run, such as 16 seeds of each level, in a test, and write the reason beside the constants as for a [state hash](#pin-a-golden-hash). A change of a rule, a level, or a bot then fails the test, and the failure shows the table that moved. Keep the pin small and the bounds that say "the balanced bot wins most levels but not all" in separate tests, with wide margins, so that a test fails for a reason: a bound states a design, and a pin states a measurement.
+
+```go
+// goldenBalance is Stats.Hash of 16 seeds of one level and bot. When it moves on purpose,
+// write here what changed and why.
+const goldenBalance uint64 = 0x25d11cfc3f304dc2
+
+if got := stats.Hash(); got != goldenBalance {
+	t.Errorf("hash %#x, want %#x\n", got, goldenBalance)
+	botrun.Table(os.Stderr, rows)
+}
+```
+
+The hash is the same natively, under WebAssembly, and on linux/amd64 when your game is, so the same test runs on all three targets. The limits are the ones of any pin: it does not say whether the numbers are good, and a bot plays only the strategy it was written for, so it finds a level that is too hard or too easy for that strategy and not one that is dull to play. The package is Preview. The [specification](../specs/botrun-v1.md) is the contract, and the [package example](../engine/botrun/example_test.go) runs a small game.
+
 ## Check your own tests by breaking the code
 
 A test that has never failed has not been shown to work. After you write a test, change the rule it is for, run the test, and see it fail, then undo the change. Do it for each test and write down the change, as the ports did:
@@ -364,6 +460,7 @@ The first run saw the mutant and the second the real file. The keys of `Replace`
 | `enginetest.Raster` | The scene draws about what the contract says, in the pixels you read. | The pixels of a GPU, which differ at an edge by a step of a channel, or the browser's scaling for the device pixel ratio. |
 | `enginetest.Trace` and `desync -trace` | Two runs agree on the state, the draw calls, and the input of every tick, or you are told the first tick and field that differ. | That the fields you left out agree: a trace is as wide as its `Extra` fields. The draw hash covers calls, not pixels. |
 | `shot` | What the Go code draws on the reference canvas after your keys. | What a GPU, a browser, or a display shows, and the mouse, touch, and sound. |
+| `smoke` | That the web build starts in a Chromium-based browser, that keys, the mouse, the wheel, and touch reach the game, that the state hash moves or stays as you expect, and that the page logs no error. | The pixels of a GPU, Firefox or WebKit, sound, a gamepad, or a hash to pin, because the run is timed by the wall clock. |
 | A recorded `SoundOutput` | The scene asked for the cue you expected, at the gain and pan you expected. | That a sound is audible, mixed at a good volume, or free of clicks. Nobody hears a headless test. |
 | WebAssembly and linux/amd64 runs | The deterministic rules agree on three targets. | The browser: WebGL, focus, the page's own keys, and the loading of assets. Neither run opens a window. |
 
@@ -385,5 +482,6 @@ Each Example is a test that `go test` runs and that compares its printed output,
 | [`engine/inventory`](../engine/inventory/example_test.go) | A bag with a hotbar: add, take, cycle, and the binary form. |
 | [`engine/autotile`](../engine/autotile/example_test.go) | The tile variant of each cell of a small lake, and its rectangle in a sheet. |
 | [`engine/daycycle`](../engine/daycycle/example_test.go) | A day clock, its label, and a light color that follows it. |
+| [`engine/botrun`](../engine/botrun/example_test.go) | A bot that plays 200 seeds of a dice game, the table of the runs, and the hash that pins them. |
 
 Other packages with an Example are `audio`, `ui/slots`, `engine/rigid`, `engine/curve`, `engine/ode`, and `engine/ring`.

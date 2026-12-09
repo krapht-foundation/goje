@@ -42,6 +42,7 @@ The table lists every package. A row with `/...` stands for every package below 
 | `engine` | Stable | The simulation loop and scene host. |
 | `engine/action` | Stable | Rebindable actions. |
 | `engine/autotile` | Preview | Neighbor-mask tile variants for square grids: the 47-variant blob set. |
+| `engine/botrun` | Preview | A bot and balance runner: many seeds, a step limit, win rates, percentiles, a table, and a golden-run hash. |
 | `engine/collide` | Stable | Bodies, walls, and triggers. |
 | `engine/critter` | Preview | A state machine for animals: random durations and weighted transitions. |
 | `engine/curve` | Preview | Paths that an object follows by distance: curves, headings, and nearest points. |
@@ -102,6 +103,7 @@ The table lists every package. A row with `/...` stands for every package below 
 | `cmd/relayload` | Preview | Relay load command. |
 | `cmd/shot` | Preview | Headless screenshot command. |
 | `cmd/skirmishbench` | Preview | Benchmark command. |
+| `cmd/smoke` | Preview | Browser smoke command: plays a web build in a headless Chromium-based browser from a step file. |
 | `cmd/soundmaker` | Preview | Browser Sound Maker. |
 | `cmd/spritecheck` | Preview | Sprite check command. |
 | `cmd/spriteeditor` | Preview | Browser Sprite Clip Editor. |
@@ -145,7 +147,7 @@ Each file or wire format has its own versioned specification. A reader of a newe
 | Match log | [match-log-v1](../specs/match-log-v1.md) |
 | Saved game | [save-v1](../specs/save-v1.md) |
 | Project | [project-v1](../specs/project-v1.md) |
-| Level | [level-v4](../specs/level-v4.md) |
+| Level | [level-v6](../specs/level-v6.md) |
 | Sprite sheet | [sprite-sheet-v2](../specs/sprite-sheet-v2.md) |
 | Font | [font-v1](../specs/font-v1.md) |
 | Strings | [strings-v1](../specs/strings-v1.md) |

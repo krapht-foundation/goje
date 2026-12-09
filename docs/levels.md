@@ -114,6 +114,52 @@ The decoder does not know what a value means, so a terrain `9` passes where your
 
 A level that has `rows` of walls and a placement that must stand on one, such as stairs set into a wall, lists the kind in `anywhere`: `level.Document{Anywhere: []string{"stairs"}}`. A placement of a listed kind may stand on any cell, and every other kind still needs a floor cell. `board.Anywhere()` returns the list.
 
+## Give a placement properties
+
+A placement has a kind, a cell, and an ID, and a game often needs a little more per object: a material, a health, a facing, a flag. A game that has nowhere to put it ends up encoding it in the kind (`wood_4x1`, `glass_1x3`) or in a table beside the level, as a game of this repository did. Props are that data, stored on the placement. A level with props is a [version 6 level](../specs/level-v6.md); a level without them is still written as the lowest version that holds it, with the bytes that earlier releases wrote, and a reader of version 5 or earlier refuses a version 6 file by its version number.
+
+```go
+props, err := level.NewProps(map[string]any{"material": "wood", "hp": 4, "heavy": true})
+if err != nil {
+	return err
+}
+data, err := level.EncodeDocument(level.Document{
+	Rows:       rows,
+	Placements: []level.Placement{{ID: 1, Kind: "block", X: 3, Y: 2, Props: props}},
+})
+```
+
+In the file, props are an object on the placement, written with its keys in byte order, such as `{"id": 1, "kind": "block", "x": 3, "y": 2, "props": {"heavy": true, "hp": 4, "material": "wood"}}`. A game reads them with `p.Props.Int("hp")`, `p.Props.Text("material")`, and `p.Props.Bool("heavy")`, each of which also reports whether the key holds a value of that type, or walks them with `p.Props.All()`.
+
+A value is an integer, a string, or a boolean, and nothing else, so a level hashes the same on every target:
+
+- An integer is from -2,147,483,648 to 2,147,483,647. A float is refused, because a decimal fraction is not exact on every target. Store tenths or hundredths as an integer and let the game scale them, or use [`fixed`](math.md).
+- A string is at most 64 bytes of printable ASCII, without `"` and `\`. A name or title that needs other characters belongs in the game's own text table, with a key in the props.
+- A key has the shape of a kind: lowercase letters, digits, and underscores, starting with a letter, at most 32 bytes. A placement has at most 8 props, and the 256 KiB limit of a level still applies.
+
+The decoder and `level.NewProps` check these rules, and `levelcheck`, `projectcheck`, and `project.Load` report a broken one with the placement's ID, such as `placement ID 7: props: prop "hp": a number is a 32-bit integer`. The decoder does not know which keys a game uses, as it does not know which kinds it uses, so the game checks the keys it needs when it loads the level. Declaring the keys in `goje.json` is not part of the format yet.
+
+The Level Builder opens a version 6 level and writes every placement's props back unchanged through each edit, undo, and export, but it does not show or edit them. Edit them in the JSON file or write them from code. Run `make smoke-level-props` to open a version 6 level in Chromium, add a placement, undo, and compare every export byte for byte. A [prefab](#reuse-prefabs) does not carry props, so a prefab captured from a level leaves them out. A zone has no props: a zone's kind and rectangle have been enough for the games that gave evidence, and a game that needs more per zone can place a placement inside it.
+
+## Generate a floor at run time
+
+A game that generates its map, such as a dungeon floor from a seed, does not need the level file for it. A level is an authoring file: it holds what a person drew and a game reads at start. A generated floor is game state, so it belongs in the state that the game already hashes, saves, and compares in a replay. Keep the cells in a slice of the game's state and describe it with [`statefields`](state.md), which visits a whole slice as one entry in the field list:
+
+```go
+type Floor struct {
+	W, H  int
+	Cells []uint16 // Terrain, trap, and explored bits packed by the game, one per cell.
+}
+
+func (f *Floor) Fields(v *statefields.Visitor) {
+	statefields.Int(v, "w", &f.W)
+	statefields.Int(v, "h", &f.H)
+	statefields.Uint16s(v, "cells", &f.Cells, 128*128)
+}
+```
+
+The hash, the save, and the desync field list then agree by construction, and a saved game restores the floor without running the generator again. A generator that is a pure function of a seed from [`rng`](math.md) can instead save only the seed and regenerate, which gives a smaller save and costs the generator's time on load; keep the cells when a floor changes as the game is played, as explored and trap-known bits do. Either way the floor needs no [tile layer](#use-tile-layers), which only matters for a map that a person authors or that a tool reads. Use a level file for the parts that are authored, such as a boss arena, and a `Floor` for the parts that are generated.
+
 ## Cell rules and what a level cannot say
 
 A level cell is `.`, a walkable floor cell, or `#`, a wall. Nothing else is a cell, so rows carry no tile art and no terrain type. A game that needs a lake, a path, or a hedge keeps that in a [tile layer](#use-tile-layers), a version 5 addition that holds one small integer for each cell, or in [zones](#draw-zones) and [ground surfaces](#draw-ground), and computes its tiles from it, as [the tile map guide](tilemaps.md#join-terrains-with-an-autotile) does for edges and corners. Versions 1 to 4 have no tile layer.
@@ -205,7 +251,7 @@ func loadLevel(name string) (level.Board, error) {
 
 Nothing checks a level that is outside the manifest before the game runs, so decode each in a test.
 
-Tools that already hold terrain rows, placements, and zones can call `level.Encode`. It validates the same constraints as `Decode`, preserves row, placement, and zone order, writes version 1 when there are no zones and version 2 otherwise, and returns deterministic JSON bytes. `level.EncodeSight` takes a sight radius as well and writes version 3 when it is not 0. `level.EncodeDocument` takes a `level.Document` that also holds surfaces, layers, tile layers, and `anywhere` kinds, and writes the lowest version that holds it, which is version 4 when it has any surface, layer, or layer on an object, and version 5 when it has a tile layer or an `anywhere` kind. None of them opens or overwrites a file. The [Level Builder RFC](../rfcs/0005-m4-level-builder.md) describes the browser editor workflow.
+Tools that already hold terrain rows, placements, and zones can call `level.Encode`. It validates the same constraints as `Decode`, preserves row, placement, and zone order, writes version 1 when there are no zones and version 2 otherwise, and returns deterministic JSON bytes. `level.EncodeSight` takes a sight radius as well and writes version 3 when it is not 0. `level.EncodeDocument` takes a `level.Document` that also holds surfaces, layers, tile layers, and `anywhere` kinds, and writes the lowest version that holds it, which is version 4 when it has any surface, layer, or layer on an object, version 5 when it has a tile layer or an `anywhere` kind, and version 6 when a placement has props. None of them opens or overwrites a file. The [Level Builder RFC](../rfcs/0005-m4-level-builder.md) describes the browser editor workflow.
 
 ## Validate a project from the command line
 

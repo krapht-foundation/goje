@@ -51,7 +51,7 @@ lint: $(GOLANGCI) ## Run the Go lint policy in .golangci.yml
 test: ## Run headless Go tests
 	$(GO) test ./...
 
-WASM_PACKAGES := ./art ./assets ./platform ./internal/platform/driver ./internal/atlas ./tile ./project ./internal/tilemaker ./engine/fixed ./engine/ode ./engine/rigid ./engine/ring ./engine/curve ./engine/autotile ./engine/view ./sprite/anim ./engine/rng ./engine/statefields ./engine/critter ./engine/flutter ./engine/gmath ./locale ./engine/effects ./engine/collide ./internal/collidebench ./engine/dynamics ./internal/dynamicsbench ./examples/skirmish ./examples/hero/arena ./examples/hero ./examples/hero/control ./internal/skirmishbench ./font ./ui ./ui/slots ./ui/toast ./ui/touchpad ./engine/daycycle ./engine/inventory ./engine/gfx ./engine/enginetest ./engine/flow ./engine/action ./engine/replay ./engine/desync ./engine/save ./engine ./engine/vision ./engine/lockstep ./engine/rollback ./engine/matchlog ./netlink/... ./audio ./audio/synth ./internal/sound ./internal/soundmaker ./level ./internal/leveleditor ./internal/fonteditor ./internal/pixelproject ./cmd/playground
+WASM_PACKAGES := ./art ./assets ./platform ./internal/platform/driver ./internal/atlas ./tile ./project ./internal/tilemaker ./engine/fixed ./engine/ode ./engine/rigid ./engine/ring ./engine/botrun ./engine/curve ./engine/autotile ./engine/view ./sprite/anim ./engine/rng ./engine/statefields ./engine/critter ./engine/flutter ./engine/gmath ./locale ./engine/effects ./engine/collide ./internal/collidebench ./engine/dynamics ./internal/dynamicsbench ./examples/skirmish ./examples/hero/arena ./examples/hero ./examples/hero/control ./internal/skirmishbench ./font ./ui ./ui/slots ./ui/toast ./ui/touchpad ./engine/daycycle ./engine/inventory ./engine/gfx ./engine/enginetest ./engine/flow ./engine/action ./engine/replay ./engine/desync ./engine/save ./engine ./engine/vision ./engine/lockstep ./engine/rollback ./engine/matchlog ./netlink/... ./audio ./audio/synth ./internal/sound ./internal/soundmaker ./level ./internal/leveleditor ./internal/fonteditor ./internal/pixelproject ./cmd/playground
 WASM_TEST = GOOS=js GOARCH=wasm $(GO) test -exec="$$($(GO) env GOROOT)/lib/wasm/go_js_wasm_exec"
 
 LINUX_AMD64_PACKAGES := ./engine/... ./examples/... ./level/... ./audio ./audio/synth ./art ./internal/collidebench ./internal/navbench ./internal/dynamicsbench
@@ -200,7 +200,7 @@ smoke-level-editor: build-level-editor ## Verify editing and download in Chromiu
 smoke-placement-editor: build-level-editor ## Add, change, and delete placements in the Level Builder in Chromium
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-placement-editor.mjs
 
-.PHONY: smoke-level-ground smoke-level-layers smoke-level-prefabs
+.PHONY: smoke-level-ground smoke-level-layers smoke-level-prefabs smoke-level-props
 smoke-level-ground: build-level-editor ## Draw, edit, and delete ground surfaces in the Level Builder and compare the exact export
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-level-v4.mjs ground
 
@@ -209,6 +209,9 @@ smoke-level-layers: build-level-editor ## Add, hide, rename, and remove layers i
 
 smoke-level-prefabs: build-level-editor ## Capture a prefab, download the library, and stamp it into another level in Chromium
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-level-v4.mjs prefabs
+
+smoke-level-props: build-level-editor ## Open a version 6 level with placement props, edit it, and compare the exact export in Chromium
+	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" $(NODE) scripts/smoke-level-v4.mjs props
 
 .PHONY: smoke-versus-editor
 smoke-versus-editor: build-level-editor ## Reauthor the versus level in Chromium and compare the exact export
@@ -492,6 +495,10 @@ smoke-hero-clip-roundtrip: build-sprite-editor ## Re-author Hero's swing hitbox 
 .PHONY: smoke-goje-new
 smoke-goje-new: ## Create a game with goje new, build it for the web, and play it in Chromium
 	PLAYWRIGHT_BROWSERS_PATH="$(PLAYWRIGHT_CACHE)" GO="$(GO)" NODE="$(NODE)" scripts/smoke-goje-new.sh
+
+.PHONY: smoke-tool
+smoke-tool: ## Play the web builds of a new game and the top-down template with cmd/smoke in an installed Chromium-family browser
+	GO="$(GO)" scripts/smoke-tool.sh
 
 .PHONY: smoke-goje-new-desktop
 smoke-goje-new-desktop: ## Create a game with goje new, build it for the desktop, and present frames in a native window
