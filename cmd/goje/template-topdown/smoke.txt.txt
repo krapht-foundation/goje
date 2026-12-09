@@ -1,0 +1,16 @@
+# Plays the web build of {{.Name}} in a headless browser: `make smoke`. The title does not change
+# the state hash, walking does, and the pause screen stops it again.
+# See https://github.com/krapht-foundation/goje/blob/main/docs/testing.md
+wait 10
+expect-hash-equal
+key Enter
+wait 5
+key ArrowRight 30
+expect-hash-changed
+key Escape
+wait 5
+expect-hash-changed
+wait 20
+expect-hash-equal
+screenshot game.png
+expect-no-console-error

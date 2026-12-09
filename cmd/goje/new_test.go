@@ -73,7 +73,10 @@ func TestNewWritesAGameThatNamesItself(t *testing.T) {
 	}
 	makefile, err := os.ReadFile("my-game/Makefile")
 	if err != nil || !strings.Contains(string(makefile), "NAME    := my-game\n") ||
-		!strings.Contains(string(makefile), "test-wasm:") || strings.Contains(string(makefile), "{{") {
+		!strings.Contains(string(makefile), "test-wasm:") ||
+		!strings.Contains(string(makefile), "/verify -wasm -amd64 ./...") ||
+		!strings.Contains(string(makefile), "\ncheck: vet test test-wasm ##") || // No docker in check.
+		strings.Contains(string(makefile), "{{") {
 		t.Errorf("Makefile = %.200s, %v", makefile, err)
 	}
 	if !strings.Contains(out.String(), "cd my-game") {
@@ -365,7 +368,7 @@ func TestNewEmptyWritesNoSampleAssets(t *testing.T) {
 		strings.Contains(string(source), "tomato") || strings.Contains(string(source), "{{") {
 		t.Errorf("main.go = %.200s, %v", source, err)
 	}
-	for _, file := range []string{"README.md", ".gitignore", "go.mod", "Makefile"} {
+	for _, file := range []string{"README.md", ".gitignore", "go.mod", "Makefile", "smoke.txt"} {
 		if _, err = os.Stat(filepath.Join("blank", file)); err != nil {
 			t.Error(err)
 		}
@@ -402,7 +405,8 @@ func TestNewTopdownWritesAGameThatTestsItself(t *testing.T) {
 		"slots.go":    {"func slotKey", "Delete asks"},
 		"main.go":     {"Command my-game is a top-down Goje game", "my-game · Arrows"},
 		"README.md":   {"# my-game\n", "GOOS=js GOARCH=wasm go test", "make check"},
-		"Makefile":    {"NAME    := my-game\n", "test-wasm:", "go_js_wasm_exec", "serve: build", "package:", "clean:"},
+		"Makefile":    {"NAME    := my-game\n", "test-wasm:", "go_js_wasm_exec", "verify-native-wasm:", "smoke:", "shot:", "serve: build", "package:", "clean:"},
+		"smoke.txt":   {"expect-hash-changed", "screenshot game.png"},
 		".gitignore":  {"/my-game.exe\n"},
 		"go.mod":      {"module example.com/my-game\n"},
 		"game_test.go": {

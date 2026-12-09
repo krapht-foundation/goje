@@ -1,0 +1,12 @@
+# Plays the web build of {{.Name}} in a headless browser: `make smoke`. The scene has no state
+# hash, so this presses keys, taps, writes a picture to dist/smoke, and checks that the page
+# logs no error. See https://github.com/krapht-foundation/goje/blob/main/docs/testing.md
+wait 5
+key ArrowRight 20
+click 100 100
+wait 20
+touch 40 40
+wait 20
+key Space
+screenshot game.png
+expect-no-console-error

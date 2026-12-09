@@ -21,7 +21,11 @@ Run them from this directory with `make`; `make help` lists them, and the `Makef
 | `make test-wasm` | Runs the tests under WebAssembly. |
 | `make vet` | Runs `go vet`. |
 | `make check` | Vets and tests on desktop and web. |
+| `make verify-native-wasm` | Runs the tests natively and under WebAssembly with `cmd/verify`; it needs Node and no docker. |
+| `make verify` | Adds linux/amd64 in docker, so it needs a running docker daemon. |
+| `make shot` | Writes `dist/shot/game.png`, the frame after `SHOT_TICKS` ticks (60) of the keys in `SHOT_KEYS`, without a window. |
 | `make build` | Builds the web site into `dist/web` and the desktop application into `dist/desktop`. |
+| `make smoke` | Builds `dist/web` and plays it in a headless Chrome, Chromium, or Edge with the steps in `smoke.txt`; pictures go to `dist/smoke`. |
 | `make serve` | Builds, then serves the web build at http://localhost:8080. Open it from a server, not as a file. |
 | `make package` | Writes the release archives and `SHA256SUMS` into `dist/release`. |
 | `make clean` | Removes `dist` and the built binary. |

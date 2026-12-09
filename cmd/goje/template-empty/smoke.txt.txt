@@ -1,0 +1,9 @@
+# Plays the web build of {{.Name}} in a headless browser: `make smoke`. The scene has no state
+# hash yet, so this presses a key, writes a picture to dist/smoke, and checks that the page logs
+# no error. Add `expect-hash-changed` steps once the scene is an engine.Hasher.
+# See https://github.com/krapht-foundation/goje/blob/main/docs/testing.md
+wait 5
+key Space
+wait 5
+screenshot game.png
+expect-no-console-error

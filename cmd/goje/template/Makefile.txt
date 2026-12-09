@@ -2,10 +2,13 @@
 NAME    := {{.Name}}
 VERSION ?= 0.1.0
 GOJE    := go run github.com/krapht-foundation/goje/cmd/goje
+TOOL    := go run github.com/krapht-foundation/goje/cmd
+SHOT_KEYS  ?= right:30
+SHOT_TICKS ?= 60
 
-.PHONY: help run test test-wasm vet check build serve package clean
+.PHONY: help run test test-wasm vet check verify verify-native-wasm shot build smoke serve package clean
 help: ## List the commands
-	@awk -F':.*## ' '/^[a-z-]+:.*## /{printf "%-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk -F':.*## ' '/^[a-z-]+:.*## /{printf "%-20s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 run: ## Play in a window
 	go run .
@@ -21,8 +24,22 @@ vet: ## Run go vet
 
 check: vet test test-wasm ## Vet and test on desktop and web
 
+verify-native-wasm: ## Run the tests natively and under WebAssembly with cmd/verify, no docker
+	$(TOOL)/verify -wasm ./...
+
+verify: ## Run the tests natively, under WebAssembly, and on linux/amd64 (needs docker)
+	$(TOOL)/verify -wasm -amd64 ./...
+
+shot: ## Write dist/shot/game.png, the frame after SHOT_TICKS ticks of SHOT_KEYS
+	mkdir -p dist/shot
+	$(TOOL)/shot -keys "$(SHOT_KEYS)" -ticks $(SHOT_TICKS) -out dist/shot/game.png
+
 build: ## Build dist/web and dist/desktop
 	$(GOJE) build -name $(NAME) -version $(VERSION)
+
+smoke: ## Build dist/web, then play it in a headless browser with smoke.txt; writes dist/smoke
+	$(GOJE) build -target web -name $(NAME) -version $(VERSION)
+	$(TOOL)/smoke -web dist/web -out dist/smoke smoke.txt
 
 serve: build ## Build, then serve the web build at http://localhost:8080
 	python3 -m http.server -d dist/web 8080
