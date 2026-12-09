@@ -3,7 +3,8 @@
 // Command desync compares the desync reports of two players and names the tick
 // and the first fields on which their games differ. With -trace it compares two
 // traces of one scripted run, recorded by enginetest.Trace on two targets or in
-// two versions of a game, and names the first tick and field that differ.
+// two versions of a game, and names the first tick and field that differ. With -check the exit
+// status is that of diff, and with -skip the named fields are not compared.
 package main
 
 import (
@@ -12,6 +13,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strings"
 
 	"github.com/krapht-foundation/goje/engine/desync"
 	"github.com/krapht-foundation/goje/engine/enginetest"
@@ -22,14 +24,28 @@ func main() {
 }
 
 // run returns 0 when the reports differ at a tick, 1 when no tick was located,
-// and 2 for a usage error or a report that cannot be read or compared.
+// and 2 for a usage error or a report that cannot be read or compared. With
+// -trace and -check, 0 is equal traces and 1 is traces that differ.
 func run(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("desync", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	limit := flags.Int("limit", 8, "most fields to list")
 	trace := flags.Bool("trace", false, "compare two enginetest.Trace files instead of two reports")
+	check := flags.Bool(
+		"check",
+		false,
+		"with -trace, exit 0 when the traces are equal and 1 when they differ, as diff does",
+	)
+	skip := flags.String(
+		"skip",
+		"",
+		"with -trace, the fields to leave out, separated by commas, such as calls,draw",
+	)
 	flags.Usage = func() {
-		say(stderr, "usage: desync [-limit N] A.json B.json\n       desync -trace A.txt B.txt\n")
+		say(
+			stderr,
+			"usage: desync [-limit N] A.json B.json\n       desync -trace [-check] [-skip F,F] A.txt B.txt\n",
+		)
 	}
 	if err := flags.Parse(args); err != nil {
 		return 2
@@ -39,7 +55,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if *trace {
-		return runTrace(flags.Args(), stdout, stderr)
+		return runTrace(
+			flags.Args(),
+			*check,
+			strings.FieldsFunc(*skip, func(r rune) bool { return r == ',' }),
+			stdout,
+			stderr,
+		)
+	}
+	if *check || *skip != "" {
+		say(stderr, "desync: -check and -skip apply to -trace only\n")
+		return 2
 	}
 	var reports [2]desync.Report
 	for i, name := range flags.Args() {
@@ -63,8 +89,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 // runTrace returns 0 when the traces differ at a tick, 1 when they are equal, and 2 for a file
-// that cannot be read as a trace.
-func runTrace(names []string, stdout, stderr io.Writer) int {
+// that cannot be read as a trace. With check the first two are swapped, as diff has them.
+func runTrace(names []string, check bool, skip []string, stdout, stderr io.Writer) int {
+	same, differ := 1, 0
+	if check {
+		same, differ = 0, 1
+	}
 	var traces [2]*enginetest.Trace
 	for i, name := range names {
 		t, err := loadTrace(name)
@@ -74,13 +104,13 @@ func runTrace(names []string, stdout, stderr io.Writer) int {
 		}
 		traces[i] = t
 	}
-	d, differs := enginetest.Diff(traces[0], traces[1])
+	d, differs := enginetest.DiffSkip(traces[0], traces[1], skip...)
 	if !differs {
 		say(stdout, fmt.Sprintf("The traces are equal: %d ticks.\n", traces[0].Len()))
-		return 1
+		return same
 	}
 	say(stdout, d.String()+"\n")
-	return 0
+	return differ
 }
 
 func loadTrace(name string) (t *enginetest.Trace, err error) {

@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"iter"
 	"math"
 
 	"github.com/krapht-foundation/goje/engine"
@@ -111,6 +112,21 @@ func (r *Recording) Ticks() int {
 		total += run.Ticks
 	}
 	return total
+}
+
+// Inputs returns the input of each recorded tick, in order, so that a recording can feed a loop of
+// Runtime.Step or an enginetest.Trace without playing through [Play]. It reads the runs and
+// changes nothing; the encoding of a recording does not depend on it.
+func (r *Recording) Inputs() iter.Seq[engine.Input] {
+	return func(yield func(engine.Input) bool) {
+		for _, run := range r.Runs {
+			for range run.Ticks {
+				if !yield(run.Input) {
+					return
+				}
+			}
+		}
+	}
 }
 
 // validate checks every rule that Encode and Decode enforce except the encoded

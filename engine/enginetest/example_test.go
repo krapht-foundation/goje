@@ -44,3 +44,45 @@ func ExamplePlay() {
 	fmt.Println(r.Picture().NRGBAAt(6, 2).R, r.Picture().NRGBAAt(5, 2).R)
 	// Output: 255 0
 }
+
+// A trace of changes keeps the ticks on which the state or the input changed and the last tick,
+// which is small for a long idle run, and Diff compares it with a full trace by tick.
+func ExampleTrace_changes() {
+	inputs, _ := enginetest.ParseScript("right:2 .:100")
+	rt, _ := engine.Start(factory(1))
+	defer rt.Stop()
+	tr := enginetest.Trace{Changes: true}
+	_ = tr.Run(rt, inputs)
+	var text bytes.Buffer
+	_ = tr.Write(&text)
+	for line := range strings.Lines(text.String()) {
+		fmt.Println(strings.Fields(line)[0])
+	}
+	fmt.Println(tr.Len(), "ticks")
+	// Output:
+	// #
+	// tick=1
+	// tick=2
+	// tick=3
+	// tick=102
+	// 102 ticks
+}
+
+// A Raster adds the field px, a hash of the pixels, so that a trace does not change when the
+// atlas is repacked; RasterEvery samples every N-th tick.
+func ExampleTrace_raster() {
+	rt, _ := engine.Start(factory(1))
+	defer rt.Stop()
+	tr := enginetest.Trace{Raster: enginetest.NewRaster(nil, 16, 8, 1), RasterEvery: 2}
+	_ = tr.Run(rt, make([]engine.Input, 2))
+	var text bytes.Buffer
+	_ = tr.Write(&text)
+	for line := range strings.Lines(text.String()) {
+		fields := strings.Fields(line)
+		fmt.Println(fields[len(fields)-1])
+	}
+	// Output:
+	// 1
+	// px=-
+	// px=432e0117ad0d4e6f
+}

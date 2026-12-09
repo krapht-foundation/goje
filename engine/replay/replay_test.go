@@ -557,3 +557,30 @@ func TestContentHash(t *testing.T) {
 		t.Errorf("ContentHash = %#x", got)
 	}
 }
+
+func TestRecordingInputsYieldsEachTickInOrderAndStopsEarly(t *testing.T) {
+	a, b := engine.Input{
+		Held: engine.KeyArrowLeft,
+	}, engine.Input{
+		Pointer: engine.Pointer{X: 1, Inside: true},
+	}
+	rec := &replay.Recording{
+		Runs: []replay.Run{{Input: a, Ticks: 2}, {Input: b, Ticks: 1}, {Input: a, Ticks: 1}},
+	}
+	if got := slices.Collect(
+		rec.Inputs(),
+	); !slices.Equal(got, []engine.Input{a, a, b, a}) ||
+		len(got) != rec.Ticks() {
+		t.Fatalf("inputs = %v", got)
+	}
+	n := 0
+	for range rec.Inputs() {
+		n++
+		if n == 3 {
+			break
+		}
+	}
+	if n != 3 {
+		t.Fatalf("a break after 3 ticks ran %d", n)
+	}
+}

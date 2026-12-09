@@ -109,9 +109,30 @@ func TestRunTrace(t *testing.T) {
 		!strings.Contains(out.String(), "equal: 2 ticks") {
 		t.Fatalf("equal: run = %d\n%s", code, out.String())
 	}
+	out.Reset()
+	if code := run([]string{"-trace", "-skip", "calls,draw", a, b}, &out, &errs); code != 1 {
+		t.Fatalf("skipping draw: run = %d\n%s", code, out.String())
+	}
+	out.Reset()
+	if code := run([]string{"-trace", "-check", a, a}, &out, &errs); code != 0 || out.Len() == 0 {
+		t.Fatalf("check, equal: run = %d\n%s", code, out.String())
+	}
+	out.Reset()
+	if code := run([]string{"-trace", "-check", a, b}, &out, &errs); code != 1 ||
+		out.String() != "tick 2, field draw: bb, then cc\n" {
+		t.Fatalf("check, differing: run = %d\n%s", code, out.String())
+	}
+	sparse := write(
+		"sparse.txt",
+		"# goje trace 1 changes\ntick=1 state=01 draw=aa\ntick=2 state=02 draw=bb\n",
+	)
+	if code := run([]string{"-trace", "-check", a, sparse}, &out, &errs); code != 0 {
+		t.Fatalf("both kinds: run = %d", code)
+	}
 	bad := write("bad.txt", "state=01\n")
 	for name, args := range map[string][]string{
 		"not a trace": {"-trace", a, bad}, "missing": {"-trace", a, filepath.Join(dir, "none.txt")}, "one file": {"-trace", a},
+		"check without trace": {"-check", a, a},
 	} {
 		errs.Reset()
 		if code := run(args, &out, &errs); code != 2 || errs.Len() == 0 {
