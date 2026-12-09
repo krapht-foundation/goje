@@ -5,10 +5,12 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -34,10 +36,22 @@ type runner struct {
 	timeout  time.Duration // How long one wait or one step may take.
 	scale    float64
 	out      string
-	baseline string // The hash at the last hash expectation.
+	base     string // The address of the server, with no slash at the end.
+	query    string // Added to the page's query after debug=1.
+	seed     []seedOp
+	baseline string            // The hash at the last hash expectation, or at the start.
+	expected bool              // A hash expectation has passed.
+	values   map[string]string // The last value of each key at an expectation on it, or at the start.
+	valueSet map[string]bool   // The keys that an expectation has passed on.
 	modifier int
 	buttons  int
 	touch    bool // Touch emulation is on.
+}
+
+// seedOp is a change to local storage before the game loads: set key to the text, or clear all.
+type seedOp struct {
+	key, value string
+	clear      bool
 }
 
 const readState = `({tick: gojeDebug.tick, hash: gojeDebug.hash, width: gojeDebug.width, height: gojeDebug.height})`
@@ -48,8 +62,8 @@ func (r *runner) state(ctx context.Context) (state, error) {
 	return s, err
 }
 
-// start opens the page with the hook on, sizes it, and takes the first hash.
-func (r *runner) start(ctx context.Context, url string) error {
+// start seeds local storage, opens the page with the hook on, sizes it, and takes the first hash.
+func (r *runner) start(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
 	for _, call := range []struct {
@@ -61,35 +75,26 @@ func (r *runner) start(ctx context.Context, url string) error {
 		{"Page.enable", nil},
 		// The game pauses while its page lacks focus, which a headless page never has.
 		{"Emulation.setFocusEmulationEnabled", map[string]any{"enabled": true}},
-		{"Page.navigate", map[string]any{"url": url}},
 	} {
 		if err := r.c.call(ctx, call.method, call.params, nil); err != nil {
 			return err
 		}
 	}
-	var probe *state // Null until the game has started and the hook exists.
-	for {
-		if err := r.c.evaluate(
-			ctx,
-			`typeof gojeDebug === "object" ? `+readState+` : null`,
-			&probe,
-		); err != nil {
-			return err
-		}
-		if probe != nil {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			return errors.New(
-				"the page did not expose window.gojeDebug in " + startTimeout.String() + ": " +
-					"the game must be built with a Goje release that has the debug hook and must call platform.Run" +
-					errorsNote(r.errs.all()),
-			)
-		case <-time.After(50 * time.Millisecond):
-		}
+	if err := r.seedStorage(ctx); err != nil {
+		return err
 	}
-	err := r.c.call(ctx, "Emulation.setDeviceMetricsOverride", map[string]any{
+	url := r.base + "/?debug=1"
+	if r.query != "" {
+		url += "&" + r.query
+	}
+	if err := r.c.call(ctx, "Page.navigate", map[string]any{"url": url}, nil); err != nil {
+		return err
+	}
+	probe, err := r.waitReady(ctx)
+	if err != nil {
+		return err
+	}
+	err = r.c.call(ctx, "Emulation.setDeviceMetricsOverride", map[string]any{
 		"width": int(float64(probe.Width) * r.scale), "height": int(float64(probe.Height) * r.scale),
 		"deviceScaleFactor": 1, "mobile": false,
 	}, nil)
@@ -101,7 +106,98 @@ func (r *runner) start(ctx context.Context, url string) error {
 	}
 	s, err := r.state(ctx)
 	r.baseline = s.Hash
+	if err != nil {
+		return err
+	}
+	r.values, err = r.readValues(ctx)
 	return err
+}
+
+// seedPage is a blank page of the server's origin, where local storage can be written before the
+// game's page, which would read it, has loaded.
+const seedPage = "/__smoke_seed"
+
+func (r *runner) seedStorage(ctx context.Context) error {
+	if len(r.seed) == 0 {
+		return nil
+	}
+	if err := r.c.call(
+		ctx,
+		"Page.navigate",
+		map[string]any{"url": r.base + seedPage},
+		nil,
+	); err != nil {
+		return err
+	}
+	// Navigation may still be committing: wait until the page is the seed page.
+	for ready := false; !ready; {
+		if err := r.c.evaluate(ctx, `location.pathname === "`+seedPage+`"`, &ready); err != nil {
+			return err
+		}
+		if !ready {
+			if err := r.sleep(ctx, 10); err != nil {
+				return err
+			}
+		}
+	}
+	for _, op := range r.seed {
+		script := "localStorage.clear()"
+		if !op.clear {
+			args, err := json.Marshal([]string{op.key, op.value})
+			if err != nil {
+				return fmt.Errorf("storage set %s: %w", op.key, err)
+			}
+			script = "localStorage.setItem(..." + string(args) + ")"
+		}
+		if err := r.c.evaluate(ctx, script, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// waitReady waits until a game page that this run has not marked as old has defined the hook.
+func (r *runner) waitReady(ctx context.Context) (*state, error) {
+	var probe *state // Null until the game has started and the hook exists.
+	for {
+		if err := r.c.evaluate(
+			ctx,
+			`typeof gojeDebug === "object" && !window.smokeOld ? `+readState+` : null`,
+			&probe,
+		); err != nil {
+			return nil, err
+		}
+		if probe != nil {
+			return probe, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, errors.New(
+				"the page did not expose window.gojeDebug in " + startTimeout.String() + ": " +
+					"the game must be built with a Goje release that has the debug hook and must call platform.Run" +
+					errorsNote(r.errs.all()),
+			)
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+// reload loads the page again with the same address and waits for the game to run two ticks. The
+// local storage, the baselines, and the console errors so far stay.
+func (r *runner) reload(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, startTimeout)
+	defer cancel()
+	// The old page keeps its hook until the new one commits, so mark it to tell the two apart.
+	if err := r.c.evaluate(ctx, `window.smokeOld = true`, nil); err != nil {
+		return err
+	}
+	if err := r.c.call(ctx, "Page.reload", nil, nil); err != nil {
+		return err
+	}
+	if _, err := r.waitReady(ctx); err != nil {
+		return err
+	}
+	return r.waitTicksIn(ctx, 2)
 }
 
 func (r *runner) sleep(ctx context.Context, ms int) error {
@@ -245,6 +341,12 @@ func (r *runner) tap(ctx context.Context, x, y float64) error {
 }
 
 func (r *runner) touchPoint(ctx context.Context, kind string, x, y float64) error {
+	return r.touchPoints(ctx, kind, [2]float64{x, y})
+}
+
+// touchPoints sends a touch event with one finger for each point, numbered from 1. A touchEnd
+// lifts every finger, so it sends none.
+func (r *runner) touchPoints(ctx context.Context, kind string, at ...[2]float64) error {
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 	if !r.touch {
@@ -260,7 +362,9 @@ func (r *runner) touchPoint(ctx context.Context, kind string, x, y float64) erro
 	}
 	points := []map[string]any{}
 	if kind != "touchEnd" {
-		points = append(points, map[string]any{"x": x * r.scale, "y": y * r.scale, "id": 1})
+		for i, p := range at {
+			points = append(points, map[string]any{"x": p[0] * r.scale, "y": p[1] * r.scale, "id": i + 1})
+		}
 	}
 	return r.c.call(
 		ctx,
@@ -268,6 +372,30 @@ func (r *runner) touchPoint(ctx context.Context, kind string, x, y float64) erro
 		map[string]any{"type": kind, "touchPoints": points},
 		nil,
 	)
+}
+
+// pinch puts two fingers on the same horizontal line, centered at the point and from apart, and
+// moves them to to apart in dragSteps moves one tick apart.
+func (r *runner) pinch(ctx context.Context, x, y, from, to float64) error {
+	fingers := func(d float64) [][2]float64 {
+		return [][2]float64{{x - d/2, y}, {x + d/2, y}}
+	}
+	if err := r.touchPoints(ctx, "touchStart", fingers(from)...); err != nil {
+		return err
+	}
+	for i := 1; i <= dragSteps; i++ {
+		if err := r.waitTicks(ctx, 1); err != nil {
+			return err
+		}
+		d := from + (to-from)*float64(i)/dragSteps
+		if err := r.touchPoints(ctx, "touchMove", fingers(d)...); err != nil {
+			return err
+		}
+	}
+	if err := r.waitTicks(ctx, 1); err != nil {
+		return err
+	}
+	return r.touchPoints(ctx, "touchEnd")
 }
 
 func (r *runner) wheel(ctx context.Context, x, y, dx, dy float64) error {
@@ -285,33 +413,132 @@ func (r *runner) wheel(ctx context.Context, x, y, dx, dy float64) error {
 	return r.waitTicksIn(ctx, 3)
 }
 
+// since says what a baseline is the value at.
+func since(expected bool, what string) string {
+	if expected {
+		return "at the last " + what + " expectation"
+	}
+	return "when the page loaded, before any " + what + " expectation"
+}
+
 func (r *runner) expectHash(ctx context.Context, changed bool) error {
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 	s, err := r.state(ctx)
+	then := since(r.expected, "hash")
 	switch {
 	case err != nil:
 		return err
 	case s.Hash == "":
-		return errors.New(
-			"the scene has no state hash (it does not implement engine.Hasher), so there is nothing to compare",
+		return fmt.Errorf(
+			"the active scene has no state hash at tick %d (it does not implement engine.Hasher), "+
+				"so there is nothing to compare", s.Tick,
+		)
+	case !changed && r.baseline == "":
+		return fmt.Errorf(
+			"the scene had no state hash %s, so the hash %s cannot equal it",
+			then,
+			s.Hash,
 		)
 	case changed && s.Hash == r.baseline:
-		return fmt.Errorf(
-			"the state hash is still %s at tick %d, the same as at the last hash expectation",
-			s.Hash,
-			s.Tick,
-		)
+		return fmt.Errorf("the state hash is still %s at tick %d, the same as %s", s.Hash, s.Tick, then)
 	case !changed && s.Hash != r.baseline:
 		return fmt.Errorf(
-			"the state hash is %s at tick %d, not the %s of the last hash expectation",
+			"the state hash is %s at tick %d, not the %s it was %s",
 			s.Hash,
 			s.Tick,
 			r.baseline,
+			then,
 		)
 	}
-	r.baseline = s.Hash
+	r.baseline, r.expected = s.Hash, true
 	return nil
+}
+
+func (r *runner) expectTick(ctx context.Context, n int) error {
+	ctx, cancel := context.WithTimeout(ctx, r.timeout)
+	defer cancel()
+	s, err := r.state(ctx)
+	if err != nil {
+		return err
+	}
+	if s.Tick < uint64(n) { //nolint:gosec // n is a tick count of 0 to 1,000,000.
+		return fmt.Errorf("the game is at tick %d, want at least %d", s.Tick, n)
+	}
+	return nil
+}
+
+// readValues asks the page for the values that the game publishes, nil when it publishes none.
+func (r *runner) readValues(ctx context.Context) (map[string]string, error) {
+	var v map[string]string
+	err := r.c.evaluate(ctx, `gojeDebug.values || {}`, &v)
+	return v, err
+}
+
+// value reads the current value of a key, and fails with the keys that exist when it has none.
+func (r *runner) value(ctx context.Context, key string) (string, error) {
+	v, err := r.readValues(ctx)
+	if err != nil {
+		return "", err
+	}
+	if got, ok := v[key]; ok {
+		return got, nil
+	}
+	if len(v) == 0 {
+		return "", errors.New("the game publishes no debug values: set platform.Config.Debug")
+	}
+	names := make([]string, 0, len(v))
+	for k := range v {
+		names = append(names, k)
+	}
+	slices.Sort(names)
+	return "", fmt.Errorf("the game publishes no value %q, only %s", key, strings.Join(names, ", "))
+}
+
+// expectValue fails with the reason when ok rejects the value of the key.
+func (r *runner) expectValue(ctx context.Context, key, reason string, ok func(string) bool) error {
+	ctx, cancel := context.WithTimeout(ctx, r.timeout)
+	defer cancel()
+	got, err := r.value(ctx, key)
+	if err != nil {
+		return err
+	}
+	if !ok(got) {
+		return fmt.Errorf("the value of %s is %q, which %s", key, got, reason)
+	}
+	r.rebase(key, got)
+	return nil
+}
+
+func (r *runner) expectChanged(ctx context.Context, key string, changed bool) error {
+	ctx, cancel := context.WithTimeout(ctx, r.timeout)
+	defer cancel()
+	got, err := r.value(ctx, key)
+	if err != nil {
+		return err
+	}
+	then := since(r.valueSet[key], key)
+	before, had := r.values[key]
+	switch {
+	case changed && had && got == before:
+		return fmt.Errorf("the value of %s is still %q, the same as %s", key, got, then)
+	case !changed && !had:
+		return fmt.Errorf("the game published no value %s %s, so %q is not unchanged", key, then, got)
+	case !changed && got != before:
+		return fmt.Errorf("the value of %s is %q, not the %q it was %s", key, got, before, then)
+	}
+	r.rebase(key, got)
+	return nil
+}
+
+func (r *runner) rebase(key, value string) {
+	if r.values == nil {
+		r.values, r.valueSet = map[string]string{}, map[string]bool{}
+	}
+	if r.valueSet == nil {
+		r.valueSet = map[string]bool{}
+	}
+	r.values[key], r.valueSet[key] = value, true
 }
 
 func (r *runner) expectNoErrors() error {

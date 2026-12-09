@@ -1,3 +1,0 @@
-# The title screen of the top-down template does not change by itself: this expectation must fail.
-wait 10
-expect-hash-changed

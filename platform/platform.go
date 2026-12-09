@@ -42,18 +42,25 @@ type Config struct {
 	// host appends nothing to the launch image and does no overlay work, and every pixel and hash
 	// is what they were without the field.
 	DevOverlay *DevOverlay
+	// Debug returns named values for a test to read in the web build, such as the score or the
+	// number of enemies, or nil for none. The browser host calls it only when the page address has
+	// ?debug=1, and then each time a script reads window.gojeDebug.values, on the host loop, so it
+	// may read the scene's state and must not change it. Values are text. It does nothing on the
+	// desktop and without the query, so the game's frames, hashes, and recordings are what they
+	// were without the field. See specs/smoke-tool-v1.md.
+	Debug func() map[string]string
 }
 
 // DevOverlay configures the development overlay that F3 toggles, or four fingers on the screen at
-// once. While it is shown, a panel in the upper-left corner reports the frames per second, the
+// once. While it is shown, a panel in the upper-left corner, or the corner that Corner names,
+// reports the frames per second, the
 // number of updates run, the mean and the largest update time and draw time of the last second in
-// microseconds, the scene's state hash when the scene is an [engine.Hasher], and the logical size
-// and
-// pixel scale of the view. It starts hidden.
+// microseconds, the scene's state hash as "HASH -" when the scene is not an [engine.Hasher], the
+// logical size and pixel scale of the view, and the lines of the game. It starts hidden.
 //
 // The overlay belongs to the host. It reads wall clocks only to print them and never feeds a value
 // to a scene, so it cannot change a state hash or a recording, but F3 and the touches still reach
-// the scene like any input; a game that uses F3 itself should not enable the overlay. The font is
+// the scene like any input; a game that uses F3 itself names another key in ToggleKey. The font is
 // appended to the launch image below the game's regions, so source rectangles do not move. The
 // overlay is skipped when that would make the texture taller than the graphics limit.
 type DevOverlay struct {
@@ -61,7 +68,34 @@ type DevOverlay struct {
 	// the host loop once per drawn frame while the panel is shown, so it must be quick and must not
 	// change the game's state.
 	Lines func() []string
+	// Corner is the corner of the view that holds the panel. The zero value is the upper left.
+	Corner OverlayCorner
+	// ToggleKey is the key that shows and hides the panel, such as engine.KeyFor('`'). The zero
+	// value is F3. It must be one key, see [engine.Key.Valid]. Four fingers toggle the panel
+	// whatever the key is.
+	ToggleKey engine.Key
 }
+
+// newOverlay checks the configuration and returns the host's overlay for it.
+func (d *DevOverlay) newOverlay() (*driver.Overlay, error) {
+	if d.Corner > OverlayBottomRight || d.ToggleKey != (engine.Key{}) && !d.ToggleKey.Valid() {
+		return nil, errors.New(
+			"dev overlay: Corner must be one of the four corners and ToggleKey one key",
+		)
+	}
+	return &driver.Overlay{Lines: d.Lines, Corner: uint8(d.Corner), Toggle: d.ToggleKey}, nil
+}
+
+// OverlayCorner is a corner of the view, where the development overlay draws its panel.
+type OverlayCorner uint8
+
+// The corners of the view for [DevOverlay.Corner].
+const (
+	OverlayTopLeft OverlayCorner = iota
+	OverlayTopRight
+	OverlayBottomLeft
+	OverlayBottomRight
+)
 
 // Diagnostics configures local capture and receives the result after Run returns.
 // Do not access or modify it while Run is active. It is safe to retain an old
@@ -110,7 +144,9 @@ func Run(ctx context.Context, config Config, scene engine.SceneFactory) error {
 	}
 	var overlay *driver.Overlay
 	if config.DevOverlay != nil {
-		overlay = &driver.Overlay{Lines: config.DevOverlay.Lines}
+		if overlay, err = config.DevOverlay.newOverlay(); err != nil {
+			return err
+		}
 		// shortcut: the first texture is not checked against the graphics limit, because the host
 		// reads the limit after this; a launch image within 72 rows of it has no overlay font on
 		// upload and fails like any too-large image. Revisit if a game's atlas gets that large.
@@ -129,9 +165,16 @@ func Run(ctx context.Context, config Config, scene engine.SceneFactory) error {
 		defer config.Logger.InfoContext(ctx, "Goje host stopped")
 	}
 	return run(ctx, driver.Config{
-		Title: config.Title, Width: config.Width, Height: config.Height,
-		Texture: texture, ImageSize: imageSize,
-		Logger: config.Logger, Capture: capture, Sound: soundQueue, Overlay: overlay,
+		Title:     config.Title,
+		Width:     config.Width,
+		Height:    config.Height,
+		Texture:   texture,
+		ImageSize: imageSize,
+		Logger:    config.Logger,
+		Capture:   capture,
+		Sound:     soundQueue,
+		Overlay:   overlay,
+		Debug:     config.Debug,
 	}, scene)
 }
 

@@ -1,14 +1,26 @@
-# The top-down template: the title screen does not change the hash, play does, pause stops it.
+# The top-down template with the values that scripts/smoke-tool.sh makes it publish (screen,
+# coins, and pos). The title does not change the hash, play does, pause stops it, and a reload
+# returns to the title.
 wait 10
 expect-hash-equal
+expect screen title
 key Enter
 wait 5
+expect screen play
+expect-match pos .       # Sets the baseline of pos.
 key ArrowRight 30
 expect-hash-changed
+expect-changed pos
 key Escape
 wait 5
 expect-hash-changed
+expect screen pause
 wait 20
 expect-hash-equal
 screenshot topdown.png
+reload
+expect-tick-at-least 2
+expect screen title
+wait 5
+expect-hash-changed
 expect-no-console-error

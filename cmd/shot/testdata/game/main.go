@@ -1,6 +1,8 @@
 // Command game is the scratch game that the test of cmd/shot builds. It is a 16x8 view with a red
-// square that moves right by 2 for each tick that the right arrow is held, drawn from the launch
-// image of one green texel, and it never opens a window under the goje_shot tag.
+// square that moves right by 2 for each tick that the right arrow is held and follows the pointer
+// while the left button is down, drawn from the launch
+// image of one green texel, and it never opens a window under the goje_shot tag. It enables the
+// development overlay, which only a script that presses F3 shows.
 package main
 
 import (
@@ -21,6 +23,9 @@ func (s *scene) Update(t engine.Tick) (engine.Transition, error) {
 	if t.Input.Held&engine.KeyArrowRight != 0 {
 		s.x += 2
 	}
+	if t.Input.PrimaryHeld { // A dragged square follows the pointer.
+		s.x = int(t.Input.Pointer.X)
+	}
 	return engine.Transition{}, nil
 }
 
@@ -33,7 +38,8 @@ func (s *scene) Draw(c engine.Canvas) {
 func main() {
 	atlas := image.NewNRGBA(image.Rect(0, 0, 1, 1))
 	atlas.SetNRGBA(0, 0, color.NRGBA{G: 255, A: 255})
-	cfg := platform.Config{Title: "scratch", Width: 16, Height: 8, Image: atlas}
+	cfg := platform.Config{Title: "scratch", Width: 16, Height: 8, Image: atlas,
+		DevOverlay: &platform.DevOverlay{Corner: platform.OverlayBottomRight}}
 	if err := platform.Run(context.Background(), cfg, func() engine.Scene { return &scene{} }); err != nil {
 		log.Fatal(err)
 	}

@@ -26,6 +26,12 @@ type Overlay struct {
 	// Lines returns extra lines to show below the built-in ones, or nil. It runs in the draw phase of
 	// a frame while the overlay is visible, and must not change the game's state.
 	Lines func() []string
+	// Corner is the corner of the view that holds the panel: 0 is the upper left, bit 0 set the
+	// right side, and bit 1 set the bottom, so 3 is the lower right.
+	Corner uint8
+	// Toggle is the key that shows and hides the panel; the zero Key is F3. A valid Key names one
+	// key.
+	Toggle engine.Key
 
 	face    font.Face
 	ready   bool // The font sheet is in the current texture.
@@ -43,6 +49,7 @@ type Overlay struct {
 	shown                stats
 	hash                 uint64
 	hashed               bool
+	sceneLines           []string // What the active scene offers through DevLines, for this frame.
 	logical              image.Point
 	scale                float64
 }
@@ -79,13 +86,17 @@ func (o *Overlay) Compose(img *image.NRGBA, limit int) *image.NRGBA {
 	return out
 }
 
-// observe reads the input of the tick that is about to run: F3, or the moment the fourth finger
-// lands, switches the panel. Both still reach the scene, so a game that uses F3 for itself should
-// leave the overlay unconfigured.
-func (o *Overlay) observe(in engine.Input) {
+// Observe reads the input of the tick that is about to run: the toggle key, F3 unless Toggle says
+// otherwise, or the moment the fourth finger lands, switches the panel. Both still reach the scene,
+// so a game that uses F3 for itself should name another key in Toggle.
+func (o *Overlay) Observe(in engine.Input) {
 	o.ticks++
 	four := in.Touches[3].Active
-	if in.Pressed.Has(engine.KeyF3) || four && !o.fingers {
+	key := o.Toggle
+	if key == (engine.Key{}) {
+		key = engine.Key{Keys: engine.KeyF3}
+	}
+	if in.KeyPressedAny(key) || four && !o.fingers {
 		o.visible = !o.visible
 	}
 	o.fingers = four
@@ -120,7 +131,8 @@ func (o *Overlay) recordFrame(now, drawn time.Duration) {
 	o.updateSum, o.updateMax, o.drawSum, o.drawMax = 0, 0, 0, 0
 }
 
-// lines formats the panel. The hash line exists only when the scene has a hash.
+// lines formats the panel. The hash line reads "HASH -" when the active scene has no hash, so that
+// a value left from another scene cannot pass for the current one.
 func (o *Overlay) lines() []string {
 	s := o.shown
 	lines := []string{
@@ -131,21 +143,51 @@ func (o *Overlay) lines() []string {
 	}
 	if o.hashed {
 		lines = append(lines, fmt.Sprintf("HASH %016x", o.hash))
+	} else {
+		lines = append(lines, "HASH -")
 	}
 	lines = append(lines, fmt.Sprintf("VIEW %dx%d SCALE %.2f", o.logical.X, o.logical.Y, o.scale))
 	if o.Lines != nil {
 		lines = append(lines, o.Lines()...)
 	}
-	return lines
+	return append(lines, o.sceneLines...)
 }
 
-// drawPanel paints the panel at the upper-left corner of c and returns the rectangle it covers.
+// Still draws the panel on c for a picture of a scene that rt runs, if the panel is shown. No clock
+// took part, so the rates and times read 0 and the picture is the same on every run. The overlay
+// must have been through Compose and Observe, and c is a canvas of logical size by scale.
+func (o *Overlay) Still(c engine.Canvas, rt *engine.Runtime, logical image.Point, scale float64) {
+	if !o.visible || !o.ready {
+		return
+	}
+	o.logical, o.scale = logical, scale
+	o.hash, o.hashed = rt.StateHash()
+	o.sceneLines = rt.DevLines()
+	o.drawPanel(c)
+}
+
+// drawPanel paints the panel in the corner that Corner names and returns the rectangle it covers.
 func (o *Overlay) drawPanel(c engine.Canvas) image.Rectangle {
 	text := strings.Join(o.lines(), "\n")
 	const pad = 2
 	w, h := o.face.Measure(text, 1)
 	c.Layer(maxLayer)
-	c.Rect(0, 0, float32(w+2*pad), float32(h+2*pad), color.NRGBA{A: 160})
-	o.face.Draw(c, text, pad, pad, 1, color.NRGBA{R: 255, G: 255, B: 255, A: 255})
-	return image.Rect(0, 0, w+2*pad, h+2*pad)
+	area := image.Rect(0, 0, w+2*pad, h+2*pad)
+	if o.Corner&1 != 0 {
+		area = area.Add(image.Pt(o.logical.X-area.Dx(), 0))
+	}
+	if o.Corner&2 != 0 {
+		area = area.Add(image.Pt(0, o.logical.Y-area.Dy()))
+	}
+	c.Rect(float32(area.Min.X), float32(area.Min.Y), float32(area.Dx()), float32(area.Dy()),
+		color.NRGBA{A: 160})
+	o.face.Draw(
+		c,
+		text,
+		float32(area.Min.X+pad),
+		float32(area.Min.Y+pad),
+		1,
+		color.NRGBA{R: 255, G: 255, B: 255, A: 255},
+	)
+	return area
 }

@@ -4,9 +4,11 @@ package main
 
 import (
 	"bytes"
+	"image"
 	"image/png"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -100,7 +102,7 @@ func TestShotTicks(t *testing.T) {
 func TestShotRefusesBadInput(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	for _, args := range [][]string{
-		{"-keys", "nope"}, {"-ticks", "-1"}, {"-scale", "0"}, {"-bogus"},
+		{"-keys", "nope"}, {"-at", "5,3"}, {"-at", "x"}, {"-at", "3", "-ticks", "4"}, {"-ticks", "-1"}, {"-scale", "0"}, {"-bogus"},
 	} {
 		stderr.Reset()
 		if code := run(
@@ -145,5 +147,104 @@ func TestShotReportsAGameThatNeverCallsRun(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(out); string(data) != "old" {
 		t.Errorf("the target was changed: %q", data)
+	}
+}
+
+// decode reads the PNG at path.
+func decode(t *testing.T, path string) image.Image {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return img
+}
+
+func TestShotAtWritesOnePicturePerTick(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a game")
+	}
+	out := filepath.Join(t.TempDir(), "a.png")
+	var stdout, stderr bytes.Buffer
+	args := []string{
+		"-C",
+		root,
+		"-keys",
+		"right:9",
+		"-at",
+		"0,2,5",
+		"-out",
+		out,
+		"./cmd/shot/testdata/game",
+	}
+	if code := run(args, &stdout, &stderr); code != 0 {
+		t.Fatalf("run = %d\n%s", code, stderr.String())
+	}
+	if _, err := os.Stat(out); err == nil {
+		t.Error("-at wrote the plain output name")
+	}
+	for tick, x := range map[int]int{0: 0, 2: 4, 5: 10} {
+		img := decode(t, filepath.Join(filepath.Dir(out), "a-"+strconv.Itoa(tick)+".png"))
+		if r, _, _, _ := img.At(x+1, 3).RGBA(); r>>8 != 255 {
+			t.Errorf("tick %d: pixel (%d, 3) is not the red square", tick, x+1)
+		}
+		if r, _, _, _ := img.At(x+4+1, 3).RGBA(); x+5 < 16 && r != 0 {
+			t.Errorf("tick %d: the square is wider or further right than at x = %d", tick, x)
+		}
+	}
+}
+
+func TestShotDrawsTheOverlayOnlyAfterTheToggleKey(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a game")
+	}
+	dir := t.TempDir()
+	for name, keys := range map[string]string{"off": ".", "on": "f3"} {
+		var stdout, stderr bytes.Buffer
+		args := []string{
+			"-C", root, "-keys", keys, "-ticks", "1", "-scale", "4",
+			"-out", filepath.Join(dir, name+".png"), "./cmd/shot/testdata/game",
+		}
+		if code := run(args, &stdout, &stderr); code != 0 {
+			t.Fatalf("%s: run = %d\n%s", name, code, stderr.String())
+		}
+	}
+	off, on := decode(t, filepath.Join(dir, "off.png")), decode(t, filepath.Join(dir, "on.png"))
+	// The panel is larger than this 16x8 view, so its translucent backdrop darkens the green
+	// launch image at the origin.
+	if off.At(0, 0) == on.At(0, 0) {
+		t.Errorf("pixel (0, 0) is %v with and without the toggle key", on.At(0, 0))
+	}
+}
+
+func TestShotPlaysPointerSteps(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a game")
+	}
+	out := filepath.Join(t.TempDir(), "a.png")
+	var stdout, stderr bytes.Buffer
+	args := []string{
+		"-C",
+		root,
+		"-keys",
+		"press:6,3 move:9,3 release",
+		"-out",
+		out,
+		"./cmd/shot/testdata/game",
+	}
+	if code := run(args, &stdout, &stderr); code != 0 {
+		t.Fatalf("run = %d\n%s", code, stderr.String())
+	}
+	img := decode(t, out)
+	if r, _, _, _ := img.At(10, 3).RGBA(); r>>8 != 255 {
+		t.Error("the square did not follow the dragged pointer to x = 9")
+	}
+	if r, _, _, _ := img.At(8, 3).RGBA(); r != 0 {
+		t.Error("the square is also at x = 8")
 	}
 }

@@ -202,6 +202,15 @@ func (s *stack) Draw(canvas engine.Canvas) {
 	}
 }
 
+// DevLines is the top screen's, when it has them, so that the development overlay shows the
+// numbers of the screen that the player sees.
+func (s *stack) DevLines() []string {
+	if top, ok := s.scenes[len(s.scenes)-1].(interface{ DevLines() []string }); ok {
+		return top.DevLines()
+	}
+	return nil
+}
+
 func (s *stack) Exit() {
 	for i := len(s.scenes) - 1; i >= 0; i-- {
 		s.scenes[i].Exit()

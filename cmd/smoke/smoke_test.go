@@ -19,6 +19,8 @@ import (
 func TestParseSteps(t *testing.T) {
 	steps, err := parseSteps(strings.NewReader(`
 # A comment line.
+storage set goje/a/b MQ==
+storage clear
 wait 30            # ticks
 wait 250ms
 key Enter
@@ -32,6 +34,14 @@ wheel 5 5 -120
 wheel 5 5 -120 30
 touch 4 4
 touch 4 4 8 8
+pinch 10 10 5 40
+reload
+expect-tick-at-least 4
+expect a b c
+expect-changed a
+expect-unchanged a
+expect-match a b c
+expect-at-least a 1.5
 expect-hash-changed
 expect-hash-equal
 expect-no-console-error
@@ -40,13 +50,13 @@ screenshot out/a.png
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(steps) != 17 || steps[0].line != 3 || steps[3].text != "key ArrowRight 12" {
-		t.Errorf("got %d steps, first at line %d, fourth %q", len(steps), steps[0].line, steps[3].text)
+	if len(steps) != 27 || steps[0].line != 3 || steps[5].text != "key ArrowRight 12" {
+		t.Errorf("got %d steps, first at line %d, fourth %q", len(steps), steps[0].line, steps[5].text)
 	}
 	for _, bad := range []string{
 		"jump", "wait", "wait -1", "wait 2000000", "wait 5s", "key", "key Enter 1 2", "key Enter x",
 		"keydown a 3", "key nonsense", "click 1", "click 1 2 middle", "click a b", "drag 1 2 3",
-		"wheel 1 2", "touch 1 2 3", "move 1 2 3", "expect-hash-changed now", "screenshot a.jpg", "screenshot",
+		"wheel 1 2", "touch 1 2 3", "pinch 1 2 3", "storage", "storage set a", "storage set a !", "storage clear now", "expect a", "expect-at-least a x", "expect-match a (", "expect-changed", "expect-tick-at-least", "move 1 2 3", "expect-hash-changed now", "screenshot a.jpg", "screenshot",
 	} {
 		if _, err := parseSteps(strings.NewReader("wait 1\n" + bad + "\n")); err == nil ||
 			!strings.Contains(err.Error(), "line 2") {
@@ -160,19 +170,29 @@ func TestWebSocketRefusesUpgrade(t *testing.T) {
 // and it publishes both through window.gojeDebug only with ?debug=1, as the real host does.
 const fakePage = `<!doctype html><link rel="icon" href="data:,"><canvas id="goje" width="64" height="48" tabindex="0" style="width:100%;height:100%"></canvas>
 <script>
-let tick = 0, hash = 1;
+const params = new URLSearchParams(location.search);
+const saved = localStorage.getItem("goje/fake/save");
+let tick = 0, hash = saved ? parseInt(atob(saved)) : 1, score = 0;
 const mix = (n) => { hash = (Math.imul(hash, 31) + n) >>> 0; };
 setInterval(() => tick++, 16);
 const canvas = document.getElementById("goje");
 canvas.focus();
-addEventListener("keydown", e => { mix(e.code.length + (e.shiftKey ? 1000 : 0)); if (e.code === "KeyB") console.error("boom"); if (e.code === "KeyS" && e.shiftKey) console.error("shifted"); });
+addEventListener("keydown", e => { mix(e.code.length + (e.shiftKey ? 1000 : 0)); if (e.code === "KeyC") score++; if (e.code === "KeyK") localStorage.setItem("goje/fake/save", btoa(String(hash))); if (e.code === "KeyB") console.error("boom"); if (e.code === "KeyS" && e.shiftKey) console.error("shifted"); });
 addEventListener("mousedown", e => mix(100 + e.button));
 addEventListener("mousemove", e => { if (e.buttons) mix(7); });
-addEventListener("pointerdown", e => { if (e.pointerType === "touch") mix(200); });
+const fingers = new Map();
+let pinched = false;
+const gap = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+let startGap = 0;
+let multi = false, moved = false; // Only a tap, one finger that stays put, changes the hash when it lifts.
+addEventListener("pointerdown", e => { if (e.pointerType !== "touch") return; fingers.set(e.pointerId, e); if (fingers.size === 2) { multi = true; startGap = gap(); } });
+addEventListener("pointermove", e => { if (!fingers.has(e.pointerId)) return; moved = true; fingers.set(e.pointerId, e); if (fingers.size === 2 && !pinched && gap() > startGap + 10) { pinched = true; mix(600); } });
+addEventListener("pointerup", e => { if (e.pointerType !== "touch") return; if (!multi && !moved) mix(200); fingers.delete(e.pointerId); pinched = false; if (fingers.size === 0) multi = moved = false; });
 addEventListener("wheel", e => mix(300 + Math.sign(e.deltaY)));
 if (new URLSearchParams(location.search).get("debug") === "1") {
   Object.defineProperty(window, "gojeDebug", { value: Object.freeze({
-    get tick() { return tick; }, get hash() { return hash.toString(16).padStart(16, "0"); }, width: 64, height: 48,
+    get tick() { return tick; }, get hash() { return params.get("role") === "nohash" ? "" : hash.toString(16).padStart(16, "0"); }, width: 64, height: 48,
+    get values() { return { score: String(score), role: params.get("role") || "", saved: saved ? "yes" : "no" }; },
   }) });
 }
 </script>`
@@ -188,7 +208,8 @@ func TestPlayAgainstFakePage(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct {
-		name, steps, failure string
+		name, steps, failure, query string
+		defaultOut                  bool
 	}{
 		{name: "input reaches the page", steps: `
 wait 3
@@ -217,6 +238,41 @@ wait 100ms
 screenshot shots/a.png
 expect-no-console-error
 `},
+		{name: "values, reload, storage, query, and pinch", query: "role=host", steps: `
+storage clear
+storage set goje/fake/save MTIzNDU=
+expect role host
+expect saved yes
+expect-match role ^ho
+expect-tick-at-least 2
+expect score 0
+key c
+expect-changed score
+expect score 1
+expect-at-least score 1
+expect-unchanged role
+key k
+expect-hash-changed
+reload
+expect-hash-equal
+expect score 0
+expect-tick-at-least 2
+pinch 32 24 10 30
+expect-hash-changed
+`},
+		{name: "the default output directory", defaultOut: true, steps: "key b\nexpect-no-console-error\n", failure: "boom"},
+		{name: "a hash expectation before any other", steps: "key a\nexpect-hash-equal\n", failure: "before any hash expectation"},
+		{name: "a scene with no hash", query: "role=nohash", steps: "key a\nexpect-hash-changed\n", failure: "nothing to compare"},
+		{name: "a wrong value", steps: "expect score 5\n", failure: `is not 5`},
+		{name: "a value that stayed", steps: "expect-changed score\n", failure: "still"},
+		{name: "a value that moved", steps: "key c\nexpect-unchanged score\n", failure: `not the "0"`},
+		{name: "a value with no match", query: "role=host", steps: "expect-match role ^x\n", failure: "does not match ^x"},
+		{name: "a value below the least", steps: "key c\nexpect-at-least score 3\n", failure: "at least 3"},
+		{name: "a value that is not published", steps: "expect nothing 1\n", failure: `no value "nothing", only role, saved, score`},
+		{name: "too few ticks", steps: "expect-tick-at-least 1000000\n", failure: "want at least 1000000"},
+		{name: "a pinch that does not spread", steps: "pinch 32 24 20 20\nexpect-hash-changed\n", failure: "still"},
+		{name: "a reload that loses the state", steps: "key a\nexpect-hash-changed\nreload\nexpect-hash-equal\n", failure: "step 4, line 4"},
+		{name: "cleared storage", steps: "storage clear\nexpect saved yes\n", failure: `is not yes`},
 		{name: "a hash that stayed put", steps: "wait 2\nexpect-hash-equal\nexpect-hash-changed\n", failure: "step 3, line 3"},
 		{name: "a hash that moved", steps: "key a\nexpect-hash-equal\n", failure: "step 2, line 2"},
 		{name: "a held modifier reaches the page", steps: "key s\nexpect-no-console-error\nkeydown shift\nkey s\nkeyup shift\nexpect-no-console-error\n", failure: "shifted"},
@@ -228,11 +284,25 @@ expect-no-console-error
 				t.Fatal(err)
 			}
 			out := t.TempDir()
+			if tc.defaultOut {
+				t.Chdir(out)
+				out = filepath.Join(out, "dist", "smoke")
+			}
 			var stdout, stderr bytes.Buffer
-			code := run([]string{"-web", dir, "-out", out, "-scale", "2", steps}, &stdout, &stderr)
+			args := []string{"-web", dir, "-out", out, "-scale", "2", steps}
+			if tc.defaultOut {
+				args = []string{"-web", dir, "-scale", "2", steps}
+			}
+			if tc.query != "" {
+				args = append([]string{"-query", tc.query}, args...)
+			}
+			code := run(args, &stdout, &stderr)
 			if tc.failure == "" {
 				if code != 0 {
 					t.Fatalf("exit %d: %s", code, stderr.String())
+				}
+				if !strings.Contains(tc.steps, "screenshot") {
+					return
 				}
 				shot, err := os.ReadFile(filepath.Join(out, "shots", "a.png"))
 				if err != nil || !bytes.HasPrefix(shot, []byte("\x89PNG")) {

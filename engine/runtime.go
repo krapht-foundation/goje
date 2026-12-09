@@ -322,6 +322,16 @@ func (r *Runtime) StateHash() (uint64, bool) {
 	return h.StateHash(), true
 }
 
+// DevLines returns the lines that the active scene offers to the development overlay of a host,
+// from an optional method DevLines() []string that it implements, or nil when it has none or the
+// runtime has stopped. The method runs in the draw phase and must not change the scene.
+func (r *Runtime) DevLines() []string {
+	if s, ok := r.scene.(interface{ DevLines() []string }); ok {
+		return s.DevLines()
+	}
+	return nil
+}
+
 // Stop exits the active scene once. A host calls it before releasing shared
 // resources even after an error; it is safe to call more than once.
 func (r *Runtime) Stop() error {

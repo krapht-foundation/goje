@@ -1,11 +1,24 @@
-# The default scaffold: a tomato in a room. Its scene has no state hash, so this plays the game
-# and checks that the page logs no error.
+# The default scaffold with the values that scripts/smoke-tool.sh makes it publish (x, y, and
+# walking, through platform.Config.Debug). Its scene has no state hash, so the key and the tap are
+# checked through the values.
+storage set goje/my-game/seed AQID
 wait 5
+expect-tick-at-least 3
+expect walking false
+expect-match x ^[0-9]+$
 key ArrowRight 20
+expect-changed x
+expect-at-least x 1
+wait 10
+expect-unchanged y
 click 100 100
 wait 20
 touch 40 40
 wait 20
+pinch 60 60 10 40
+reload                # The tomato is back where it started.
+expect-tick-at-least 2
+expect-changed x
 key Space
 screenshot default.png
 expect-no-console-error

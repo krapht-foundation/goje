@@ -33,10 +33,15 @@ type Store interface {
 // goje/<game> under os.UserConfigDir. In a browser it uses local storage under
 // the prefix goje/<game>/, with base64 values, and returns an error when local
 // storage is unavailable, for example when the user blocks site data. A game
-// that gets an error plays without saving. NewMemoryStore keeps values in memory.
+// that gets an error plays without saving. NewMemoryStore keeps values in memory,
+// and a screenshot run of cmd/shot returns one from NewStore too, so that a picture
+// does not depend on the developer's saved files.
 func NewStore(game string) (Store, error) {
 	if !validStoreName(game, false) {
 		return nil, fmt.Errorf("open store: game name %q must be 1-32 bytes of [a-z][a-z0-9_]*", game)
+	}
+	if shotStore() {
+		return NewMemoryStore(), nil
 	}
 	return newStore(game)
 }

@@ -45,6 +45,13 @@ func (w *wrapped) StateHash() uint64 {
 	return 0
 }
 
+func (w *wrapped) DevLines() []string {
+	if l, ok := w.Scene.(interface{ DevLines() []string }); ok {
+		return l.DevLines()
+	}
+	return nil
+}
+
 func (w *wrapped) Snapshot() ([]byte, error) {
 	if snap, ok := w.Scene.(engine.Snapshotter); ok {
 		return snap.Snapshot()

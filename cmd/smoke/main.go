@@ -19,13 +19,15 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
-const usage = `usage: smoke [-web DIR] [-browser PROGRAM] [-scale N] [-out DIR] [-timeout D] STEPS.txt
+const usage = `usage: smoke [-web DIR] [-browser PROGRAM] [-scale N] [-out DIR] [-query Q] [-timeout D] STEPS.txt
 DIR is the game's web build, dist/web by default, from "goje build -target web". The browser is a
 Chrome, Chromium, or Edge that the system has. STEPS.txt lists what to do and what to expect:
 
@@ -46,7 +48,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 		"Chromium-based browser to start; found automatically when empty",
 	)
 	scale := flags.Int("scale", 1, "CSS pixels to a logical pixel; also the size of screenshots")
-	out := flags.String("out", ".", "directory for screenshots and failure.png")
+	out := flags.String(
+		"out",
+		filepath.Join("dist", "smoke"),
+		"directory for screenshots and failure.png",
+	)
+	query := flags.String(
+		"query",
+		"",
+		"query parameters for the page's address, such as role=host&room=a, added after debug=1",
+	)
 	timeout := flags.Duration("timeout", 20*time.Second, "longest a wait or other step may take")
 	flags.Usage = func() { say(stderr, usage+"\n") }
 	if err := flags.Parse(args); err != nil {
@@ -54,6 +65,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if flags.NArg() != 1 || *scale < 1 || *scale > 8 || *timeout <= 0 {
 		flags.Usage()
+		return 2
+	}
+	if _, err := url.ParseQuery(*query); err != nil {
+		say(stderr, fmt.Sprintf("smoke: -query: %v\n", err))
 		return 2
 	}
 	text, err := os.ReadFile(flags.Arg(0))
@@ -82,7 +97,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	if err := play(ctx, steps, *web, browserPath, *out, *scale, *timeout, stdout); err != nil {
+	if err := play(
+		ctx,
+		steps,
+		*web,
+		browserPath,
+		*out,
+		strings.TrimPrefix(*query, "?"),
+		*scale,
+		*timeout,
+		stdout,
+	); err != nil {
 		say(stderr, fmt.Sprintf("smoke: %v\n", err))
 		return 1
 	}
@@ -92,15 +117,23 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 // play serves the build, starts the browser, and runs the steps in order.
 func play(
-	ctx context.Context, steps []step, web, browserPath, out string, scale int,
+	ctx context.Context, steps []step, web, browserPath, out, query string, scale int,
 	timeout time.Duration, stdout io.Writer,
 ) (err error) {
 	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
+	mux := http.NewServeMux()
+	mux.Handle("/", http.FileServer(http.Dir(web)))
+	mux.HandleFunc(seedPage, func(w http.ResponseWriter, _ *http.Request) {
+		say(
+			w,
+			`<!doctype html><link rel="icon" href="data:,">`,
+		) // No favicon request, which would log an error.
+	})
 	server := &http.Server{
-		Handler:           http.FileServer(http.Dir(web)),
+		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {
@@ -125,11 +158,27 @@ func play(
 	if err := c.attach(ctx); err != nil {
 		return err
 	}
-	r := &runner{c: c, errs: errs, timeout: timeout, scale: float64(scale), out: out}
-	if err := r.start(ctx, "http://"+listener.Addr().String()+"/?debug=1"); err != nil {
+	r := &runner{
+		c: c, errs: errs, timeout: timeout, scale: float64(scale), out: out, query: query,
+		base: "http://" + listener.Addr().String(),
+	}
+	// The setup steps only note what to do, then the page loads.
+	for i, s := range steps {
+		if !s.setup {
+			break
+		}
+		if err := s.run(ctx, r); err != nil {
+			return fmt.Errorf("step %d, line %d, %q: %w", i+1, s.line, s.text, err)
+		}
+		say(stdout, fmt.Sprintf("ok   %2d  %s\n", i+1, s.text))
+	}
+	if err := r.start(ctx); err != nil {
 		return fmt.Errorf("start the page: %w", err)
 	}
 	for i, s := range steps {
+		if s.setup {
+			continue
+		}
 		if err := s.run(ctx, r); err != nil {
 			failure := filepath.Join(out, "failure.png")
 			if shotErr := r.screenshot(ctx, "failure.png"); shotErr == nil {

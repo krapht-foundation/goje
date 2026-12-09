@@ -113,3 +113,27 @@ func TestWrapRestartMakesTheGameAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// devPlain adds overlay lines to plain.
+type devPlain struct{ plain }
+
+func (*devPlain) DevLines() []string { return []string{"ROOM 3"} }
+
+func TestRuntimeDevLinesComeFromTheTopScreen(t *testing.T) {
+	rt, err := engine.Start(flow.New(flow.Wrap(func() engine.Scene { return &plain{} })))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Stop()
+	if got := rt.DevLines(); got != nil {
+		t.Fatalf("a screen without lines gave %q", got)
+	}
+	rt, err = engine.Start(flow.New(flow.Wrap(func() engine.Scene { return &devPlain{} })))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Stop()
+	if got := rt.DevLines(); len(got) != 1 || got[0] != "ROOM 3" {
+		t.Fatalf("DevLines = %q; want the wrapped scene's ROOM 3", got)
+	}
+}

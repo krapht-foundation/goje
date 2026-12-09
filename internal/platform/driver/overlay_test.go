@@ -77,6 +77,7 @@ func TestOverlayLines(t *testing.T) {
 		"TICK 7",
 		"UPD 1us MAX 9us",
 		"DRW 2000us MAX 3000us",
+		"HASH -",
 		"VIEW 320x180 SCALE 2.50",
 	}
 	if got := o.lines(); !slices.Equal(got, want) {
@@ -84,9 +85,10 @@ func TestOverlayLines(t *testing.T) {
 	}
 	o.hash, o.hashed = 0xabc, true
 	o.Lines = func() []string { return []string{"ENEMIES 12"} }
+	o.sceneLines = []string{"ROOM 3"}
 	want = []string{
 		"FPS 59", "TICK 7", "UPD 1us MAX 9us", "DRW 2000us MAX 3000us",
-		"HASH 0000000000000abc", "VIEW 320x180 SCALE 2.50", "ENEMIES 12",
+		"HASH 0000000000000abc", "VIEW 320x180 SCALE 2.50", "ENEMIES 12", "ROOM 3",
 	}
 	if got := o.lines(); !slices.Equal(got, want) {
 		t.Fatalf("lines with a hash and a game line = %q; want %q", got, want)
@@ -136,7 +138,7 @@ func TestOverlayToggle(t *testing.T) {
 		{fourFingers, false},
 	}
 	for i, step := range steps {
-		o.observe(step.in)
+		o.Observe(step.in)
 		if o.visible != step.want {
 			t.Fatalf("step %d: visible = %v; want %v", i, o.visible, step.want)
 		}
@@ -160,8 +162,10 @@ func TestOverlayHashLineOnlyForHasher(t *testing.T) {
 		s.Loop.KeyDown(engine.KeyF3, false)
 		advance(t, s, 1)
 		advance(t, s, 2)
-		if o.hashed != tc.want || strings.Contains(strings.Join(o.lines(), "\n"), "HASH") != tc.want {
-			t.Errorf("%s: hashed = %v, lines %q; want a hash line %v", name, o.hashed, o.lines(), tc.want)
+		text := strings.Join(o.lines(), "\n")
+		if o.hashed != tc.want || strings.Contains(text, "HASH 0") != tc.want ||
+			strings.Contains(text, "HASH -") == tc.want {
+			t.Errorf("%s: hashed = %v, lines %q; want a hash %v", name, o.hashed, o.lines(), tc.want)
 		}
 	}
 }
@@ -304,5 +308,90 @@ func TestAtlasTextureCoordinates(t *testing.T) {
 	frame.Image(image.Rect(0, 2, 2, 4), 0, 0, 2, 2)
 	if len(frame.Vertices) != 0 {
 		t.Fatal("the game drew from the overlay's font sheet")
+	}
+}
+
+func TestOverlayToggleKey(t *testing.T) {
+	o := Overlay{Toggle: engine.KeyFor('`')}
+	var tilde engine.Input
+	tilde.PressKey(engine.KeyFor('`'))
+	o.Observe(engine.Input{Pressed: engine.KeyF3})
+	if o.visible {
+		t.Fatal("F3 toggled an overlay that names another key")
+	}
+	o.Observe(tilde)
+	if !o.visible {
+		t.Fatal("the named key did not toggle the overlay")
+	}
+}
+
+func TestOverlayCorners(t *testing.T) {
+	var base Overlay
+	atlas := base.Compose(gameImage(), 0)
+	for corner, tc := range []struct{ right, bottom bool }{{false, false}, {true, false}, {false, true}, {true, true}} {
+		o := Overlay{Corner: uint8(corner), logical: image.Pt(200, 100), scale: 1}
+		o.Compose(gameImage(), 0)
+		area := o.drawPanel(enginetest.NewRaster(atlas, 200, 100, 1))
+		if (area.Max.X == 200) != tc.right || (area.Min.X == 0) == tc.right ||
+			(area.Max.Y == 100) != tc.bottom || (area.Min.Y == 0) == tc.bottom {
+			t.Errorf("corner %d: panel at %v in a 200x100 view", corner, area)
+		}
+	}
+}
+
+// devScene offers lines to the overlay.
+type devScene struct{ gameScene }
+
+func (*devScene) DevLines() []string { return []string{"ROOM 3"} }
+
+func TestOverlayShowsTheSceneLines(t *testing.T) {
+	o := &Overlay{}
+	s := overlaySession(t, func() engine.Scene { return &devScene{} }, o)
+	advance(t, s, 0)
+	s.Loop.KeyDown(engine.KeyF3, false)
+	advance(t, s, 1)
+	advance(t, s, 2)
+	if !slices.Contains(o.lines(), "ROOM 3") {
+		t.Fatalf("lines = %q; want the scene's ROOM 3", o.lines())
+	}
+}
+
+// TestOverlayStillIsDeterministic draws the panel on a software canvas, as cmd/shot does, and
+// checks that it is shown only after the toggle key and does not depend on the clock.
+func TestOverlayStillIsDeterministic(t *testing.T) {
+	var o Overlay
+	atlas := o.Compose(gameImage(), 0)
+	rt, err := engine.Start(func() engine.Scene { return &devScene{} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Stop()
+	view := image.Pt(200, 100)
+	hidden := enginetest.NewRaster(atlas, 200, 100, 1)
+	o.Still(hidden, rt, view, 1)
+	if got := hidden.Picture(); !slices.Equal(
+		got.Pix,
+		enginetest.NewRaster(atlas, 200, 100, 1).Picture().Pix,
+	) {
+		t.Fatal("a hidden overlay drew")
+	}
+	o.Observe(engine.Input{Pressed: engine.KeyF3})
+	first, second := enginetest.NewRaster(
+		atlas,
+		200,
+		100,
+		1,
+	), enginetest.NewRaster(
+		atlas,
+		200,
+		100,
+		1,
+	)
+	o.recordUpdate(time.Millisecond)
+	o.Still(first, rt, view, 1)
+	o.Still(second, rt, view, 1)
+	if !slices.Equal(first.Picture().Pix, second.Picture().Pix) ||
+		slices.Equal(first.Picture().Pix, hidden.Picture().Pix) {
+		t.Fatal("the shown overlay is not drawn the same twice, or not drawn")
 	}
 }

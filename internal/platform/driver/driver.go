@@ -31,6 +31,8 @@ type Config struct {
 	// Overlay is the development overlay, or nil for none. The host's Texture must already hold its
 	// font, which Overlay.Compose appends.
 	Overlay *Overlay
+	// Debug supplies the named values that the browser's debug hook publishes, or nil for none.
+	Debug func() map[string]string
 	// MaxTexture is the host's texture size limit, read from its graphics context
 	// before Start. SetImage rejects an image wider or taller than it.
 	MaxTexture int
@@ -197,7 +199,7 @@ func (s *Session) step(in engine.Input) error {
 	if o == nil {
 		return s.runtime.Step(in)
 	}
-	o.observe(in)
+	o.Observe(in)
 	if !o.visible {
 		return s.runtime.Step(in)
 	}
@@ -222,6 +224,7 @@ func (s *Session) recordFrame(now time.Duration) error {
 	if err == nil && o.ready {
 		o.hash, o.hashed = s.runtime.StateHash()
 		o.scale = s.frame.pixelScale
+		o.sceneLines = s.runtime.DevLines()
 		s.frame.drawOverlay(o)
 	}
 	s.frame.finish()
